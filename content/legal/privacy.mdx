@@ -4,21 +4,19 @@ export const legalMetadata = {
   "navigationTitle": "Privacy Policy",
   "summary": "Privacy at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-25",
-  "effectiveDateDisplay": "December 25, 2026",
-  "version": "2.17"
+  "effectiveDate": "2026-12-26",
+  "effectiveDateDisplay": "December 26, 2026",
+  "version": "2.19"
 };
 
 <div className="summary">
   <strong>{legalMetadata.summary}</strong>
   <ul>
-    <li>Guest schedules stay on your device unless you choose to transfer or share them. Technical services can still process data, including for updates, diagnostics and mobile ads. The mobile apps, web app and website have separate analytics settings. See section 8 for differences between mobile versions.</li>
-    <li>With an account, Firebase handles sign-in and synchronizes schedules, tasks, settings, devices, notifications and cloud attachments. Anyone with an unrestricted share link can view its contents. You can require sign-in or approval.</li>
-    <li>On Android and iOS, the free version of PlanIt requests non-personalized ads after
-      Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as
-      frequency capping, fraud prevention, and aggregated reporting.</li>
-    <li>PlanIt does not request GPS access. IP addresses and file metadata can reveal location. Cloud schedule recognition and the task assistant are for users aged 18 or older. Each request requires your permission to send content through Firebase to OpenAI. Uploading a profile photo also sends the image to OpenAI for a safety check.</li>
-    <li>You can <a href="./delete">delete your account</a> in PlanIt or on the website. Deletion does not cancel Orbit, erase copies held by others or remove every security, payment or provider record. Section 9 explains what remains.</li>
+    <li>In Guest Mode your schedules stay on your device unless you transfer or share them. You can also send files for cloud recognition. App updates, crash reports and mobile ads still involve processing technical data. The mobile app, web app and website each have their own analytics setting.</li>
+    <li>Firebase handles sign-in. Once you verify your email address, it syncs your schedules, tasks, settings, device records, notifications and uploaded files. Anyone with an unrestricted link can view the shared schedule. You can require sign-in or approve each request individually.</li>
+    <li>The free version for Android and iOS requests non-personalized ads once Google’s User Messaging Platform allows it. Google may still use device or advertising identifiers, for example to limit repeated ads, prevent fraud and prepare aggregated reports.</li>
+    <li>PlanIt never requests GPS access. Your IP address or file metadata can still reveal your location. Schedule recognition and the assistant are for people aged 18 or older. Cloud recognition and the assistant send content to OpenAI through Firebase. Cloud recognition requires consent for each submission. The assistant explains what it sends before your first request from each schedule. When you publish a profile photo, OpenAI checks it for safety regardless of your age.</li>
+    <li>You can <a href="./delete">delete your account</a> in PlanIt or on the website. Deletion does not cancel your Orbit subscription or erase copies held by others. Section 9 explains which security, payment and service provider records may remain.</li>
   </ul>
 </div>
 
@@ -29,7 +27,7 @@ export const legalMetadata = {
     <li><a href="#data">Data we process</a></li>
     <li><a href="#sources">Where data comes from</a></li>
     <li><a href="#purposes">Purposes and legal bases</a></li>
-    <li><a href="#guest">Guest mode and local storage</a></li>
+    <li><a href="#guest">Guest Mode and local storage</a></li>
     <li><a href="#sharing">Shared schedules</a></li>
     <li><a href="#providers">Service providers and recipients</a></li>
     <li><a href="#ads">Advertising and analytics</a></li>
@@ -46,373 +44,291 @@ export const legalMetadata = {
 
 <section id="scope">
   <h2>1. Scope and controller</h2>
-  <p>This Privacy Policy explains how the PlanIt mobile and web applications, the PlanIt account and
-    synchronization services, and the PlanIt website at planitflow.com, including its legal pages (together,
-    the <strong>“Service”</strong>)
-    handle personal data.</p>
-  <p>The data controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk (“PlanIt”, “we”). Send privacy requests to <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
+  <p>This Policy explains how we handle personal data in the PlanIt mobile and web apps, when you use a PlanIt account or sync data, and on planitflow.com, including its legal pages. Together, these make up the <strong>“Service”</strong>.</p>
+  <p>The controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk (“PlanIt”, “we”). Send privacy requests to <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
   <p><a href="./provider">Service provider details</a></p>
-  <p>This Policy does not replace the privacy policies of Google, Apple, Expo, your operating-system provider,
-    your app store, or a third-party website that you open from a user-created link. Those parties may process
-    data as independent controllers under their own terms.</p>
+  <p>We operate from Ukraine and offer PlanIt to users worldwide. We have no office or appointed data protection representative in the EU or the UK. You can contact us directly wherever you live.</p>
+  <p>Google, Apple, Expo, your operating system provider, your app store and the websites you visit through links in a schedule have their own privacy policies. This Policy does not replace theirs. They may act as independent controllers and decide how to use the data they receive.</p>
 </section>
 
 <section id="data">
   <h2>2. Data we process</h2>
-  <p>The data processed depends on the platform, the features you use, the permissions you grant, and whether
-    you use Guest Mode or a registered account.</p>
+  <p>The data we process depends on your platform, the features you use, the permissions you grant, and whether you sign in or use Guest Mode.</p>
 
   <dl>
-    <dt>Account and authentication data</dt>
-    <dd>We process your email, display name, Firebase user ID, public ID, verification status, sign-in methods, provider IDs, session tokens and security events. The sign-in form passes your password to Firebase Authentication. PlanIt does not save a readable password in your profile. Google and Apple may supply a name and email, including an Apple relay address. Google may also supply a profile photo URL.</dd>
+    <dt>Account and sign-in</dt>
+    <dd>We process your email address, display name, Firebase user ID, public ID, email verification status, sign-in methods, provider IDs, session tokens and security events. The sign-in form sends your password to Firebase Authentication. PlanIt never stores a readable password in your profile. Google and Apple may send us your name and email address, including an Apple relay address. Google may also send a link to your profile photo. We record any account restrictions, Orbit access or changes to AI limits set by an administrator, including when temporary changes expire. Administrators can look up these settings by public ID. They can also view a list of accounts with active Orbit access showing the public ID, source and duration of access and, where applicable, the store.</dd>
 
-    <dt>Profile photos and reports</dt>
-    <dd>When you preview a Google photo, our server retrieves it from Google. When you choose to publish a photo, our server re-encodes it without the original metadata and sends the image to OpenAI for moderation. A rejected image cannot be published. If accepted, the photo is stored in Firebase Storage. Anyone with its download link can view it while the token is valid. We count changes and reports per day. We keep a pseudonymous key for each reporter with the reported photo. The owner does not see who reported it. An administrator can review a preview and the report count. Three distinct reports hide the photo pending review. We can restore or remove it or block further uploads.</dd>
+    <dt>Profile photo and reports</dt>
+    <dd>Our server downloads your Google photo to show you a preview. When you publish a photo, the server re-encodes it without the original metadata and sends it to OpenAI for a safety check. Only approved photos are published. We store them in Firebase Storage. The photo link contains your Firebase user ID. Anyone with the link can open the photo while the token is valid. Cached copies may remain after the link stops working. We count photo changes and reports per day and keep a pseudonymous key for each person who reports a photo. The photo owner cannot see who reported it. An administrator can view a thumbnail and the number of reports. Reports from three different accounts hide the photo pending review. We may restore it, delete it or block further uploads.</dd>
 
-    <dt>Schedules, tasks, and settings</dt>
-    <dd>Schedule names and structure; subjects; dates and times; rooms and buildings; teacher names, email
-      addresses, phone numbers, public usernames, profile links, and contact labels; material links and their
-      user-selected type, icon, and color; notes; tasks and due dates; reminders; themes, language, navigation,
-      and other preferences; synchronization versions, timestamps, and deletion markers.</dd>
+    <dt>Schedules, tasks and settings</dt>
+    <dd>Names and structure of schedules, subjects, dates and times, rooms and buildings. Teachers’ names, email addresses, phone numbers, public usernames, profile links and contact labels. Links to materials with the type, icon and color you choose. Notes, tasks, due dates and reminders. Theme, language, navigation and other preferences. Sync versions, timestamps and deletion marks.</dd>
 
     <dt>Files and attachments</dt>
-    <dd>Photos, videos, audio files and documents you select, their contents, file names, MIME types, sizes, storage paths,
-      tokenized download URLs, upload timestamps, preview information, compression information, and local cache
-      records. Some processed images are re-encoded and marked as having metadata removed, but this is not
-      guaranteed for every image or document. Originals may contain EXIF, author, document-history, or location
-      metadata. To enforce the storage allowance, we temporarily keep a digest of the upload path, file size
-      and grant expiry. Grants expire within ten minutes. We remove them on release or during later upload requests.</dd>
+    <dd>For the photos, videos, audio files and documents you select, we process their contents, names, MIME types, sizes, storage paths, upload times, preview and compression details and local cache records. Some records include download links with access tokens. PlanIt re-encodes some images and marks them as cleared of metadata, but this is not guaranteed for every image or document. Originals can contain EXIF data, the author’s name, editing history or a location. To check your storage limit, we keep a digest of the upload path, the file size and the expiry time of the upload permission. Upload permission lasts up to ten minutes. We normally remove the record when the upload finishes. Otherwise it can remain until a later upload request or account deletion.</dd>
 
-    <dt>Device, session, and security data</dt>
-    <dd>PlanIt assigns a random identifier to the installation or browser profile. When you sign in, we associate it with your account. Device records can include the device model, brand, platform, browser user agent, language, public IP address, sign-in, activity and sync times, push permissions, delivery tokens, session status and reason for revocation. The same installation may appear in more than one account.</dd>
+    <dt>Devices, sessions and security</dt>
+    <dd>PlanIt gives each installation or browser profile a random identifier and links it to your account when you sign in. The same identifier can therefore appear in several accounts. A device record can contain the model, brand, platform, browser details, language, public IP address, times of sign-in, activity and sync, notification permission, delivery tokens, IDs and versions of the schedules shown on the device, session status and the reason a session was ended. When registering the device, PlanIt asks ipify for your public IP address. This happens when you sign in to a verified account and when you start the app or load the web app while signed in. If the lookup fails, the address may be marked as unknown. The latest result replaces the previous one in the device record.</dd>
 
     <dt>Restoring sign-in on Android</dt>
-    <dd>On supported devices, Android can transfer a restore key to a new device, including through cloud backup when enabled. PlanIt can use it to sign you in automatically. We register the public key, credential ID, account and installation IDs, counter, verification time and expiry. A restored session counts as a new sign-in.</dd>
+    <dd>On supported devices, Android can transfer a restore key to a new device, including through cloud backup if enabled. PlanIt can use that key to sign you in automatically. We record the public key, credential ID, account ID, installation ID, a counter, the verification time and the expiry date. Restoring a session counts as a new sign-in.</dd>
 
     <dt>Notifications</dt>
-    <dd>Class reminders are generally scheduled on the device. We process preferences, local reminder IDs and delivery tokens. Firestore can store sign-in alerts with device, IP address, time and read status, as well as schedule access requests and decisions. Expo Push Services can deliver alerts and background sync instructions. For iOS widgets we use a separate session, push token and schedule IDs. Apple Push Notification service receives widget refresh signals and, for Live Activities, class details such as subject, time and location. People who can see your lock screen may see these details.</dd>
+    <dd>Class reminders are usually scheduled by the device itself. We process your notification settings, reminder IDs and delivery tokens. Firestore can hold sign-in alerts (device, IP address, time and whether you have read them), as well as requests for access to a schedule and the decisions on them. Expo Push Service can deliver alerts and the signals that start a background sync. These signals contain your user ID and the IDs of notifications, schedules or widgets, but not their contents. If Live Activities are on and the iPhone has not scheduled a class reminder itself, our server sends that reminder through Expo. It contains the title and text of the reminder, such as the subject, time and place, a link to the class and your user ID. Widgets on iOS use a separate session with its own push token and schedule IDs. Apple Push Notification service receives the signals that refresh widgets and, for Live Activities, details of the class such as its name, time and place. Other people may see these details on your lock screen.</dd>
 
-    <dt>Shared-schedule data</dt>
-    <dd>We store the share code, owner ID, access settings, creation time and, for a copy, its contents and expiry. If the owner chooses to show their name and photo, they can appear in a preview before access is approved. A copy shows the author details supplied when it was created. A live schedule uses the current profile. If you follow a schedule or request access, the owner can see your name, public ID, photo and any comment you submit. We record your account ID, membership or request status, access decisions and task selection.</dd>
+    <dt>Shared schedules</dt>
+    <dd>We store the share code, owner ID, access settings and creation time. For a copy we also store its contents and expiry date. The private record of a copy contains the owner’s name only if the owner chose to show it. Otherwise it contains a placeholder such as “Anonymous”. If the owner chooses to show their name and photo, recipients may see them even before access is approved. Otherwise we do not show them. A copy shows the author’s details as they were when it was created, while a live schedule takes them from the current profile. When you follow a schedule or ask for access, the owner can see your name, public ID, photo and any comment you add. We record your account ID, the status of your request or membership, access decisions and whether you chose to receive tasks. The owner’s app receives this record.</dd>
 
-    <dt>Usage, advertising, and diagnostic data</dt>
-    <dd>App instance and installation identifiers, screen names, app version, device and operating-system
-      information, language/locale, session and event timestamps, ad requests and interactions, coarse location
-      inferred from IP, crash traces, exception messages, performance and memory information, and related
-      diagnostic identifiers. On signed-in native sessions, PlanIt sets the Firebase user ID as the Crashlytics
-      user identifier. PlanIt attempts to redact emails, secrets, and long token-like strings from errors it
-      explicitly records, but no automated redaction is perfect.</dd>
+    <dt>Usage, advertising and diagnostics</dt>
+    <dd>App instance and installation identifiers, screen names, app version, details of the device and operating system, language and region, times of sessions and events, ad requests and interactions, an approximate location based on the IP address, crash traces, error messages, performance and memory data and related diagnostic identifiers. While you are signed in on Android or iOS, PlanIt sets your Firebase user ID as the user ID in Crashlytics. PlanIt tries to hide email addresses, secrets and long token-like strings in the errors it records itself, but automatic filtering can miss something.</dd>
 
-    <dt>Support and rights requests</dt>
-    <dd>Your email address, correspondence, verification information that is reasonably necessary, request
-      history, and the actions taken in response. Never send us your password.</dd>
+    <dt>Support and requests about your data</dt>
+    <dd>Your email address, our correspondence, the information reasonably needed to verify you, the history of your requests and what we did in response. Never send us your password.</dd>
 
-    <dt>Legal-page and network data</dt>
-    <dd>Firebase Hosting and network providers receive the IP address, browser information, requested URL and time to deliver and protect the pages. Legal pages do not run PlanIt Analytics or ads. The deletion form also processes sign-in details, recent verification, Apple revocation where applicable and a random request receipt. Account action pages process codes from email links. Keep these links private.</dd>
+    <dt>Legal pages and network</dt>
+    <dd>Firebase Hosting and network providers receive the IP address, browser details, the requested address and the time in order to deliver and protect the pages. The legal pages on the website run no PlanIt analytics and show no ads. The account deletion form also processes your sign-in details, a recent identity check, the withdrawal of Apple access where it applies and a random receipt number. Account action pages process the codes from links in our emails. Do not pass these links to anyone.</dd>
 
-    <dt>Website data</dt>
-    <dd>The website remembers your language, theme and cookie choice. With consent on either language version of the home page, Firebase Analytics records page views and interactions with app or store buttons, demos and FAQ items. The three custom events use fixed values. Automatic page views can include page and referring URLs. To display an Orbit price, the website may contact Paddle directly, even if analytics is off. Paddle receives the price ID, quantity, IP address and technical request data. The price request omits cookies and the referring URL.</dd>
+    <dt>Website</dt>
+    <dd>The website remembers your language, theme and cookie choice. With your consent on the English or Ukrainian home page, Firebase Analytics records page views and interactions with app and store buttons, demos and FAQ items. For those three types of interaction, the site sends only predefined values. Automatic page views may include the current address, its query parameters and the address of the previous page. To show the price of Orbit, the website may contact Paddle directly even with analytics off. Paddle receives the price ID, quantity, IP address and technical request data. This request carries no cookies and does not name the page you are on.</dd>
   </dl>
 
-  <div className="notice">
-    <strong>Schedule recognition</strong>
-    <p>On-device recognition reads the file locally. For cloud recognition, users aged 18 or older, including guests, choose the files or image area and authorize each request. Firebase receives the selection. OpenAI can receive page images, text and table layout for safety checks and extraction. Images can show names, rooms, grades or links even where text filters would remove them. Remove sensitive and unauthorized information first. Check the draft before saving. You can enter a schedule manually instead.</p>
-    <p>The recognition window can reuse three results in memory. The device also keeps the last 10 cloud results separately for each account and Guest Mode, even if you do not save the schedule. History contains drafts, without the source files. Delete results individually in the recognition window. New results replace the oldest.</p>
-  </div>
-  <p><strong>Orbit and weekly plans.</strong> To offer one trial per account across Android, iOS and the web, we store the start and end times in the private PlanIt account record. We keep the trial history after it ends to prevent a second activation. The record also contains access dates, the free plan request ID and next eligibility date, up to 20 access changes and the latest unresolved billing check error. We check subscriptions with RevenueCat. The device can cache access for 24 hours. To prevent duplicate purchases we record a random checkout ID, store, product, outcome and a 24-hour reservation. Expiry ends the reservation. Records can remain until an update, a later purchase attempt or account deletion.</p>
-  <p>With account sync, Firebase also stores weekly plans, task IDs, time blocks, availability, busy periods, checklists, tags, priorities, time estimates, time spent, completion times, recurring tasks and design presets. Focus settings and timer state sync with the account, including up to 1,000 recent work intervals with timestamps and task and subject IDs. For older intervals we keep up to 128 time totals grouped by schedule, subject and week, without task IDs or exact times. As the archive fills, older totals may be combined across weeks or subjects within one schedule or removed. PlanIt uses these records for statistics and reminders. Notifications, widgets and Live Activities can show information on the lock screen. When you choose to export a plan or save a calendar event, the receiving app gets the event details. Its own privacy and retention settings apply.</p>
-  <p>When you view a subscription offer in the app or on the web, RevenueCat processes a random ID linked to your account, technical request data and purchase information to show prices, verify access and restore purchases. PlanIt does not receive the full card number or security code. The free trial requires no payment details. To let you access receipts and remove saved payment methods after your subscription ends, we keep the merchant’s public portal ID until account deletion. We do not store temporary Paddle sign-in links in your account or PlanIt logs. We remove the ID link on account deletion. RevenueCat, Paddle and the app stores may retain separate purchase records under their policies and legal obligations.</p>
-  <p>When you request a refund in PlanIt, we use the random billing ID to check your purchase with RevenueCat and Paddle. We store this ID, the transaction ID, payment date, amount and currency, selected reason, renewal choice, request date and review status as support records. A temporary marker in the current browser tab helps reopen the form after you return from Paddle. It contains only an expiry time. We use them to review the request, prevent duplicate requests and show the outcome. Our support mailbox may receive the transaction ID, payment date and reason. The form does not ask for your email or card details.</p>
-  <p><strong>Task and class assistant.</strong> With your permission for each submission, Firebase sends OpenAI the messages you submit, the local date, app language, class names from selected schedules and descriptions of attached files. OpenAI checks content and generates drafts. The app can group up to five messages, queue them on this device and retry delivery, including in the background. You can decline before sending. Closing the screen may not stop delivery. In demo mode, Firebase handles the request without calling OpenAI. Changes you apply follow your schedule sync settings.</p>
-  <p>The assistant reads up to five files locally. Each description can include the file name, type, size, page count or duration, whether it looks like a timetable, a reference to the message and up to 1,500 characters of text, including text read from a video frame. The assistant does not send the file itself or transcribe recorded speech. Filters can miss contacts or links. Check names and excerpts, edit or remove the text and exclude sensitive details from messages and class names. Saving an attachment or using a file for schedule recognition is a separate action.</p>
-  <p><strong>Dictation.</strong> Your operating system, keyboard or browser may send speech to its recognition service. On supported Android devices, PlanIt also supplies up to 50 class names or aliases as hints to the speech service. On iOS, hints are used only for on-device recognition. PlanIt does not save an audio recording. With “Dictate and send” enabled, starting another dictation can send the transcript to the assistant without a separate review step. You can switch back to reviewing it first.</p>
-  <p>For cloud recognition and the assistant, the device records when you confirm you are at least 18 and when you withdraw that confirmation. You can review this history and withdraw confirmation in account settings. History is separate for each account and stays until local cleanup. For guests, the age choice lasts for the session. Request records on the server have separate retention periods. Withdrawing age confirmation does not recall content already sent.</p>
-  <p>Assistant chats, including messages, replies and drafts, subject shortcuts and references for undo are stored by account and schedule on this device. Background photos also remain on the device. These records remain until you remove them, clear local data or delete the account on this device. The administrator can review the category and time of a reported response and technical usage data. We may retain aggregate request counts, token totals and costs without user identifiers for budgeting.</p>
+  <h3>Schedule recognition</h3>
+  <p>On-device recognition reads your file locally. You must confirm that you are at least 18 to use this option too.</p>
+  <p>For cloud recognition, users aged 18 or older, including guests, select files or part of an image and consent to each submission. Firebase receives the selection. OpenAI may receive page images, text and table layouts to check the content and read the schedule. Before DOCX text goes to OpenAI, a filter replaces email addresses, phone numbers and links. It keeps recognized Google Meet, Zoom, Microsoft Teams and Google Classroom links but removes the question mark and anything after it. The filter may miss a contact or link, for example one without https. It does not cover PDF pages, photos or pictures embedded in documents sent to OpenAI as images. Names, contact details, rooms, grades and links can remain visible. Remove sensitive information and anything you have no right to share. Check the draft before saving it. You can also enter the schedule by hand.</p>
+  <p>The recognition window can reuse up to three results held in memory. The device also keeps the last 10 cloud results for each account and for Guest Mode separately, even if you do not save the schedule. The history contains drafts without the source files. You can delete results individually in the recognition window. New results replace the oldest ones.</p>
+
+  <h3>Task and class assistant</h3>
+  <p>The assistant requires a verified account. Before your first request from each schedule on this device, it explains what data OpenAI will receive. It shows the notice again when the terms change. You can read it at any time in chat settings. The app does not ask for separate consent for later messages. Leave out anything you do not want to share.</p>
+  <p>Firebase sends OpenAI your messages, the local date, the app language, up to 40 class names from the schedules you selected and descriptions of attached files. OpenAI checks the content and prepares drafts. PlanIt can group up to five messages in one request, queue it on the device and retry delivery in the background, even after you close the screen. It can make up to six delivery attempts for temporary errors, wait for your limit to reset or resend messages separately if a group fails. To cancel pending messages, remove them from the queue in the corresponding chat settings on each device. Withdrawing your 18+ confirmation pauses new deliveries on that device. It does not clear the queue or recall requests already sent. Delivery may resume if you confirm your age again. PlanIt saves and syncs changes you apply in the usual way.</p>
+  <p>The assistant reads up to five files per request on your device. The description of a file can include its name, type, size, number of pages or length, whether it looks like a timetable, the number of the message and up to 1,500 characters of text, which may come from a video frame. The assistant does not send the file itself and does not transcribe speech from recordings. Filters can miss contacts or links. Check file names and excerpts. Edit or remove the text and leave sensitive details out of messages and class names. Saving an attachment and recognizing a schedule from a file are separate actions.</p>
+
+  <h3>Dictation</h3>
+  <p>Your operating system, keyboard or browser may send speech to its own recognition service. On supported Android devices, PlanIt also gives that service up to 50 class names or their variants as hints. On iOS, hints are used only for recognition on the device. PlanIt does not keep an audio recording. You check the text of the first dictation and send it yourself. After that, the microphone button works as “Dictate and send”, and the text goes to the assistant without a review. In chat settings you can choose to review the next dictation before sending it.</p>
+
+  <h3>18+ confirmation, chats and backgrounds</h3>
+  <p>For recognition and the assistant, your device records when you confirm that you are 18 or older and when you withdraw that confirmation. You can review this history and withdraw your confirmation in account settings. Each account’s history stays on that device until the local data is cleared. A guest’s confirmation lasts only for the current session. Section 9 sets out separate retention periods for server records of requests. Withdrawing your confirmation cannot recall content already sent.</p>
+  <p>The device stores assistant chats, including messages, replies, drafts, unsent text, dictation transcripts and file excerpts, separately for each account and schedule. It also keeps subject abbreviations and information needed to undo changes. Background photos stay on this device too. These records remain until you remove them, clear local data or delete the account on this device. The app can cache copies of files selected for the assistant. It tries to remove them when they are no longer needed, but some copies can remain even after account deletion. If you report a reply, an administrator sees the report category, time and technical usage data. We may keep request, token and cost totals without user identifiers to manage our budget.</p>
+
+  <h3>Weekly plans and the focus timer</h3>
+  <p>When you use an account, Firebase also stores weekly plans, task IDs, time blocks, available and busy hours, checklists, tags, priorities, time estimates, time spent, completion times, recurring tasks and design presets. PlanIt also syncs the timer settings and state and up to 1,000 recent work intervals. Each interval includes start and end times and the IDs of tasks and subjects. For older intervals we keep up to 128 totals by schedule, subject and week, without task IDs or exact times. When this archive fills up, older totals can be combined across weeks or subjects of one schedule, or removed. The data is used for statistics and reminders. Notifications, widgets and Live Activities can show it on the lock screen. When you export a plan or save an event to a calendar, the receiving app gets the event details and applies its own privacy and retention rules.</p>
+
+  <h3>Orbit and purchases</h3>
+  <p>Each account is limited to one free trial across Android, iOS and the web. To enforce this limit, we keep the start and end dates in the private account record even after the trial ends. The record also contains access dates, the date of the first verified purchase, the start date of the subscription, the ID of a free weekly plan request and the date when the next one becomes available, up to 20 changes of access and the last unresolved billing error. We check subscriptions with RevenueCat. The device can keep confirmed access for up to 24 hours.</p>
+  <p>To prevent duplicate charges, we record a random checkout ID, the store, the product and the outcome. We reserve the purchase for up to 24 hours. Some records may remain after the reservation ends, until the next update, purchase attempt or account deletion.</p>
+  <p>When you open an offer in the app or on the web, RevenueCat processes a random billing ID linked to your account, technical request data and purchase details. We use RevenueCat to show prices, check access and restore purchases. PlanIt never receives your full card number or security code. The free trial requires no payment details. For web purchases, we also keep the seller’s public Paddle portal ID so you can open receipts and remove saved payment methods after your subscription ends. We do not store temporary Paddle sign-in links in your account or in PlanIt logs. Deleting the account removes its link to the billing ID and the portal ID. The billing ID may remain in refund records (section 9), with RevenueCat and, for web purchases, with Paddle, which also has your email address. RevenueCat, Paddle and the app stores may keep purchase records under their own policies and the law.</p>
+
+  <h3>Refund requests</h3>
+  <p>When you ask for a refund in PlanIt, we look up the purchase with RevenueCat and Paddle by the random billing ID. We record this ID, the transaction ID, payment date, amount and currency, the reason you chose, your decision about renewal, the date and status of your request and the times of our checks. If we submit the request to Paddle, we also record the refund ID and the outcome. The server can pass the request to Paddle automatically. We need this to review the request, avoid handling it twice and show you the result. Our support mailbox may receive the transaction ID, payment date and reason. A temporary mark in the current browser tab helps to reopen the form after you return from Paddle. It contains only the time when it expires. The form does not ask for your email address or card details.</p>
 </section>
 
 <section id="sources">
   <h2>3. Where data comes from</h2>
   <ul>
-    <li><strong>From you:</strong> account details, schedules, tasks, contacts, notes, files, preferences,
-      sharing choices, support messages, and permissions.</li>
-    <li><strong>From your device or browser:</strong> device characteristics, local identifiers, permission
-      status, app activity, crash information, public IP address, and local storage.</li>
-    <li><strong>From sign-in providers:</strong> Google or Apple account information and authentication tokens
-      you authorize them to provide.</li>
-    <li><strong>From service providers:</strong> authentication status, subscription and payment status, analytics, ad delivery and reporting,
-      crash reports, hosting logs, update status, and push-delivery results.</li>
-    <li><strong>From other users.</strong> A schedule, task, file or access request may contain your name, contact details or other information about you. If you do not use PlanIt, you can still exercise your rights under section 13. Tell us where the information appears so we can locate it without collecting unnecessary data.</li>
+    <li><strong>From you.</strong> Account details, schedules, tasks, contacts, notes, files, preferences, sharing choices, messages to support and permissions.</li>
+    <li><strong>From your device or browser.</strong> Technical characteristics, local identifiers, permission status, app activity, crash data and local storage.</li>
+    <li><strong>From sign-in providers.</strong> The Google or Apple account details and authentication tokens you allow them to pass on.</li>
+    <li><strong>From service providers.</strong> Sign-in status, your public IP address (from ipify), the state of a subscription and its payment, analytics, ad delivery and reports, crash reports, hosting logs, update status and push delivery results.</li>
+    <li><strong>From other users.</strong> A schedule, task, file or access request may contain your name, contact details or other information about you. You have the rights described in section 13 even if you do not use PlanIt. Tell us where the information appears, so that we can find it without collecting more data than necessary.</li>
   </ul>
 </section>
 
 <section id="purposes">
   <h2>4. Why we process data and our legal bases</h2>
-  <p>Where the GDPR, UK GDPR, or a similar law applies, we rely on the legal bases below. The precise basis can
-    vary by feature and jurisdiction.</p>
+  <p>Where the GDPR, the UK GDPR, the Law of Ukraine “On Personal Data Protection” or a similar law applies, we rely on the bases below. The exact basis can depend on the feature and the country.</p>
   <dl>
-    <dt>Provide the Service and perform our contract</dt>
-    <dd>We authenticate accounts and manage devices. We save, synchronize, display, import and share schedules, store attachments, deliver requested notifications, provide support and maintain your settings. We also show prices and verify Orbit access.</dd>
+    <dt>Providing the Service and performing our contract</dt>
+    <dd>We check your sign-in details and manage devices. We save, sync, show, import and share schedules, store attachments and settings, send the notifications you ask for and provide support. We also display prices, verify access to Orbit and handle refund requests.</dd>
 
     <dt>Our legitimate interests</dt>
-    <dd>We use device and IP records, rate limits, moderation of profile photos, reports and audit logs to protect accounts, prevent abuse and investigate complaints. We use diagnostics to identify faults and maintain compatibility. Where the law permits processing without consent, we also rely on our interests in funding the free service through advertising and measuring usage in older mobile versions that lack the analytics switch. These interests do not replace consent where it is required. We also process records needed to establish or defend legal claims. We weigh each interest against the rights and expectations of those affected.</dd>
+    <dd>To protect accounts, prevent abuse and handle complaints, we use device and IP data, limit the number of requests, check profile photos and keep activity logs. Diagnostics help us find faults and keep PlanIt compatible with devices. Where the law allows processing without consent, we also rely on our interest in funding the free service through ads. These interests do not replace consent where consent is required. We also process records needed to make or defend legal claims. We have no contract with people mentioned in other users’ schedules, tasks and files, such as teachers and classmates, or with visitors who only read the website. We process their data on the basis of our legitimate interest in providing the features our users ask for and in running the website securely. Each time, we take into account the rights and reasonable expectations of the people concerned.</dd>
 
     <dt>Consent</dt>
-    <dd>We use consent for optional web analytics and for app analytics on mobile versions with the switch described in section 8. We also ask for consent to advertising and other device technologies where required. Section 8 explains how to change these choices. System permissions for notifications, camera, microphone or photos can be withdrawn in device settings. The corresponding feature may then be unavailable.</dd>
+    <dd>We need your consent for optional analytics in the mobile apps, in the web app and on the website. Where the law requires consent for advertising technologies, your choice about analytics does not give that consent. Section 8 explains where Google’s ad consent form is available and how to change your choices. We do not ask for consent to crash reports in the mobile apps. For them we rely on our legitimate interest, as section 8 explains. You can withdraw system permissions for notifications, the camera, the microphone, speech recognition on iOS and photos in the device settings. The feature that depends on a permission may then stop working.</dd>
 
     <dt>Legal obligations and vital interests</dt>
-    <dd>Comply with binding law, lawful requests, tax or recordkeeping duties if they arise, and protect users or
-      others from a serious threat where the law permits.</dd>
+    <dd>We process data to comply with binding law and lawful requests, to meet tax and record-keeping duties if they arise, and to protect users and others from a serious threat where the law allows it.</dd>
+
     <dt>Cloud recognition and the assistant</dt>
-    <dd>Your separate consent covers the requested analysis and associated safety checks. You can decline any request. Withdrawal does not affect earlier lawful processing. We rely on our legitimate interest in preventing abuse for verification, consent records, request limits and safety reports. The profile photo check described in section 2 applies when publishing a photo, independently of these two features.</dd>
+    <dd>Cloud recognition requires your consent each time you submit content. For the assistant, you consent by sending your first request from a schedule after reading the notice. You decide whether to send each later message. Your consent covers the analysis you request and the associated content check. To refuse, do not send a request. To withdraw consent for future processing, stop sending requests and remove any pending messages from the queue in each chat on each device. You can also pause delivery on a device by withdrawing your 18+ confirmation in account settings. Withdrawal does not affect the lawfulness of earlier processing. We rely on our legitimate interest in preventing abuse to verify requests, record consent, apply limits and review reports. We check profile photos when you publish them, independently of these two features (section 2).</dd>
   </dl>
-  <p>If required information is not provided, account, synchronization, attachment, security, or notification
-    features may be unavailable. Optional content fields can generally be left blank.</p>
+  <p>Without required information, your account, sync, attachments, security features or notifications may not work. Optional fields can usually be left empty.</p>
 </section>
 
 <section id="guest">
   <h2>5. Guest Mode and local storage</h2>
-  <p>In Guest Mode, PlanIt stores schedule content in device or browser storage and does not upload that guest
-    schedule to PlanIt's Firebase account collections. Schedule and preference records are stored as structured
-    JSON data. This readable storage format is <strong>not encryption</strong>.</p>
-  <p>Local storage may include guest or account schedule caches, Firebase authentication persistence,
-    preferences, scheduled-notification records, widget snapshots, and cached attachments in app files,
-    AsyncStorage, browser local storage, or IndexedDB. Other apps, browser profiles, operating-system backups,
-    or anyone with access to an unlocked or compromised device may be able to access local data.</p>
-  <p>Guest Mode does not disable mobile advertising, native Firebase Analytics, Firebase Crashlytics, EAS
-    Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized
-    unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate
-    installation or device identifiers even without a PlanIt account.</p>
+  <p>In Guest Mode, PlanIt keeps schedules in the storage of your device or browser and does not upload them to the account records in Firebase. Schedules and settings are saved as structured JSON data. This readable format is <strong>not encryption</strong>.</p>
+  <p>Local storage can contain cached schedules from Guest Mode or an account, the Firebase sign-in state, preferences, records of planned notifications, widget snapshots and cached attachments. Your device can keep up to five recovery snapshots of your schedules, a mirror copy, a previous version and a copy of an interrupted save. A schedule you delete in Guest Mode stays in Deleted schedules with all its contents for about 30 days, or longer if you do not open PlanIt, and there can be up to ten of them. Clearing the data of the app or site erases them at once. Local data is kept in app files, AsyncStorage, the browser’s local storage or IndexedDB and, for widgets on iOS, in the app’s shared storage and Keychain. System backups may include local data. Other apps, other browser profiles or anyone using an unlocked or compromised device may be able to access it.</p>
+  <p>Guest Mode does not turn off ads on Android and iOS, Crashlytics reports, app updates through Expo (EAS), hosting logs or basic network processing. On iOS, while the app is open, PlanIt also checks the internet connection about once a minute with an empty request to a Google server. Google sees your IP address and ordinary technical data of the request. Firebase Analytics stays off until you turn it on in the mobile app or accept it in the web app. Some services create installation or device identifiers even without a PlanIt account.</p>
 </section>
 
 <section id="sharing">
   <h2>6. Shared schedules and disclosure to other users</h2>
-  <p><strong>Copies.</strong> A separate copy in Firestore is available for 1, 3, 7 or 30 days. Depending on your choices it can include teacher names, rooms, buildings, links, notes, colours and reminder settings. The sharing form excludes tasks, attachments and dedicated teacher contact fields. A name, note or link may itself reveal personal data.</p>
-  <p><strong>Live schedules.</strong> Recipients can see later changes while sharing remains active. There is no fixed expiry. The shared view includes classes, teacher names and locations. It omits class notes, saved links, teacher contact fields, reminders and attachments. If the owner allows tasks and the recipient chooses them, task text, dates and other task details can also be shared. Following requires a verified account.</p>
-  <p>For either type, the owner can require sign-in or individual approval. With open access, anyone with the code can view the shared content without signing in. Blocking a particular account cannot protect an open link from anonymous viewing. Keep the code private. Stopping sharing or letting a code expire does not erase imports, exports, screenshots, forwarded copies or data already cached on another device.</p>
-  <p>You are responsible for having a lawful basis and any required permission before entering or sharing
-    another person's name, contact details, or other personal data.</p>
+  <p><strong>Copies.</strong> A copy in Firestore is available for 1, 3, 7 or 30 days. It includes your regular classes, times, rooms, buildings and reminder settings. It excludes changes for individual dates, tasks, attachments and separate teacher contact fields. You choose whether to include teachers’ names, links, notes, colors and your own name and photo. The copy can include subjects with no classes. If you share teachers’ names or links, even entries unrelated to a class can appear in the copy. Names, notes and links can contain personal data.</p>
+  <p><strong>Live schedules.</strong> Recipients can see classes, teachers’ names, locations and subsequent changes, including changes for individual dates, for as long as sharing is active. Recipients can also receive subject and teacher names that are not linked to any class. There is no fixed end date. We exclude class notes, saved links, separate teacher contact fields, reminders and attachments. You need a verified account to follow a live schedule or save a copy of it.</p>
+  <p>If the owner allows task sharing and the recipient opts in, the recipient also gets each task’s text, class, dates, deadline, checklist, category, tags, priority, difficulty, time estimate and repeat settings. The data sent can include the owner’s completion status and time. The follower’s task list shows their own progress. Reminders and time spent on tasks stay private.</p>
+  <p>When you stop following a live schedule or the owner stops sharing it, you lose access to the tasks, links and completion marks you added to that schedule. Save anything you need separately in advance.</p>
+  <p>In both cases the owner can require sign-in or approve each person separately. With open access, anyone who has the code can view the schedule without signing in. A signed-out preview of a live schedule excludes tasks. Blocking one account does not stop that person from opening a link that works without sign-in. Keep the code private. Stopping sharing or letting a code expire does not erase imported, exported or forwarded copies, screenshots or data in the cache of another device.</p>
+  <p>You are responsible for having a lawful basis and any permission you need before you enter or share another person’s name, contact details or other personal data.</p>
 </section>
 
 <section id="providers">
   <h2>7. Service providers and other recipients</h2>
-  <p>We disclose data only as needed for the purposes described here. Depending on the service and context, a
-    provider may act as our processor/service provider or as an independent controller.</p>
+  <p>We disclose data only as far as the purposes in this Policy require. Depending on the service and the situation, a provider may act on our behalf as a processor or service provider, or as an independent controller. Under their published terms, Firebase, Google Cloud, Google Analytics, reCAPTCHA, OpenAI, Expo and RevenueCat mainly process data on our behalf. Google (for AdMob ads and sign-in), Apple, Paddle and ipify decide for themselves how they use the data they receive.</p>
   <dl>
     <dt>Subscriptions and payments</dt>
-    <dd>Apple or Google handles mobile store payments. Paddle is the seller on the web. You enter your email and billing details at checkout. PlanIt does not prefill your account email. Paddle processes these details, your IP address and device information to calculate taxes, collect payment, prevent fraud and send receipts. Paddle keeps your payment method for subscription renewals. If Paddle offers to save it for future purchases, that is a separate choice. You can manage your payment methods in the Paddle portal. Deleting a saved payment method does not erase payment history. Paddle and RevenueCat exchange purchase data to link your subscription to your Orbit access. See the <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">Paddle Privacy Policy</a> and the <a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>.</dd>
+    <dd>Apple or Google handles payments in the mobile stores. On the web, the seller is Paddle. You enter your email address and billing details in the checkout form yourself. PlanIt does not fill in the address from your account. Paddle processes these details, your IP address and device information to work out taxes, take payment, prevent fraud and send receipts. It keeps your payment method for renewals. If Paddle offers to save the method for future purchases as well, that is a separate choice. You can manage payment methods in the Paddle portal. Deleting a saved method does not delete the payment history. Paddle and RevenueCat exchange purchase data to connect the subscription with your access to Orbit. See the <a href="https://www.paddle.com/legal/privacy" target="_blank" rel="noopener noreferrer">Paddle Privacy Policy</a> and the <a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat Privacy Policy</a>.</dd>
 
-    <dt>OpenAI, Google Cloud and abuse prevention</dt>
-    <dd>Google Cloud processes recognition, assistant and profile photo requests in Belgium. For recognition and the assistant, Firebase App Check uses Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. Verification and quota checks can occur before you send any content. OpenAI receives the content described in section 2 for moderation or generation. We do not include your PlanIt sign-in credentials in those API requests. Processing can take place outside your country, including in the US. Under <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">OpenAI’s API data controls</a>, API content is excluded from model training by default unless the API customer opts in to share it.</dd>
+    <dt>OpenAI, Google Cloud and protection against abuse</dt>
+    <dd>Our Google Cloud functions in Belgium process recognition requests, assistant requests and profile photos. For recognition and the assistant, Firebase App Check uses Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. Google processes reCAPTCHA data on our behalf to protect the Service against fraud and abuse. PlanIt may check your device and remaining allowance before you submit any content. Cloud recognition uses a separate random installation ID for this check, including in Guest Mode. OpenAI receives the content described in section 2 to check it or to prepare drafts. We do not add your PlanIt sign-in details to these requests. Processing can take place outside your country, including in the United States. Under <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener noreferrer">OpenAI’s rules for API data</a>, the content of requests and replies is not used to train models by default, unless the API customer has separately agreed to share it.</dd>
 
     <dt>Google Firebase and Google Cloud</dt>
-    <dd>Firebase Authentication, Cloud Firestore, Cloud Storage, Firebase Analytics, Firebase Crashlytics, and
-      Firebase Hosting provide authentication, cloud storage/sync, diagnostics, analytics, and hosting. Data
-      can include account data, user content, attachments, identifiers, IP addresses, device information, and
-      crash data. See
-      <a href="https://firebase.google.com/support/privacy" target="_blank"
-        rel="noopener noreferrer">Firebase Privacy and Security</a> and
-      <a href="https://policies.google.com/privacy" target="_blank"
-        rel="noopener noreferrer">Google's Privacy Policy</a>.</dd>
+    <dd>Firebase Authentication handles sign-in. Cloud Firestore and Cloud Storage store and sync data and files. Firebase Hosting serves the web app and the website. Cloud Functions and Cloud Tasks run our server code and scheduled jobs. Firebase Cloud Messaging delivers push messages, including widget updates on Android. App Check, Firebase Analytics and Crashlytics are used for protection, analytics and crash reports. The data can include account details, your content, attachments, identifiers, delivery tokens, IP addresses, and information about devices and crashes. See <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener noreferrer">Privacy and Security in Firebase</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google’s Privacy Policy</a>. For Analytics, see also <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">how Google uses information from sites and apps that use its services</a>.</dd>
 
     <dt>Google Mobile Ads (AdMob) and Google Play services</dt>
-    <dd>On Android and iOS, PlanIt uses AdMob to request non-personalized banner ads. Before an ad request, Google's User
-      Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when
-      required. Google and participating ad technology providers may receive IP address, device/app
-      identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping,
-      aggregated reporting, security, and fraud prevention. See
-      <a href="https://policies.google.com/technologies/ads" target="_blank"
-        rel="noopener noreferrer">How Google uses information for advertising</a>.</dd>
+    <dd>The Android and iOS apps can request non-personalized banners through AdMob. Before requesting ads, PlanIt checks with Google’s User Messaging Platform whether a privacy message is required and whether it may request ads. If the update fails, Google may still allow ad requests based on a previous choice. Google and the ad technology providers involved can receive the IP address, device and app identifiers, interactions with ads, an approximate location and technical data. They use it to deliver ads, limit how often they appear, prepare aggregated reports, keep the system secure and prevent fraud. See <a href="https://policies.google.com/technologies/ads" target="_blank" rel="noopener noreferrer">how Google uses information in advertising</a> and Google’s <a href="https://business.safety.google/privacy/" target="_blank" rel="noopener noreferrer">Business Data Responsibility</a> page.</dd>
 
     <dt>Google Sign-In and Sign in with Apple</dt>
-    <dd>If you choose social sign-in, Google or Apple authenticates you and sends authorized identity data to
-      Firebase and PlanIt. See
-      <a href="https://policies.google.com/privacy" target="_blank"
-        rel="noopener noreferrer">Google Privacy</a> and
-      <a href="https://www.apple.com/legal/privacy/" target="_blank"
-        rel="noopener noreferrer">Apple Privacy</a>.</dd>
+    <dd>If you choose one of these methods, Google or Apple verifies you and sends the identity data you allowed to Firebase and PlanIt. In mobile browsers and Safari, the web app loads a Google sign-in script as soon as it opens, so Google receives your IP address and technical browser data before you choose. In those browsers the website can also load the script when you open the page to verify or change your email address or reset your password. See the privacy policies of <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google</a> and <a href="https://www.apple.com/legal/privacy/en-ww/" target="_blank" rel="noopener noreferrer">Apple</a>.</dd>
 
-    <dt>Account email and Expo services</dt>
-    <dd>We send account verification, password reset and email change messages through Gmail. Google processes the destination address and message, including the action link. Gmail also handles support correspondence and refund notices. Expo distributes updates and processes push tokens and notification payloads. It may receive IP addresses, update identifiers, operating system details and diagnostics. See <a href="https://expo.dev/privacy" target="_blank" rel="noopener noreferrer">Expo’s Privacy Policy</a>.</dd>
+    <dt>Account email and Expo</dt>
+    <dd>We use Gmail to send messages for verifying an account, resetting a password and changing an email address. Google processes the recipient’s address and the message, including the link that confirms the action. Google’s Privacy Policy applies to this mail. Requests to support and refund notices also arrive through Gmail. Expo delivers app updates, processes push tokens and the contents of notifications and passes them on to Apple’s or Google’s delivery service. It may receive IP addresses, update identifiers, details of the operating system and diagnostics. See <a href="https://expo.dev/privacy" target="_blank" rel="noopener noreferrer">Expo’s Privacy Policy</a>.</dd>
 
     <dt>ipify</dt>
-    <dd>At account sign-in, the app calls the ipify public-IP service. ipify necessarily sees the request IP and
-      standard request metadata; PlanIt stores the returned public IP with device and login-security records.
-      See the
-      <a href="https://geo.ipify.org/privacy-policy" target="_blank"
-        rel="noopener noreferrer">ipify Privacy Policy</a>.</dd>
+    <dd>When PlanIt registers your device for a verified account, it contacts ipify’s public IP address service. This can happen at sign-in, at app startup or when the web app loads with an active session. The service receives your IP address and technical request data. If the lookup succeeds, we save the address in the device record and, for a new sign-in, in the sign-in alert. The IP service’s home page says it does not log visitor data. The separate <a href="https://geo.ipify.org/privacy-policy" target="_blank" rel="noopener noreferrer">ipify Privacy Policy</a> for geolocation describes logging IP addresses, browser types and access times. It also allows international transfers and sharing of information it considers non-identifying, including isolated IP addresses, for purposes such as marketing. PlanIt does not use the geolocation service.</dd>
 
     <dt>Recipients you choose</dt>
-    <dd>People and apps you choose can receive a shared schedule, exported file or calendar event. A backup can contain personal information such as teacher contacts and tasks that a share link would omit. Check the file before forwarding it. Opening an external link, including the voluntary Monobank contribution link, sends a request to the destination. Its own privacy terms apply.</dd>
+    <dd>People and apps you choose can receive a schedule, an exported file or a calendar event. A backup file can contain teachers’ contacts, tasks and other details that a share link leaves out. Check the file before forwarding it. When you open an external link, including the one for voluntary support through Monobank, your browser sends a request to that service, and its own privacy rules apply.</dd>
 
-    <dt>Authorities, advisers, and business successors</dt>
-    <dd>We may disclose information when reasonably necessary to comply with binding law or legal process,
-      protect rights and safety, investigate abuse, obtain professional advice subject to confidentiality, or
-      complete a merger, transfer, or reorganization with appropriate notice and safeguards.</dd>
+    <dt>Authorities, advisers and successors</dt>
+    <dd>We may disclose information where this is reasonably necessary to comply with binding law or a legal process, protect rights and safety, investigate abuse, obtain professional advice in confidence, or complete a merger, transfer or reorganization with appropriate notice and safeguards.</dd>
   </dl>
-  <p>We do not exchange personal information for money. Some laws may treat disclosures to advertising services as a sale, sharing or targeted advertising. PlanIt requests non-personalized mobile ads and does not send schedule or task content to AdMob for ad selection.</p>
+  <p>We do not sell personal data for money. In some countries, passing data to advertising services may count as a sale, sharing or targeted advertising. PlanIt requests non-personalized mobile ads and does not send the contents of schedules or tasks to AdMob for choosing ads.</p>
 </section>
 
 <section id="ads">
-  <h2>8. Advertising, analytics, and diagnostics</h2>
+  <h2>8. Advertising, analytics and diagnostics</h2>
   <h3>Non-personalized advertising</h3>
-  <p>PlanIt requests non-personalized banner ads on Android and iOS. Such ads are contextual rather than
-    based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used
-    for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery.
-    Device and regional privacy signals may further limit processing.</p>
-  <p>On iOS, PlanIt does not request tracking permission or access to the advertising identifier (IDFA).
-    PlanIt asks Google to restrict data processing for all iOS ad requests.
-    Apple’s SKAdNetwork can attribute app installs to ads without the IDFA. Google may process crash and
-    performance data. PlanIt does not send schedules or tasks to AdMob. To report an ad, go to Settings
-    and select <strong>Report an inappropriate ad</strong>.</p>
-  <p>A non-personalized-ad request is not itself a consent mechanism. On each launch with ads enabled on Android or iOS, PlanIt asks
-    Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present
-    a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the
-    platform reports that ads may be requested. AdMob measurement is delayed until that process is complete.</p>
-  <p>When Google requires an ongoing privacy-options entry point, PlanIt displays an
-    <strong>Advertising privacy</strong> row in Settings so the user can reopen Google's form and change the
-    available choices. A privacy choice does not block PlanIt's core schedule features; it may instead prevent
-    an ad request or limit the data used for a non-personalized ad.</p>
+  <p>PlanIt requests non-personalized banner ads on Android and iOS. These ads depend on context rather than on your past activity. According to Google, cookies or mobile advertising identifiers may still be used to limit how often an ad appears and to prepare aggregated reports, and an approximate location based on the IP address may affect which ads are shown. Privacy signals from your device or region can limit processing further.</p>
+  <p>On iOS, PlanIt does not ask for permission to track you or for access to the advertising identifier (IDFA). For every ad request on iOS, it asks Google to restrict data processing. Apple’s SKAdNetwork can connect app installs with ads without the IDFA. Google may process crash and performance data. PlanIt does not pass schedules or tasks to AdMob. To report an ad, select <strong>“Report an inappropriate ad”</strong> in Settings and confirm that you want to open your email app. Describe the ad, say when you saw it and send the email.</p>
+  <p>Even non-personalized ads may require consent. Each time the Android or iOS app starts with ads enabled, it asks Google’s User Messaging Platform to update your consent status. If a message is available for your app and region, Google displays it when a choice is needed. If the update fails, the platform may rely on a valid choice from a previous session. PlanIt starts the Mobile Ads SDK, requests banners and enables AdMob measurement only when the platform allows ad requests.</p>
+  <p>We have published AdMob consent messages for PlanIt on Android and iOS in the European Economic Area (EEA), the United Kingdom and Switzerland. On Android, you can decline or manage your choices on the first screen. Google’s form may mention personalized ads. Even if you agree to personalization, PlanIt requests only non-personalized banners. Neither app has a separate AdMob message published under US state privacy laws. The absence of a form does not mean that you have consented.</p>
+  <p>Where Google requires permanent access to privacy options, PlanIt shows <strong>“Advertising privacy”</strong> in Settings, so that you can open Google’s form again and change your choice. This choice does not block the main schedule features. It can stop an ad request or limit the data used for a non-personalized ad.</p>
+  <p>We request only ads with Google’s G rating, meant for general audiences. PlanIt does not ask your age when you create an account, so we do not tell Google whether a particular user is a minor. On Android, the app also tells Google that PlanIt is not aimed at children. To limit the data used for ads, use the privacy options above or reset or delete the advertising ID in the Android settings. Orbit has no banner ads.</p>
 
   <h3>Firebase Analytics</h3>
-  <p>When analytics is on, PlanIt records screen views and Firebase may collect app-instance, device, session and
-    engagement events. Analytics helps us understand whether features operate and which screens are used. In
-    the web app, optional Firebase Analytics is not initialized before affirmative analytics consent. Rejecting
-    it does not block core features; the user can later grant or withdraw consent using the persistent Cookie
-    settings control. Withdrawal disables future PlanIt web Analytics collection and attempts to remove
-    accessible first-party Analytics cookies. See the
-    <a href="./cookies">Cookie &amp; Similar Technologies Policy</a>.</p>
-  <p>On the PlanIt website, optional Firebase Analytics runs only on the English and Ukrainian home pages after
-    the visitor accepts it in the website's cookie notice. It helps us understand which parts of the website are
-    useful and how visitors reach the app. Rejecting it does not limit the website. The visitor can change the
-    choice through <strong>Cookie preferences</strong> in the website footer; withdrawal disables future website
-    Analytics collection.</p>
-  <p>On Android and iOS, open <strong>Settings → About PlanIt → App analytics</strong>. In builds with this switch, Firebase Analytics is off by default. Turn it on to allow collection or off to withdraw consent. The choice applies to this installation, including guest mode and any account used on the device. It does not change web cookies, advertising or crash reporting. Turning it off stops future collection and does not erase earlier records. For requests about those records, see section 13.</p>
-  <p>Older builds without this switch may collect analytics automatically. Update the app to use the switch when available. Uninstalling stops future collection from that installation.</p>
+  <p>When analytics is on, PlanIt records screen views, and Firebase may collect data about the installed app, the device, sessions and activity in the app. This helps us find out whether features work and which screens people use.</p>
+  <p>In the web app, analytics starts only after you accept it. You can change your choice in Settings under <strong>“Cookie settings”</strong> (on a wide screen, <strong>“Cookies”</strong>) once you have signed in or continued as a guest. On the PlanIt website, analytics runs only on the English and Ukrainian home pages, again only after you accept it. It shows us which parts of the site are useful and how visitors get to the app. To change this choice, open <strong>“Cookie preferences”</strong> in the website footer. Rejecting analytics does not limit the app or the website.</p>
+  <p>Withdrawing consent stops further collection where you withdraw it. Change your choice separately in the web app and on the website. The web app tries to delete analytics cookies set for its own host. Google Analytics cookies <code>_ga</code> and <code>_ga_*</code> set for planitflow.com are shared with the web app and may remain. They can last up to two years (up to 400 days in Chrome) and may be renewed where analytics is still enabled. You can delete them in your browser settings. See the <a href="./cookies">Cookie &amp; Similar Technologies Policy</a>.</p>
+  <p>On Android and iOS, open <strong>Settings → About PlanIt → App analytics</strong>. Firebase Analytics is off at first. Turn it on to give consent or off to withdraw it. The choice applies to this installation, both in Guest Mode and for every account used in the app. It does not change cookies in a browser, advertising or crash reports. Turning analytics off stops further collection but does not erase data collected earlier. Section 13 explains how to send us a request about that data.</p>
 
   <h3>Firebase Crashlytics</h3>
-  <p>Native apps use Crashlytics for crashes and selected non-fatal errors. Reports may contain a signed-in user’s Firebase ID, installation IDs, device and app information, stack traces and error text. The web app does not send reports to Crashlytics. PlanIt can keep up to 200 recent log entries in memory until restart or page reload. Check for personal data before copying or sharing a log with support.</p>
+  <p>Crashlytics records crashes and some other errors in the mobile apps, including in Guest Mode. PlanIt has no setting to disable these reports. Uninstalling the app stops further reporting from that installation. We rely on our legitimate interest in finding and fixing faults. You can object as described in section 13. A report may contain the Firebase user ID of a signed-in user, installation identifiers, details of the device and the app, the sequence of calls and the error text. The web app does not send reports to Crashlytics.</p>
+  <p>PlanIt can keep up to 200 recent log entries in memory until it restarts or the page reloads. Before you copy them or send them to support, check that they contain no personal data.</p>
 </section>
 
 <section id="retention">
   <h2>9. How long we keep data</h2>
-  <p>Access can end before a record is erased. For records subject to automatic deletion, Firestore usually completes removal within 24 hours of expiry. It can take longer. These rules do not remove records that lack an expiry date.</p>
+  <p>Access to data can end before it is erased. Where automatic deletion is enabled, the retention periods below indicate when records become eligible for deletion. Firestore usually removes them within the next 24 hours, though it may take longer. This does not apply to records without an expiry date.</p>
   <ul>
-    <li><strong>AI content.</strong> PlanIt processes recognition files and assistant messages in memory on the server. We do not save these inputs or drafts in a server history. We ask OpenAI not to store generated responses. OpenAI may keep inputs and outputs in abuse monitoring logs for up to 30 days by default, or longer for legal or safety reasons. OpenAI lists no routine retention of content sent to its moderation endpoint, which PlanIt uses to check profile photos. Under OpenAI’s safety rules, an image flagged as possible child sexual abuse material may be retained for manual review. A local draft, temporary file or saved schedule can persist independently.</li>
-    <li><strong>AI request records.</strong> We use pseudonymous keys for account, installation and network limits. Consent version, age confirmation, verification, request outcome, usage, cost estimates and report details become eligible for deletion after 48 hours from the request or relevant counter update. For message retries we can retain a keyed digest of the request for the same period. Assistant account counters expire eight days after the last reservation. Reports identify the request and, for the assistant, a reason, without attaching the file, message or draft. Aggregate usage and cost totals can remain longer.</li>
-    <li><strong>Account and synchronized content.</strong> We keep active data until you remove it or delete the account. When you delete a single schedule, its Firestore record can still contain its contents while marked as deleted. To prevent an older device from restoring it, normal sync cleanup requires at least 90 days from the server deletion timestamp and sufficient sync progress. The record can remain longer if synchronization stops. Account deletion uses the separate process below.</li>
-    <li><strong>Account deletion.</strong> The deletion record contains the Firebase user ID, request time, server-processing flag, random receipt ID if issued and completion time once recorded. It contains no email, profile, schedules or files. It has no scheduled expiry and prevents old sessions from restoring deleted data. A separate receipt confirms acceptance. The server sets the receipt to expire 400 days after cleanup finishes. Firestore removes expired receipts automatically. Removal may take additional time. The public ID remains reserved without an active account link.</li>
-    <li><strong>Files and photos.</strong> Removing a reference in a class or task can leave the file in your library. Delete the file itself to remove it from storage. Cached and exported copies may remain. A published profile photo is kept until replaced or removed by you, removed by us or deleted with the account. A hidden photo remains available for review. A report key on someone else’s photo can remain after the reporter deletes their account, until the reports are cleared or that photo is removed.</li>
-    <li><strong>Shares.</strong> When a shared copy expires, the link stops working. The owner’s sharing record and the copy displayed through the link have the same expiry date. Firestore removes them separately, so one can remain in storage longer than the other. Live sharing continues until stopped or the source is deleted. Access requests, decisions, blocks, membership records and follower references may remain until removed, cleaned up or deleted with the relevant account. A notice in another person’s account can outlast the request.</li>
-    <li><strong>Devices and alerts.</strong> During registration, PlanIt can mark other sessions inactive after 180 days without activity. Session records can remain for security and login history. Cloud notifications normally expire within 90 days. An iOS widget session is valid for up to 90 days per registration. Android restore challenges expire in five minutes and registered keys after 400 days unless renewed, replaced or revoked earlier. Firestore automatically removes expired restore records and cloud notifications. Android widget delivery records expire after seven days. Depending on the type of request, the counters that limit account emails expire either 24 hours and one minute or 24 hours and ten minutes after the last update.</li>
-    <li><strong>Admin activity log.</strong> To detect unauthorized access and investigate abuse, we separately record
-      the time, action, outcome, changes to access and limits, account IDs returned by lookups and details of
-      the requester. For admin requests these details include account, session and installation IDs, sign-in method,
-      IP address, platform, device model, OS and PlanIt versions and builds, and the user agent when available.
-      Records survive account deletion for as long as needed to protect the service and investigate incidents.
-      The admin panel provides read-only access to the log.</li>
-    <li><strong>Crashlytics:</strong> Firebase states that crash traces and associated identifiers are retained
-      for 90 days before removal from live and backup systems begins.</li>
-    <li><strong>Analytics.</strong> For standard Google Analytics properties, user and event data retention settings are two or 14 months. New activity can restart the period for a user identifier. Aggregated reports can remain longer. Contact us for the setting that applies to a particular app or website.</li>
-    <li><strong>Hosting and provider logs:</strong> providers retain security and request logs under their own
-      documented operational cycles. Firebase states that Hosting IP data is retained for a few months.</li>
-    <li><strong>Refunds, support and legal records.</strong> We keep correspondence, transaction and billing IDs, refund details and decisions separately from the account to process requests, prevent duplicates, meet recordkeeping duties and resolve disputes. They can survive account deletion. There is no automatic deletion date for refund cases. Retention depends on the outstanding request, applicable legal duties and time limits for claims.</li>
+    <li><strong>Content of AI requests.</strong> PlanIt’s server processes recognition files and assistant messages in memory and keeps no history of them or of the drafts. When requesting drafts, we instruct OpenAI not to save responses for later retrieval. OpenAI may cache an encrypted representation of a request for up to 24 hours. By default, OpenAI may keep input and output in abuse monitoring logs for up to 30 days, or longer for safety or legal reasons. According to OpenAI, the moderation service we use to check profile photos does not normally keep the content sent to it. Under OpenAI’s safety rules, an image that may show child sexual abuse can be kept for review by a person. Local drafts, temporary files and saved schedules have retention periods of their own.</li>
+    <li><strong>Records of AI requests.</strong> We use pseudonymous keys to limit requests by account, installation and network. The consent version, age confirmation, verification data, request status, usage, cost estimate and report details become due for automatic deletion 48 hours after the request or after the last update of the counter concerned. To retry a message, we can keep a check value calculated from the request with a secret key for the same time. The assistant’s account counters expire eight days after the last request reservation. Separately, Firebase App Check may keep tokens used to prevent replay of requests for up to 30 days. A report contains a reference to the request and, for the assistant, a reason. We do not attach the file, message or draft. Totals of use and cost can be kept longer.</li>
+    <li><strong>Account and synced data.</strong> We generally keep active data until you delete it or your account. Some features have their own limits. For example, a schedule can keep one-time changes for up to 60 dates. When you edit these changes, PlanIt drops earlier entries for dates more than seven days in the past. Deleting a schedule moves it to Deleted schedules. Firestore marks the record as deleted but may retain its full contents. This also applies when you delete all schedules at once. To prevent an older copy on another device from restoring a schedule, routine cleanup cannot start until at least 90 days after the server records the deletion. It also requires sufficient sync progress and one of your devices to be online. Records may remain longer if sync stops. Account deletion follows a separate process.</li>
+    <li><strong>Account deletion.</strong> We keep the Firebase user ID, the time of the request, a flag indicating server-side processing, the random receipt number if issued and the time cleanup finishes. This record contains no email address, profile, schedules or files. It has no automatic deletion date because it prevents old sessions from restoring deleted data. A separate receipt contains only confirmation that the request was accepted and, once cleanup is complete, its expiry date. Anyone with the random number can read the receipt without signing in until it is erased. It expires 400 days after server cleanup finishes. Firestore then removes it automatically, sometimes with a delay. The public ID stays reserved without a link to an active account.</li>
+    <li><strong>Files and photos.</strong> If you detach a file from a class or task, it can stay in your library. To remove it from storage, delete the file itself. Cached and exported copies may remain. On mobile devices, PlanIt checks the cache for copies created for file sharing the next time you share a file and removes copies more than 24 hours old. A profile photo is kept until you replace it, you or we delete it, or the account is deleted. A hidden photo stays available for review. The key of a report on someone else’s photo can remain after the person who reported it deletes their account, until we clear the reports or the photo is deleted.</li>
+    <li><strong>Sharing.</strong> When the link to a copy expires, it stops working. The owner’s sharing record and the copy behind the link expire at the same time, but Firestore deletes them separately, so one of them can stay in storage longer. A live schedule is available until sharing stops or the original is deleted. Requests, decisions, blocks, details of followers and references to the schedule can remain until they are removed, cleaned up or deleted with the account concerned. A notification about your request in another person’s account can contain your name, public ID, a link to your photo and your comment. It can outlast the request. It expires after 90 days, or together with the shared copy if that is sooner.</li>
+    <li><strong>Devices and notifications.</strong> When registering a device, PlanIt can mark other sessions inactive after 180 days of inactivity. Once the server records the end of a session, it keeps only the installation ID, status, time and reason. You must sign in again on that device. If you sign out while the server is unreachable, the full device record may remain on the server. The record stays until a new sign-in replaces it or the account is deleted. Cloud notifications usually expire within 90 days. On Android, a sign-in restore request is valid for five minutes and a registered key for 400 days unless renewed, replaced or revoked earlier. One-minute rate limits use a hash of the account ID for key registration or of the IP address for sign-in. Sync queue records containing changed schedule IDs expire after 24 hours and may be removed sooner after delivery. Android widget delivery records expire seven days after their last update. Firestore automatically removes expired records and notifications as described above.</li>
+    <li><strong>iOS widget session.</strong> Each registration is valid for up to 90 days. The record contains a hashed key, sign-in times, the expiry date, a push token and schedule IDs. For Live Activities it also contains the time zone, language, class times, activity tokens, reminder IDs and delivery results. No automatic deletion is set up for an expired record. We remove the push token and schedule IDs when Apple rejects the token, and the whole record when the account is deleted.</li>
+    <li><strong>Limits on account emails.</strong> To prevent mass mailing, we count requests. For a password reset, the counters use hashes of the IP address and of the email address entered, even if no account has that address. For a change of email, we also use a hash of the new address. Your profile also keeps the new address until you confirm it. If you do not, it stays there until your next email change or the deletion of the account. Emails to an existing account are also counted by its user ID. Depending on the type of request, a counter is kept for 24 hours and one minute or 24 hours and ten minutes after its last update.</li>
+    <li><strong>Administrator activity log.</strong> To detect unauthorized access and investigate abuse, we separately record the time, the action and its result, changes to access and limits, public IDs from lookups and lists viewed by the administrator and details of whoever contacted the admin panel. For these requests we record the account, session and installation IDs, sign-in method, IP address, platform, device model, versions and builds of the operating system and PlanIt and, if available, the technical details of the browser or app. The records remain after an account is deleted for as long as they are needed to protect the service and investigate incidents. They have no automatic deletion date. In the admin panel they can only be read.</li>
+    <li><strong>Crashlytics.</strong> According to Firebase, crash traces and the identifiers linked to them are kept for 90 days before their removal from live and backup systems begins.</li>
+    <li><strong>Google Analytics.</strong> For the apps and website, we set a retention period of 2 months for ordinary event data and 14 months for user-level data and any events marked as key events. Each new event restarts the 14-month period for the user identifier only. Google automatically deletes expired data once a month. Standard aggregated reports may remain available longer.</li>
+    <li><strong>Hosting and provider logs.</strong> Providers keep security and request logs for the periods set in their own documentation. Firebase states that IP data in Hosting is kept for a few months. For Firebase Authentication, it states that logged IP addresses are kept for a few weeks and that other data is removed from live and backup systems within 180 days after an account is deleted.</li>
+    <li><strong>Refunds, support and legal claims.</strong> Correspondence, transaction and billing IDs, refund details and decisions are kept separately from the account. We use them to handle requests, avoid paying twice, keep records and resolve disputes. They can remain after the account is deleted. If you also choose to cancel renewal, we save a draft. When we check the draft, we delete it if the payment has changed or if 24 hours have passed since your request and we cannot verify a timely cancellation. Refund requests other than drafts have no automatic deletion date. How long we keep them depends on the state of the case, legal duties and the time limits for making claims.</li>
   </ul>
-  <p>Under our current settings, Firestore keeps previous record versions for seven days and each scheduled backup for seven days from its creation. Files and photos deleted from Cloud Storage remain recoverable at the storage level for seven days after removal. These copies support disaster recovery. You cannot use them to restore a deleted account through the app. Provider logs, fraud prevention records and any copies we must keep by law are subject to separate retention periods.</p>
+  <p>Firestore keeps earlier versions of records for seven days. It makes a backup every day and keeps each backup for seven days from creation. Files and photos deleted from Cloud Storage can be recovered at the storage level for seven days. These copies are meant for restoring the system after a failure. You cannot use them to restore a deleted account through the app. Provider logs, fraud prevention records and copies that the law requires us to keep have retention periods of their own.</p>
 </section>
 
 <section id="deletion">
-  <h2>10. Account and data deletion</h2>
-  <p>Follow the instructions on the <a href="./delete">Account &amp; Data Deletion page</a>. Uninstalling PlanIt does not delete an account. Deleting an account does not cancel Orbit. Cancel renewal separately with Paddle, Apple or Google.</p>
+  <h2>10. Deleting your account and data</h2>
+  <p>The instructions are on the <a href="./delete">Account &amp; Data Deletion page</a>. Uninstalling the app does not delete the account, and deleting the account does not cancel Orbit. Cancel renewal separately with Paddle, Apple or Google.</p>
   <div className="notice">
-    <strong>What happens after confirmation</strong>
-    <p>After you verify your identity and confirm deletion, the server records the request and blocks normal account access. Acceptance is irreversible. The receipt confirms that the request was accepted. Cleanup continues after you close the app or website. The server revokes sessions and removes account records, schedules, owned shares, memberships, photos, cloud attachments and Android restore credentials before deleting the Firebase Authentication user. Failed operations can be retried automatically. Completion time can vary. Contact support if the status remains unclear.</p>
-    <p>When deletion starts in the app, PlanIt also tries to clear the current account’s local schedules, attachment cache, recognition history, assistant chats, queued requests, weekly plans, settings, reminders and widget data on this device. If interrupted, cleanup can resume when the app starts and confirms the receipt. The website cannot clear app data. Guest schedules are separate.</p>
+    <strong>What happens after you confirm</strong>
+    <p>Once you have verified your identity and confirmed the deletion, the server records the request and blocks normal access to the account. A request that has been accepted cannot be withdrawn. The receipt confirms acceptance of the request. Cleanup continues after you close the app or website. The server ends sessions and deletes the account records, schedules, shares you created, your membership in other people’s schedules, photos, cloud attachments and Android restore key registrations. Then it deletes the Firebase Authentication user. If a step fails, the server may retry it automatically. Retries can delay completion. If the status of your request remains unclear, contact support.</p>
+    <p>If you start the deletion in the app, PlanIt also tries to clear the account’s local data on this device. This includes schedules, cached attachments, files stored only in the app, recognition history, assistant chats and queued messages, weekly plans, settings, background photos, reminders and widget data. If this is interrupted, it can continue the next time the app starts, once the app has checked that the request was accepted. The website cannot clear the app’s storage.</p>
+    <p>Some data may remain on the device, including random installation IDs, cached profile photos and copies of files selected for the assistant, technical records of Firebase, reCAPTCHA and the RevenueCat purchase SDK, your app icon choice, your analytics, cookie and ad privacy choices, and your choice of a folder for saving files on Android. Guest Mode data, saved or exported files and Google Analytics cookies in a browser where you enabled analytics can also remain. The deletion page explains how to remove them.</p>
   </div>
   <div className="warning">
     <strong>Sign in with Apple</strong>
-    <p>The website requires Apple verification if Apple is linked. In the app, PlanIt revokes Apple authorization when verification is available. If it is unavailable, use another linked method, then remove PlanIt from Sign in with Apple in your Apple Account settings. Removing that authorization alone does not delete PlanIt data.</p>
+    <p>If Apple is linked to your account, you must verify your identity through Apple on the website and, where available, in the app. PlanIt then revokes Apple’s authorization. If Apple verification is unavailable in the app, you can use another sign-in method already linked to the account. Then remove PlanIt from the list of apps that use Sign in with Apple in your Apple Account settings. Revoking authorization alone does not delete your PlanIt data.</p>
   </div>
-  <p>Account deletion cannot erase files downloaded to a device, data imported into another user's account,
-    screenshots or forwarded copies, operating-system backups, or local data on a device we cannot control.
-    Clear PlanIt app/browser storage and downloaded files on every device you use.</p>
+  <p>Deletion does not erase files you downloaded or exported, data imported into another person’s account, screenshots, forwarded copies, system backups or local data on devices outside our control. On each device you used, clear PlanIt’s app or browser storage and remove downloaded files separately.</p>
 </section>
 
 <section id="transfers">
   <h2>11. International data transfers</h2>
-  <p>PlanIt is operated from Ukraine. We store Firestore records, including synchronized schedules, in the European multi-region (eur3). We store cloud attachments and profile photos in the United States (us-east1). Firebase states that Firebase
-    Authentication operates from United States data centers, while other Firebase services may use global
-    Google infrastructure or a configured cloud location. Expo, Apple, advertising providers, and other
-    vendors may also process data outside your country.</p>
-  <p>The safeguards required depend on the recipient and destination. Where transfer restrictions apply, a transfer requires a valid legal basis, such as an applicable adequacy decision or contractual safeguards. Contact us to identify the recipients, destinations and safeguards relevant to your data and to request a copy of the applicable safeguards.</p>
+  <p>We run PlanIt from Ukraine. The European Commission has not adopted an adequacy decision for Ukraine under the GDPR.</p>
+  <p>Firestore records, including synced schedules, are stored in the European multi-region eur3. Uploaded attachments and profile photos are stored in the United States, in the us-east1 region. Firebase states that Firebase Authentication runs only from data centers in the United States, so your email address and sign-in data are processed there. Our server functions run in Belgium. Other Firebase services may use Google’s global infrastructure. Expo, Apple, advertising services and other providers may also process data outside your country.</p>
+  <p>The safeguards that apply depend on the recipient and the destination. The summaries below reflect the terms published by our main providers.</p>
+  <ul>
+    <li><strong>Google</strong> takes part in the EU–US and Swiss–US Data Privacy Frameworks and the UK Extension. Where these do not apply, it uses standard contractual clauses. See the <a href="https://cloud.google.com/terms/data-processing-addendum" target="_blank" rel="noopener noreferrer">Google Cloud Data Processing Addendum</a> (Authentication, Firestore, Storage, Functions and App Check), the <a href="https://firebase.google.com/terms/data-processing-terms" target="_blank" rel="noopener noreferrer">Firebase data processing terms</a> (Hosting, Cloud Messaging and Crashlytics), the <a href="https://business.safety.google/adsprocessorterms/" target="_blank" rel="noopener noreferrer">Google Ads Data Processing Terms</a> (Analytics) and <a href="https://policies.google.com/privacy/frameworks" target="_blank" rel="noopener noreferrer">Google’s data transfer frameworks</a>.</li>
+    <li><strong>OpenAI</strong> provides for data from the EEA and Switzerland to be processed by OpenAI Ireland Limited and passed on under standard contractual clauses or an adequacy decision. For data from the UK, it uses these clauses with the UK Addendum. See the <a href="https://openai.com/policies/data-processing-addendum/" target="_blank" rel="noopener noreferrer">OpenAI Data Processing Addendum</a>.</li>
+    <li><strong>Expo</strong> takes part in the same Data Privacy Frameworks, and its <a href="https://expo.dev/terms" target="_blank" rel="noopener noreferrer">terms</a> include standard contractual clauses.</li>
+    <li><strong>RevenueCat</strong> processes data in the United States. Its terms provide for standard contractual clauses where required, with the UK Transfer Addendum for transfers subject to UK law. See the <a href="https://www.revenuecat.com/dpa" target="_blank" rel="noopener noreferrer">RevenueCat Data Processing Addendum</a>.</li>
+    <li><strong>Paddle and Apple</strong> are responsible for their own transfers and state in their privacy policies that they use standard contractual clauses. The policies are linked in section 7.</li>
+    <li><strong>ipify</strong> receives your IP address and technical request data. The policy for its separate geolocation service mentions transfers to the United States and other countries. It does not identify a specific safeguard for the IP address lookup service PlanIt uses.</li>
+  </ul>
+  <p>If Ukraine does not recognize a country as providing adequate protection, we transfer personal data there only on a ground specified in Article 29 of Ukraine’s Law on Personal Data Protection. This may include the need to conclude or perform a contract for your benefit, your unambiguous consent to the transfer or appropriate safeguards against interference with your private and family life. Consent to cloud recognition does not by itself constitute consent to an international transfer.</p>
+  <p>Write to us if you want to know the recipients, countries and safeguards that apply to your data or to get a copy of the safeguards.</p>
 </section>
 
 <section id="security">
   <h2>12. Security</h2>
-  <p>We use reasonable technical and organizational safeguards appropriate to the Service, including HTTPS in
-    transit, provider encryption at rest, verified-account access rules for private Firestore and Storage
-    paths, authentication, file-type and size limits, and redaction of selected diagnostic fields.</p>
-  <p>No method is perfectly secure. PlanIt content is not end-to-end encrypted: PlanIt's cloud providers process
-    it to provide the Service. Schedule records are stored as structured fields and are not encryption. Tokenized attachment
-    URLs and share codes can grant access to anyone who obtains them. Protect your device and account, use a
-    unique password, keep software updated, review active devices and shares, and avoid storing highly sensitive
-    information in PlanIt.</p>
-  <p>To report a suspected security or privacy issue, email
-    <a href="mailto:planit.app.support@gmail.com?subject=PlanIt%20Security%20Report">planit.app.support@gmail.com</a>
-    with enough detail to investigate, but do not include passwords, authentication tokens, or unnecessary
-    personal data.</p>
+  <p>We use technical and organizational measures appropriate to the Service. These include HTTPS for data in transit, encryption of stored data by providers, authentication, file type and size limits, and masking selected diagnostic fields. Access rules restrict direct access to private Firestore and Storage folders to the owner’s verified account.</p>
+  <p>No method is completely secure. PlanIt content has no end-to-end encryption, because our cloud providers process it to run the Service. Storing schedules in structured fields does not encrypt them. Attachment links with tokens, links to published profile photos and share codes can give access to anyone who gets hold of them. Protect your device and account, use a unique password, keep your software up to date, review active devices and shares, and do not keep especially sensitive information in PlanIt.</p>
+  <p>To report a possible security or privacy problem, write to <a href="mailto:planit.app.support@gmail.com?subject=PlanIt%20Security%20Report">planit.app.support@gmail.com</a>. Give enough detail for us to look into it, but leave out passwords, authentication tokens and unnecessary personal data.</p>
 </section>
 
 <section id="rights">
   <h2>13. Your rights and choices</h2>
-  <p>Depending on your location and subject to legal exceptions, you may have the right to:</p>
+  <p>Depending on where you live, and with the exceptions the law provides, you may have the right to:</p>
   <ul>
-    <li>know whether and how we process your personal data and obtain a copy;</li>
-    <li>correct inaccurate or incomplete data;</li>
-    <li>request deletion or restriction of processing;</li>
-    <li>receive data you provided in a portable, machine-readable format where applicable;</li>
-    <li>object to processing based on legitimate interests or to direct marketing;</li>
-    <li>withdraw consent at any time where processing relies on consent;</li>
-    <li>opt out of a sale, sharing, or targeted advertising where applicable law defines and grants that
-      right;</li>
-    <li>appeal a decision on a privacy request where applicable law provides an appeal right;</li>
-    <li>not be discriminated against for exercising applicable privacy rights; and</li>
-    <li>complain to a competent data-protection authority or seek a judicial remedy.</li>
+    <li>find out whether and how we process your personal data and get a copy of it;</li>
+    <li>have inaccurate or incomplete data corrected;</li>
+    <li>ask us to delete data or restrict its processing;</li>
+    <li>receive the data you gave us in a portable, machine-readable format, where this applies;</li>
+    <li>withdraw consent at any time where processing relies on it;</li>
+    <li>opt out of a sale, sharing or targeted advertising, where the law defines and grants this right;</li>
+    <li>appeal a decision on a privacy request, where the law provides for an appeal;</li>
+    <li>exercise your privacy rights without being discriminated against for it;</li>
+    <li>complain to us or to a data protection authority, or go to court.</li>
   </ul>
-  <p>Automated checks can reject a profile photo, restrict a request or hide a reported photo. You can ask us to review the result. PlanIt does not use these checks to make solely automated decisions with legal or similarly significant effects on you.</p>
-  <p>Email <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a> with your request, preferably from the address linked to your account. We may need information to verify your identity and locate the data. Never send your password. You can ask about the sources, location, recipients and conditions of access to your data, object to processing, or request correction or erasure of inaccurate or unlawfully processed data.</p>
-  <p>For access requests under Ukrainian law, we notify you within 10 working days of receipt whether we will grant access or give legal reasons for refusal. We fulfil the request within 30 calendar days of receipt unless the law provides otherwise. Where the GDPR applies, we respond without undue delay and within one month. If the number or complexity of requests requires up to two further months, we explain the extension within the first month.</p>
-  <p>Rights are not absolute. For example, we may retain narrowly limited information required by law, necessary
-    for legal claims, or needed to protect the rights and safety of others. If we deny a request, we will provide
-    the reason and available complaint options where required.</p>
-  <p>You may find your EEA authority through the
-    <a href="https://www.edpb.europa.eu/about-edpb/our-members_en" target="_blank"
-      rel="noopener noreferrer">European Data Protection Board's authority list</a>. In Ukraine, personal-data
-    protection is supervised by the
-    <a href="https://ombudsman.gov.ua/" target="_blank" rel="noopener noreferrer">Ukrainian Parliament
-      Commissioner for Human Rights</a>. You may also contact the authority where you live or work.</p>
+  <p><strong>Right to object.</strong> You can object at any time to processing based on our legitimate interests, for reasons related to your situation, and to direct marketing without giving a reason.</p>
+  <p>Automatic checks can reject a profile photo, limit a request or hide a photo after reports. You can ask us to review the result. PlanIt does not rely solely on automated checks to make decisions with legal or similarly significant effects on you.</p>
+  <p>Send your request to <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>, if possible from the address linked to your account. We may need more information to verify your identity and find the data. Do not send your password. You can ask where your data came from, where it is kept, who receives it and on what conditions it can be accessed. You can also object to processing or ask us to correct or destroy data that is inaccurate or processed unlawfully.</p>
+  <p>Under Ukrainian law, we tell you within 10 working days of receiving an access request whether we will grant it, or give the legal grounds for refusing. We fulfil the request within 30 calendar days of receiving it, unless the law provides otherwise. Where the GDPR or the UK GDPR applies, we answer without undue delay and within one month. If the complexity or number of requests calls for up to two more months, we explain why within the first month. Access to your own data is free of charge.</p>
+  <p>The Law of Ukraine “On Personal Data Protection” (No. 2297-VI) also gives you the right to know how automated processing of your data works, to attach limits on processing to your consent, and to use legal remedies if the law is broken. It protects you from automated decisions with legal consequences, and your data from unlawful processing and accidental loss, destruction or damage. We consider a reasoned request to stop processing or change your data within 10 days of receiving it.</p>
+  <p>These rights are not absolute. For example, we may keep a limited amount of information that the law requires, that is needed for legal claims or that protects the rights and safety of others. If we refuse a request, we give the reason and the ways to complain where the law requires it.</p>
+  <p>You can find the authority of your EEA country in the <a href="https://www.edpb.europa.eu/about-edpb/our-members_en" target="_blank" rel="noopener noreferrer">European Data Protection Board’s list</a>. In Ukraine, personal data protection is supervised by the <a href="https://ombudsman.gov.ua/" target="_blank" rel="noopener noreferrer">Ukrainian Parliament Commissioner for Human Rights</a>. In the UK, you can complain to the <a href="https://ico.org.uk/make-a-complaint/" target="_blank" rel="noopener noreferrer">ICO</a>, the data protection authority. If the UK GDPR applies to you, you can also complain to us about how we handle your data. We confirm that we have received the complaint within 30 days, look into it without undue delay and tell you the outcome. You can also contact the authority where you live or work.</p>
 </section>
 
 <section id="children">
   <h2>14. Children and young users</h2>
-  <p>PlanIt is a general educational organization tool and is not directed to children under 13. A person under
-    13 must not create an account or submit personal data. If local law sets a higher age for valid consent to
-    online-service data processing, a user below that age must have verifiable authorization from a parent or
-    legal guardian before using account or cloud features. In the EEA, that consent age may be between 13 and 16
-    depending on the country.</p>
-  <p>Cloud schedule recognition and the task assistant are restricted to people aged 18 or older, even with parental permission. For other features, a parent or guardian should review these terms with a minor. If you believe a child provided data in breach of these rules, contact us. We will investigate and erase or restrict the data where required.</p>
+  <p>You must be at least 13 years old to use PlanIt, including in Guest Mode. Children under 13 must not create an account or send us personal data. In Guest Mode we also process technical data, including for ads on Android and iOS, as section 5 explains. A higher local minimum age for using the Service takes precedence. If you are old enough to use PlanIt but cannot yet consent to the processing of your data on your own, a parent or legal guardian must give or authorize consent before you use features that rely on it. In the EEA, the age for giving this consent independently ranges from 13 to 16, depending on the country.</p>
+  <p>When you create an account, PlanIt does not ask your age and does not check a parent’s permission. A parent or guardian can write to <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a> to confirm or withdraw permission, find out which data we have about the child or ask us to delete it.</p>
+  <p>Schedule recognition and the assistant are only available to users aged 18 or older, even with a parent’s permission. When someone aged 13 to 17 publishes a profile photo, OpenAI checks it in the same way as an adult’s photo. Profile photos are optional. If you are under 18, publish one only with a parent’s or guardian’s permission. If you do not want the check, do not publish a photo. PlanIt uses the same ad request settings regardless of age, as described in section 8.</p>
+  <p>For all other features, a parent or guardian should read this Policy and the <a href="./terms">Terms &amp; Conditions</a> together with the child. If you think a child has given us data in breach of these rules, write to us. We will look into it and, where necessary, delete the data or restrict its processing.</p>
 </section>
 
 <section id="changes">
   <h2>15. Changes to this Policy</h2>
-  <p>We may update this Policy when the Service, providers, law, or data practices change. We will change the
-    “last updated” date and, for material changes, provide additional notice in the Service or require renewed
-    acknowledgement where required. Material changes apply prospectively unless law permits otherwise.</p>
+  <p>We may update this Policy when the Service, our providers, the law or the way we process data changes. We publish the new version here with a new date and version number. Before material changes take effect, we also give notice on the website, by email or in the Service. The notice includes the effective date. Where the law requires it, we ask for your agreement again. Material changes apply to the future, unless the law allows otherwise.</p>
+  <p>The record that you confirmed reading this Policy and accepted the Terms (document versions, time and language) is stored on your device.</p>
 </section>
 
 <section id="contact">
   <h2>16. Contact</h2>
-  <p><strong>Controller</strong> — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
+  <p>The controller of personal data is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Write to <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
   <p><a href="./provider">Service provider details</a></p>
-  <p className="small">This Policy is intended to provide transparent information and does not limit any
-    non-waivable rights available under applicable law.</p>
-        </section>
+  <p className="small">This Policy is available in English and Ukrainian. If the versions differ, the English one takes precedence where the law allows it, but you can always rely on the version that protects you better. This Policy does not limit any rights under applicable law that cannot be waived.</p>
+</section>

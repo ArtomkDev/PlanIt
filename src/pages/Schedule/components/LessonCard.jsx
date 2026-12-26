@@ -5,6 +5,7 @@ import { cancelAnimation, createAnimatedComponent, Easing, runOnJS, useAnimatedP
 import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
+import { SnowEdge } from "../../../context/SnowEdgeContext";
 import { useNowTick } from "../../../hooks/useNowTick";
 import useAppTheme from "../../../hooks/useAppTheme";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
@@ -488,6 +489,7 @@ export const LessonCardPure = React.memo(({
       onLayout={measuresCard ? handleCardLayout : undefined}
       delayLongPress={300}
     >
+      <SnowEdge inset={radius} top={cardStyle === 'framed' ? -2 : 0} />
       {picture && (
         <View pointerEvents="none" accessible={false} onLayout={measuresCard ? undefined : handleCardLayout}
           style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>

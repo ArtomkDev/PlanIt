@@ -213,8 +213,8 @@ async function mountSyncProvider(t, options = {}) {
       }],
       ['../utils/storage', {
         getLocalSchedule: async (userId) => options.local || data(schedule({ name: userId }), { language: 'en' }),
-        getDevicePrefs: async () => ({}),
-        saveDevicePrefs: noop,
+        getDevicePrefs: options.getDevicePrefs || (async () => ({})),
+        saveDevicePrefs: options.saveDevicePrefs || noop,
         saveLocalSchedule: async (snapshot, userId) => {
           writes.push([userId, snapshot.schedules[0]?.name]);
           await options.writeLocal?.(snapshot, userId);
@@ -267,6 +267,23 @@ async function mountSyncProvider(t, options = {}) {
     }), { persistLocally }),
   };
 }
+
+test('disabling snow survives an account change without editing the schedule or cloud preferences', async t => {
+  let prefs = { scheduleView: 'day' };
+  const provider = await mountSyncProvider(t, {
+    getDevicePrefs: async () => prefs,
+    saveDevicePrefs: async next => { prefs = next; },
+  });
+  assert.equal(provider.state().snowEnabled, true);
+  const before = provider.writes.slice();
+  await act(async () => provider.state().setSnowEnabled(false));
+  assert.equal(prefs.snowEnabled, false);
+  assert.equal(prefs.scheduleView, 'day');
+  assert.equal(provider.state().global.snowEnabled, undefined);
+  assert.deepEqual(provider.writes, before);
+  await provider.changeUser('account-b');
+  assert.equal(provider.state().snowEnabled, false);
+});
 
 test('attachment requests follow the confirmed schedule connection across reconnects', async t => {
   const network = [];

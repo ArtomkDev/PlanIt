@@ -4,6 +4,7 @@
     "planit_widget_description": "See current and upcoming classes at a glance."
   },
   "ios": {
+    "NSMotionUsageDescription": "PlanIt uses the tilt of your device to change the direction of falling snow.",
     "NSMicrophoneUsageDescription": "Dictate a message to the AI assistant.",
     "NSSpeechRecognitionUsageDescription": "Turn your dictation into text for the assistant. Apple may process speech when on-device recognition is unavailable.",
     "NSPhotoLibraryUsageDescription": "Choose photos to extract schedules or tasks, attach to a class or task, or set as your background.",

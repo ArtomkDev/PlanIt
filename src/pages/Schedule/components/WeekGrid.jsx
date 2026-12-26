@@ -4,6 +4,7 @@ import { Plus, Prohibit } from "phosphor-react-native";
 
 import LessonCard, { LessonCardPure } from "./LessonCard";
 import { DayScheduleProvider } from "../../../context/DayScheduleProvider";
+import { SnowEdge } from "../../../context/SnowEdgeContext";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { CURVES, DURATION, WEEK_RESHAPE_MS } from "../../../config/motion";
 import { formatMinutesToTime, getDurationMinutes, parseTimeToMinutes } from "../../../utils/scheduleTime";
@@ -511,6 +512,7 @@ export default function WeekGrid({
   // The frame clips the slide, so a neighbouring panel or cycle week is never covered.
   const stepFrame = (content) => (
     <View ref={frameRef} style={[styles.stepClip, !embedded && styles.fill]}>
+      {!embedded && <SnowEdge viewport top={DAY_HEADER_HEIGHT} />}
       <Animated.View style={[!embedded && styles.fill, { opacity: stepOpacity, transform: [{ translateX: stepShift }] }]}>
         {content}
       </Animated.View>

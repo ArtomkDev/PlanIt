@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIsFocused } from "@react-navigation/native";
+import { SnowEdge } from "../../context/SnowEdgeContext";
 import {
   ArrowUpRight,
   BookOpen,
@@ -683,6 +684,7 @@ const TaskCard = React.memo(function TaskCard({
         selected && { outlineColor: themeColors.accentColor, outlineWidth: 2, outlineStyle: "solid", outlineOffset: 2 },
       ]}
     >
+      <SnowEdge inset={themeColors.radius ?? (cardStyle === 'plain' ? 6 : 18)} inside />
       {picture && <ClassPictureBackground picture={picture} fullWidthText />}
       {showPattern && (
         <TaskIconPattern
@@ -2187,6 +2189,7 @@ export default function Tasks({ route, navigation }) {
             </View>
           )}
           <Reanimated.View style={[styles.listFade, listFadeStyle]}>
+            <SnowEdge viewport top={sideNavigation ? 0 : phoneHeaderHeight} />
             {renderContent()}
           </Reanimated.View>
         </View>

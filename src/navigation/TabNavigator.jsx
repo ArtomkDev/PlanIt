@@ -22,6 +22,7 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 import themes from '../config/themes';
+import { getTabBarHeight, RAIL_WIDTH, SIDEBAR_WIDTH } from '../config/layoutMetrics';
 import { taskAssistantEnabled } from '../config/scheduleRecognition';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import { useAppDialog } from '../context/AppDialogContext';
@@ -174,7 +175,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const { pendingTaskCount, isPreferencesLoaded, selectedIds, activeScheduleId } = useTaskScheduleFilter();
   const assistantPending = screenProps?.assistantPending || {};
   const assistantCount = Object.values(assistantPending).reduce((sum, count) => sum + count, 0);
-  const { setTabBarHeight } = useScheduleLayout();
+  const { tabBarHeight, setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { width: screenWidth, height: screenHeight, windowClass } = useWindowClass();
   const reduceMotion = useReducedMotionPreference();
@@ -455,6 +456,9 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
 
   if (isLoading) return null;
 
+  const SnowScene = require('../components/snow/SnowScene').default;
+  const sidebarWidth = usesSideNavigation
+    ? (navigationPlacement === 'sidebar' ? SIDEBAR_WIDTH : RAIL_WIDTH) + insets.left : 0;
   const NotificationInboxPanel = notificationsMounted || notificationsPopoverOpen
     ? require('../pages/Schedule/components/NotificationInboxPanel').default
     : null;
@@ -500,6 +504,8 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
             ]}
           >
             {StudyBackdrop && <StudyBackdrop screen={TAB_BACKGROUNDS[visibleTab]} />}
+            <SnowScene tab={visibleTab} reduceMotion={reduceMotion} left={sidebarWidth}
+              bottom={usesSideNavigation ? 0 : getTabBarHeight(tabBarHeight, insets.bottom)}>
             <ThemeProvider value={tabsTheme}>
               {useLiquidGlassTabs ? (
                 // UIKit updates the tab titles in place but keeps the old item layout until the bar is touched,
@@ -714,6 +720,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                 </Tab.Navigator>
               )}
             </ThemeProvider>
+            </SnowScene>
 
             <Reanimated.View
               pointerEvents="none"

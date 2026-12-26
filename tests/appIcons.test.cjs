@@ -1559,8 +1559,8 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   assert.equal(sheet().findByType('Button').props.label, 'Get Orbit');
   const labels = sheet().findAllByType('Text').flatMap(node => node.children);
   assert.ok(labels.includes('Includes “Jade” and 23 more app icons'));
-  assert.ok(labels.includes('25 AI responses per day · 18+'));
-  assert.ok(labels.includes('Free includes 3 responses per day.'));
+  assert.ok(labels.includes('Up to 25 AI responses per day · 18+'));
+  assert.ok(labels.includes('Free includes up to 3 responses per day.'));
   assert.ok(!labels.includes('No banner ads'));
   assert.equal(tile('pack-card-gems').findAllByProps({ testID: 'app-icon-premium-preview' }).length, 0);
   await act(async () => sheet().findByType('CloseButton').props.onPress());
@@ -1731,7 +1731,7 @@ test('the Orbit sheet explains the selected icon and benefits, then opens Premiu
   const content = sheet.findByType('SheetScrollView');
   assert.deepEqual(content.findAllByType('Text').flatMap(node => node.children), [
     'PlanIt Orbit', '«Сапфір» і ще 23 іконки за підпискою',
-    '25 відповідей ШІ на добу · 18+', 'Без підписки — 3 відповіді на добу.',
+    'До 25 відповідей ШІ на добу · 18+', 'Без підписки — до 3 відповідей на добу.',
     '500 МБ у хмарі', 'У 10 разів більше місця для файлів.',
     'Плани без обмежень', 'План на тиждень врахує зміни в розкладі.',
     'Серії завдань', 'Повтори, шаблони й групове редагування.',
@@ -1796,8 +1796,8 @@ test('Orbit checks limits once for all previews without sending a command and of
   assert.equal(requests.length, 1);
   assert.equal(requests[0][0], 'verified');
   assert.equal(requests[0].length, 2);
-  assert.ok(labels().includes('40 відповідей ШІ на добу · 18+'));
-  assert.ok(labels().includes('Без підписки — 5 відповідей на добу.'));
+  assert.ok(labels().includes('До 40 відповідей ШІ на добу · 18+'));
+  assert.ok(labels().includes('Без підписки — до 5 відповідей на добу.'));
   assert.equal(sheet.findByType('Button').props.label, 'Спробувати безкоштовно');
   assert.ok(labels().includes('7 днів без картки й автоматичного продовження.'));
   access.purchasePending = true;
@@ -1807,7 +1807,7 @@ test('Orbit checks limits once for all previews without sending a command and of
   await act(async () => sheet.props.onClose());
   await act(async () => tree.root.findByProps({ testID: 'app-icon-opal' }).props.onPress());
   assert.equal(requests.length, 1);
-  assert.ok(labels().includes('40 відповідей ШІ на добу · 18+'));
+  assert.ok(labels().includes('До 40 відповідей ШІ на добу · 18+'));
   await act(async () => tree.unmount());
   assert.equal(requests[0][1].aborted, true);
 });
@@ -1832,8 +1832,8 @@ test('a delayed quota response leaves the open Orbit offer unchanged and applies
   assert.deepEqual(labels(), first);
   await act(async () => sheet().props.onClose());
   await open();
-  assert.ok(labels().includes('25 відповідей ШІ на добу · 18+'));
-  assert.ok(labels().includes('Без підписки — 3 відповіді на добу.'));
+  assert.ok(labels().includes('До 25 відповідей ШІ на добу · 18+'));
+  assert.ok(labels().includes('Без підписки — до 3 відповідей на добу.'));
   await act(async () => tree.unmount());
 });
 
@@ -1872,7 +1872,7 @@ test('Orbit keeps the offer usable when the AI quota is unavailable or the assis
     const labels = sheet.findAllByType('Text').flatMap(node => node.children);
     assert.equal(requests, taskAssistantEnabled ? 1 : 0);
     assert.equal(labels.includes('Щоденний ліміт відповідей ШІ · 18+'), taskAssistantEnabled);
-    assert.ok(!labels.includes('25 відповідей ШІ на добу · 18+'));
+    assert.ok(!labels.includes('До 25 відповідей ШІ на добу · 18+'));
     assert.ok(labels.includes('Плани без обмежень'));
     assert.ok(labels.includes(taskAssistantEnabled ? 'Без підписки ліміт оновлюється щодоби.'
       : 'Без підписки — один план за 7 днів.'));

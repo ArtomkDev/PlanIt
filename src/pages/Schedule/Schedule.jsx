@@ -1207,6 +1207,7 @@ function LoadedSchedule({ route, navigation }) {
   const dayPager = schedule && (
     <DayPager
       ref={dayPagerRef}
+      headerHeight={dayContentTop}
       weekTransition={weekTransition}
       weekProgress={weekProgress}
       dayProgress={dayProgress}

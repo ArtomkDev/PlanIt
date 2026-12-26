@@ -10,6 +10,7 @@ import GradientBackground from '../../components/ui/GradientBackground';
 import { BAR_HEIGHT, getSettingsColumnStyle, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
 import { PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
+import { SnowEdge } from '../../context/SnowEdgeContext';
 import useAppTheme from '../../hooks/useAppTheme';
 import useKeyboardInset from '../../hooks/useKeyboardInset';
 import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
@@ -103,6 +104,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
     paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: keyboardInset }]}>
     <View style={[styles.page, ios && styles.iosStage]}
       onLayout={event => setStageHeight(event.nativeEvent.layout.height)}>
+      <SnowEdge viewport />
       <Backdrop ref={target} style={styles.page}>
         {!ios && !photo && <GradientBackground pointerEvents="none" style={StyleSheet.absoluteFill} angle={70}
           colors={[colors.accentSoft, colors.backgroundColor, colors.backgroundColor, colors.accentSoft]} />}
@@ -137,6 +139,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
       {!hideHeader && <View ref={headerRef} style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: headerTop }]}
         onLayout={event => setHeader(event.nativeEvent.layout)}>
         <ChatMaterial {...material} />
+        <SnowEdge inset={ios ? HEADER_RADIUS : RADIUS.surface} />
         <View style={styles.headerRow}>
           <Pressable style={({ pressed, hovered }) => [styles.heading, pressed && styles.pressed,
             hovered && scope?.onPress && { backgroundColor: colors.hoverColor }]}
@@ -165,6 +168,7 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
         pointerEvents="box-none" onLayout={event => setComposerHeight(event.nativeEvent.layout.height)}>
         <View style={[getSettingsColumnStyle(), { maxHeight: composerLimit }]}>
           {composer(composerLimit, <ChatMaterial {...material} borderRadius={BAR_HEIGHT / 2} />)}
+          <SnowEdge inset={BAR_HEIGHT / 2} />
         </View>
       </View>}
     </View>

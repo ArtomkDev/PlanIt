@@ -4,21 +4,19 @@ export const legalMetadata = {
   "navigationTitle": "Third-Party Notices",
   "summary": "Third-party software notices at a glance",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-25",
-  "effectiveDateDisplay": "December 25, 2026",
-  "version": "1.6"
+  "effectiveDate": "2026-12-26",
+  "effectiveDateDisplay": "December 26, 2026",
+  "version": "1.8"
 };
 
 <div className="summary">
   <strong>{legalMetadata.summary}</strong>
   <ul>
-    <li>PlanIt incorporates third-party software components. Copyright and other rights in those components
-      remain with their respective authors, contributors, and other rightsholders.</li>
-    <li>This inventory covers all 70 packages listed under <code>dependencies</code> in PlanIt’s root <code>package.json</code>. Versions correspond to <code>package-lock.json</code> for PlanIt 0.3.9.</li>
-    <li>Each component remains governed by its own license. Nothing in this notice transfers ownership of a
-      third-party component to PlanIt or changes the terms of its applicable license.</li>
-    <li>Development-only and transitive dependencies are outside this direct-dependency inventory. The scope
-      and exclusions are explained below.</li>
+    <li>PlanIt includes third-party software. Its authors, contributors and other rightsholders retain their copyright and other rights.</li>
+    <li>The table covers all 70 packages listed under <code>dependencies</code> in PlanIt’s root <code>package.json</code>. The versions are those in <code>package-lock.json</code> for PlanIt 0.3.9.</li>
+    <li>Sections 4 and 5 give copyright notices and license terms for direct dependencies, identified indirect dependencies and components delivered to browsers by the website.</li>
+    <li>Listing a component here does not transfer ownership to PlanIt or change its license.</li>
+    <li>The table excludes packages listed only in <code>devDependencies</code>. The native Android and iOS library list is incomplete. Section 6 explains the scope of the inventory.</li>
   </ul>
 </div>
 
@@ -27,34 +25,27 @@ export const legalMetadata = {
   <ol>
     <li><a href="#scope">Scope and attribution</a></li>
     <li><a href="#inventory">Direct production dependencies</a></li>
-    <li><a href="#notes">License Notes</a></li>
-    <li><a href="#exclusions">Exclusions and maintenance</a></li>
+    <li><a href="#notes">License notes</a></li>
+    <li><a href="#notices">Copyright notices</a></li>
+    <li><a href="#texts">License texts</a></li>
+    <li><a href="#exclusions">Exclusions and updates</a></li>
     <li><a href="#contact">Contact</a></li>
   </ol>
 </nav>
 
 <section id="scope">
   <h2>1. Scope and attribution</h2>
-  <p>This notice identifies the direct JavaScript production dependencies used by the PlanIt mobile and web
-    applications. Package names come from the root <code>package.json</code>; versions come from the direct
-    package records in <code>package-lock.json</code>; and license identifiers were checked against the
-    corresponding installed package metadata.</p>
-  <p>The descriptions below summarize each component's current technical role in PlanIt. They do not imply
-    sponsorship, endorsement, affiliation, or ownership. The applicable package license—not this summary—sets
-    the permissions, conditions, and limitations for use of each component.</p>
-  <p>PlanIt's proprietary, closed-source software, branding, and content remain separately protected as
-    described in the <a href="./terms">Terms &amp; Conditions</a>. Third-party components retain all notices and
-    rights granted or reserved by their respective rightsholders.</p>
-  <p>The Phosphor icon library is covered by its own license. Brand names and logos identify services, stores and destinations. The rights to each mark belong to its owner. Use of a mark does not imply endorsement.</p>
-  <p>Nothing in this notice grants access to PlanIt's original source code or permission to copy, modify,
-    redistribute, or create derivative works from PlanIt's original software.</p>
+  <p>The table lists the direct npm dependencies of the PlanIt mobile and web apps. Names come from the root <code>package.json</code> and versions from <code>package-lock.json</code>. The license identifiers match the installed packages.</p>
+  <p>Section 4 also covers indirect dependencies identified in the JavaScript for PlanIt 0.3.9 on the web, Android and iOS, and components of the <a href="https://planitflow.com" target="_blank" rel="noopener noreferrer">planitflow.com</a> website.</p>
+  <p>The descriptions explain how PlanIt uses each package. They imply no affiliation, ownership, sponsorship or endorsement by the authors. Each package’s license determines the permitted uses, conditions and restrictions.</p>
+  <p>PlanIt’s own software is proprietary and its source code is closed. The <a href="./terms">Terms &amp; Conditions</a> describe the separate protection of PlanIt’s software, branding and content. All notices, permissions and reservations of rights for third-party components remain in effect.</p>
+  <p>The Phosphor icons are licensed under MIT. PlanIt also uses them as drawings in subject patterns. Brand names and logos show which service, store or destination is meant. Each mark belongs to its owner, and using it does not mean that the owner endorses PlanIt. Some of the marks follow the outlines of Simple Icons, which are published under CC0 1.0.</p>
+  <p>Temporary public access to a repository for documentation does not place PlanIt’s original code under an open-source license. These notices grant no right to copy, modify or redistribute that code or to create derivative works. Rights under mandatory law, separate licenses and the hosting platform’s terms for use on that platform remain unaffected.</p>
 </section>
 
 <section id="inventory">
   <h2>2. Direct production dependencies</h2>
-  <p>The table records the exact dependency resolution used for this review. Package links lead to the
-    corresponding npm record, where repository, homepage, source, and published package information are
-    available.</p>
+  <p>Each package name links to its npm page, which lists the version history and any repository, website or other information the publisher provides.</p>
 
   <div className="table-scroll">
     <table>
@@ -69,144 +60,124 @@ export const legalMetadata = {
       </thead>
       <tbody>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@bacons/apple-targets" target="_blank"
-              rel="noopener noreferrer"><code>@bacons/apple-targets</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@bacons/apple-targets" target="_blank" rel="noopener noreferrer"><code>@bacons/apple-targets</code></a></td>
           <td><code>5.0.0</code></td>
           <td>MIT</td>
-          <td>Configures iOS widget targets.</td>
+          <td>Adds the widgets to iOS builds and passes data to them.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@expo/metro-runtime" target="_blank"
-              rel="noopener noreferrer"><code>@expo/metro-runtime</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@expo/metro-runtime" target="_blank" rel="noopener noreferrer"><code>@expo/metro-runtime</code></a></td>
           <td><code>58.0.19</code></td>
           <td>MIT</td>
-          <td>Provides Expo runtime support for Metro-bundled application code, including web runtime features.</td>
+          <td>Connects the Expo runtime with the Metro bundler in development builds.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@expo/ui" target="_blank"
-              rel="noopener noreferrer"><code>@expo/ui</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@expo/ui" target="_blank" rel="noopener noreferrer"><code>@expo/ui</code></a></td>
           <td><code>58.2.1</code></td>
           <td>MIT</td>
-          <td>Provides native interface controls.</td>
+          <td>Shows native SwiftUI controls on iOS.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@gorhom/bottom-sheet" target="_blank"
-              rel="noopener noreferrer"><code>@gorhom/bottom-sheet</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@gorhom/bottom-sheet" target="_blank" rel="noopener noreferrer"><code>@gorhom/bottom-sheet</code></a></td>
           <td><code>5.2.14</code></td>
           <td>MIT</td>
-          <td>Provides interactive bottom-sheet interfaces used for schedule import and other modal controls.</td>
+          <td>Runs the sheets that slide up from the bottom, such as the one for importing a schedule.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-async-storage/async-storage" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-async-storage/async-storage</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-async-storage/async-storage" target="_blank" rel="noopener noreferrer"><code>@react-native-async-storage/async-storage</code></a></td>
           <td><code>2.2.0</code></td>
           <td>MIT</td>
-          <td>Stores schedules, preferences, notification state, widget data, and attachment-cache records locally.</td>
+          <td>Stores schedules, settings, notification state, widget data and attachment cache records on the device.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-community/datetimepicker" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-community/datetimepicker</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-community/datetimepicker" target="_blank" rel="noopener noreferrer"><code>@react-native-community/datetimepicker</code></a></td>
           <td><code>9.2.1</code></td>
           <td>MIT</td>
-          <td>Supplies native date and time controls for schedule editing and onboarding.</td>
+          <td>Opens the system date and time pickers when you set up or edit a schedule.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-community/netinfo" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-community/netinfo</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-community/netinfo" target="_blank" rel="noopener noreferrer"><code>@react-native-community/netinfo</code></a></td>
           <td><code>12.0.1</code></td>
           <td>MIT</td>
-          <td>Detects network availability so synchronization can respond to connectivity changes.</td>
+          <td>Detects network changes so that PlanIt can resume sync.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-firebase/analytics" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-firebase/analytics</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-firebase/analytics" target="_blank" rel="noopener noreferrer"><code>@react-native-firebase/analytics</code></a></td>
           <td><code>24.1.1</code></td>
           <td>Apache-2.0</td>
-          <td>Connects native builds to Google Analytics for Firebase.</td>
+          <td>Links the Android and iOS apps to Google Analytics for Firebase.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-firebase/app" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-firebase/app</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-firebase/app" target="_blank" rel="noopener noreferrer"><code>@react-native-firebase/app</code></a></td>
           <td><code>24.1.1</code></td>
           <td>Apache-2.0</td>
-          <td>Provides the core native Firebase application integration required by Firebase modules.</td>
+          <td>The core Firebase module that the other native Firebase modules rely on.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-firebase/app-check" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-firebase/app-check</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-firebase/app-check" target="_blank" rel="noopener noreferrer"><code>@react-native-firebase/app-check</code></a></td>
           <td><code>24.1.1</code></td>
           <td>Apache-2.0</td>
-          <td>Verifies app requests for recognition, the assistant and administrator access.</td>
+          <td>Confirms that requests for recognition, the assistant and administrator access come from the app.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-firebase/crashlytics" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-firebase/crashlytics</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-firebase/crashlytics" target="_blank" rel="noopener noreferrer"><code>@react-native-firebase/crashlytics</code></a></td>
           <td><code>24.1.1</code></td>
           <td>Apache-2.0</td>
-          <td>Reports native crashes and selected non-fatal diagnostic events through Firebase Crashlytics.</td>
+          <td>Sends reports of native crashes and some non-fatal errors through Firebase Crashlytics.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-native-google-signin/google-signin" target="_blank"
-              rel="noopener noreferrer"><code>@react-native-google-signin/google-signin</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-native-google-signin/google-signin" target="_blank" rel="noopener noreferrer"><code>@react-native-google-signin/google-signin</code></a></td>
           <td><code>16.1.5</code></td>
           <td>MIT</td>
-          <td>Supports Google account authentication and account linking in native builds.</td>
+          <td>Handles signing in with Google and linking Google accounts in the native apps.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-navigation/bottom-tabs" target="_blank"
-              rel="noopener noreferrer"><code>@react-navigation/bottom-tabs</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-navigation/bottom-tabs" target="_blank" rel="noopener noreferrer"><code>@react-navigation/bottom-tabs</code></a></td>
           <td><code>7.22.1</code></td>
           <td>MIT</td>
-          <td>Implements the application's bottom-tab navigation structure.</td>
+          <td>Runs the tab bar at the bottom of the app.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-navigation/native" target="_blank"
-              rel="noopener noreferrer"><code>@react-navigation/native</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-navigation/native" target="_blank" rel="noopener noreferrer"><code>@react-navigation/native</code></a></td>
           <td><code>7.5.3</code></td>
           <td>MIT</td>
-          <td>Provides the navigation container, routing state, and navigation hooks.</td>
+          <td>Manages navigation state and provides navigation hooks for screens.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@react-navigation/native-stack" target="_blank"
-              rel="noopener noreferrer"><code>@react-navigation/native-stack</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@react-navigation/native-stack" target="_blank" rel="noopener noreferrer"><code>@react-navigation/native-stack</code></a></td>
           <td><code>7.21.2</code></td>
           <td>MIT</td>
-          <td>Provides native stack navigation for application and settings screens.</td>
+          <td>Moves between app and settings screens with native transitions.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/@revenuecat/purchases-js" target="_blank"
-              rel="noopener noreferrer"><code>@revenuecat/purchases-js</code></a></td>
+          <td><a href="https://www.npmjs.com/package/@revenuecat/purchases-js" target="_blank" rel="noopener noreferrer"><code>@revenuecat/purchases-js</code></a></td>
           <td><code>1.83.0</code></td>
           <td>MIT</td>
-          <td>Displays web subscription prices and opens Paddle checkout.</td>
+          <td>Shows subscription prices on the web and opens Paddle checkout.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/docx" target="_blank"
-              rel="noopener noreferrer"><code>docx</code></a></td>
+          <td><a href="https://www.npmjs.com/package/docx" target="_blank" rel="noopener noreferrer"><code>docx</code></a></td>
           <td><code>9.11.0</code></td>
           <td>MIT</td>
-          <td>Creates Word exports of schedules.</td>
+          <td>Creates Word documents from schedules.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo" target="_blank"
-              rel="noopener noreferrer"><code>expo</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo" target="_blank" rel="noopener noreferrer"><code>expo</code></a></td>
           <td><code>58.1.5</code></td>
           <td>MIT</td>
-          <td>Supplies the Expo application runtime, module system, and root-component registration.</td>
+          <td>Provides the Expo runtime, module system and app startup functions.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-alternate-app-icons" target="_blank"
-              rel="noopener noreferrer"><code>expo-alternate-app-icons</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-alternate-app-icons" target="_blank" rel="noopener noreferrer"><code>expo-alternate-app-icons</code></a></td>
           <td><code>11.0.0</code></td>
           <td>MIT</td>
-          <td>Changes the app icon.</td>
+          <td>Switches the app icon on Android.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-apple-authentication" target="_blank"
-              rel="noopener noreferrer"><code>expo-apple-authentication</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-apple-authentication" target="_blank" rel="noopener noreferrer"><code>expo-apple-authentication</code></a></td>
           <td><code>58.0.3</code></td>
           <td>MIT</td>
-          <td>Supports Sign in with Apple, account linking, reauthentication, and deletion authorization.</td>
+          <td>Supports Sign in with Apple, account linking, reauthentication and obtaining the authorization code for revocation during account deletion.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-application" target="_blank" rel="noopener noreferrer"><code>expo-application</code></a></td>
@@ -215,347 +186,298 @@ export const legalMetadata = {
           <td>Reads the app version, build number and installation time.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-background-task" target="_blank"
-              rel="noopener noreferrer"><code>expo-background-task</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-background-task" target="_blank" rel="noopener noreferrer"><code>expo-background-task</code></a></td>
           <td><code>58.0.16</code></td>
           <td>MIT</td>
-          <td>Schedules background updates.</td>
+          <td>Schedules background work, including widget updates and delivery of queued assistant requests.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-blur" target="_blank"
-              rel="noopener noreferrer"><code>expo-blur</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-blur" target="_blank" rel="noopener noreferrer"><code>expo-blur</code></a></td>
           <td><code>58.0.7</code></td>
           <td>MIT</td>
-          <td>Renders blurred interface surfaces where the platform supports them.</td>
+          <td>Blurs parts of the interface on platforms that support it.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-build-properties" target="_blank"
-              rel="noopener noreferrer"><code>expo-build-properties</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-build-properties" target="_blank" rel="noopener noreferrer"><code>expo-build-properties</code></a></td>
           <td><code>58.0.12</code></td>
           <td>MIT</td>
-          <td>Configures native builds.</td>
+          <td>Sets options for native builds.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-clipboard" target="_blank"
-              rel="noopener noreferrer"><code>expo-clipboard</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-clipboard" target="_blank" rel="noopener noreferrer"><code>expo-clipboard</code></a></td>
           <td><code>58.0.4</code></td>
           <td>MIT</td>
-          <td>Copies shared-schedule information and other user-requested values to the clipboard.</td>
+          <td>Copies schedule links and other data to the clipboard when you ask for it.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-constants" target="_blank"
-              rel="noopener noreferrer"><code>expo-constants</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-constants" target="_blank" rel="noopener noreferrer"><code>expo-constants</code></a></td>
           <td><code>58.0.16</code></td>
           <td>MIT</td>
-          <td>Exposes application, build, ownership, and runtime configuration metadata.</td>
+          <td>Provides app configuration, build information and runtime details.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-crypto" target="_blank"
-              rel="noopener noreferrer"><code>expo-crypto</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-crypto" target="_blank" rel="noopener noreferrer"><code>expo-crypto</code></a></td>
           <td><code>58.0.9</code></td>
           <td>MIT</td>
-          <td>Generates cryptographically strong identifiers and random values for local and account features.</td>
+          <td>Creates secure identifiers and random values for local data and the account.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-dev-client" target="_blank"
-              rel="noopener noreferrer"><code>expo-dev-client</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-dev-client" target="_blank" rel="noopener noreferrer"><code>expo-dev-client</code></a></td>
           <td><code>58.0.23</code></td>
           <td>MIT</td>
-          <td>Supports custom Expo development builds; it is included because it is declared as a direct
-            production dependency, although its current role is development-oriented.</td>
+          <td>Needed for the builds we use to develop PlanIt. It is in the table because it is listed under <code>dependencies</code>.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-device" target="_blank"
-              rel="noopener noreferrer"><code>expo-device</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-device" target="_blank" rel="noopener noreferrer"><code>expo-device</code></a></td>
           <td><code>58.0.5</code></td>
           <td>MIT</td>
-          <td>Provides device characteristics used for device registration and account-security records.</td>
+          <td>Reads the model, brand and system of the device for the device list and account protection, and its memory size to simplify effects on weaker devices.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-document-picker" target="_blank"
-              rel="noopener noreferrer"><code>expo-document-picker</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-document-picker" target="_blank" rel="noopener noreferrer"><code>expo-document-picker</code></a></td>
           <td><code>58.0.5</code></td>
           <td>MIT</td>
-          <td>Opens the system document picker when a user selects an attachment.</td>
+          <td>Opens the system file picker for attachments, schedule import and recognition.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-file-system" target="_blank"
-              rel="noopener noreferrer"><code>expo-file-system</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-file-system" target="_blank" rel="noopener noreferrer"><code>expo-file-system</code></a></td>
           <td><code>58.0.18</code></td>
           <td>MIT</td>
-          <td>Manages local attachment files, downloads, and the native attachment cache.</td>
+          <td>Manages attachments, saved files, exports and the file cache on the device.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-glass-effect" target="_blank"
-              rel="noopener noreferrer"><code>expo-glass-effect</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-glass-effect" target="_blank" rel="noopener noreferrer"><code>expo-glass-effect</code></a></td>
           <td><code>58.0.6</code></td>
           <td>MIT</td>
-          <td>Displays system glass effects.</td>
+          <td>Shows the system glass effect on iOS.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-haptics" target="_blank"
-              rel="noopener noreferrer"><code>expo-haptics</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-haptics" target="_blank" rel="noopener noreferrer"><code>expo-haptics</code></a></td>
           <td><code>58.0.8</code></td>
           <td>MIT</td>
-          <td>Provides tactile feedback for supported user interactions.</td>
+          <td>Adds a vibration response on devices that support it.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-image" target="_blank"
-              rel="noopener noreferrer"><code>expo-image</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-image" target="_blank" rel="noopener noreferrer"><code>expo-image</code></a></td>
           <td><code>58.0.19</code></td>
           <td>MIT</td>
-          <td>Displays images.</td>
+          <td>Shows pictures.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-image-manipulator" target="_blank"
-              rel="noopener noreferrer"><code>expo-image-manipulator</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-image-manipulator" target="_blank" rel="noopener noreferrer"><code>expo-image-manipulator</code></a></td>
           <td><code>58.0.16</code></td>
           <td>MIT</td>
-          <td>Resizes, compresses, and re-encodes selected image attachments.</td>
+          <td>Changes the size of the pictures you choose, compresses and converts them.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-image-picker" target="_blank"
-              rel="noopener noreferrer"><code>expo-image-picker</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-image-picker" target="_blank" rel="noopener noreferrer"><code>expo-image-picker</code></a></td>
           <td><code>58.0.10</code></td>
           <td>MIT</td>
-          <td>Lets users select attachment images or capture a photo with the device camera.</td>
+          <td>Lets you pick photos and videos or take a picture with the camera.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-intent-launcher" target="_blank"
-              rel="noopener noreferrer"><code>expo-intent-launcher</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-intent-launcher" target="_blank" rel="noopener noreferrer"><code>expo-intent-launcher</code></a></td>
           <td><code>58.0.3</code></td>
           <td>MIT</td>
-          <td>Opens Android system screens.</td>
+          <td>Opens attachments in other Android apps and starts a new event in the calendar app.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-linear-gradient" target="_blank"
-              rel="noopener noreferrer"><code>expo-linear-gradient</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-linear-gradient" target="_blank" rel="noopener noreferrer"><code>expo-linear-gradient</code></a></td>
           <td><code>58.0.4</code></td>
           <td>MIT</td>
-          <td>Renders gradient themes, backgrounds, and schedule-color controls.</td>
+          <td>Draws gradients in themes, backgrounds and color settings.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-linking" target="_blank"
-              rel="noopener noreferrer"><code>expo-linking</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-linking" target="_blank" rel="noopener noreferrer"><code>expo-linking</code></a></td>
           <td><code>58.0.18</code></td>
           <td>MIT</td>
-          <td>Creates and handles deep links, shared links, and widget navigation targets.</td>
+          <td>Creates and opens links to schedules and app screens, including those from widgets.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-localization" target="_blank"
-              rel="noopener noreferrer"><code>expo-localization</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-localization" target="_blank" rel="noopener noreferrer"><code>expo-localization</code></a></td>
           <td><code>58.0.5</code></td>
           <td>MIT</td>
-          <td>Reads device locale information for PlanIt's language selection.</td>
+          <td>Reads the device language to select the default app language.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-navigation-bar" target="_blank"
-              rel="noopener noreferrer"><code>expo-navigation-bar</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-navigation-bar" target="_blank" rel="noopener noreferrer"><code>expo-navigation-bar</code></a></td>
           <td><code>58.0.4</code></td>
           <td>MIT</td>
-          <td>Configures the Android navigation bar.</td>
+          <td>Sets up the navigation bar on Android.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-notifications" target="_blank"
-              rel="noopener noreferrer"><code>expo-notifications</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-notifications" target="_blank" rel="noopener noreferrer"><code>expo-notifications</code></a></td>
           <td><code>58.1.12</code></td>
           <td>MIT</td>
-          <td>Schedules local reminders and handles enabled push-notification features.</td>
+          <td>Plans reminders on the device and handles push notifications if they are on.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-print" target="_blank"
-              rel="noopener noreferrer"><code>expo-print</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-print" target="_blank" rel="noopener noreferrer"><code>expo-print</code></a></td>
           <td><code>58.0.9</code></td>
           <td>MIT</td>
-          <td>Renders printable schedules.</td>
+          <td>Creates PDF files with a schedule on phones and tablets.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-sharing" target="_blank"
-              rel="noopener noreferrer"><code>expo-sharing</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-sharing" target="_blank" rel="noopener noreferrer"><code>expo-sharing</code></a></td>
           <td><code>58.0.25</code></td>
           <td>MIT</td>
-          <td>Opens the operating system's share interface for user-selected files.</td>
+          <td>Opens the system menu for sharing the files you choose.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-splash-screen" target="_blank"
-              rel="noopener noreferrer"><code>expo-splash-screen</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-splash-screen" target="_blank" rel="noopener noreferrer"><code>expo-splash-screen</code></a></td>
           <td><code>58.0.16</code></td>
           <td>MIT</td>
-          <td>Controls the native splash screen while application startup completes.</td>
+          <td>Shows the start screen until the app is ready.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-status-bar" target="_blank"
-              rel="noopener noreferrer"><code>expo-status-bar</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-status-bar" target="_blank" rel="noopener noreferrer"><code>expo-status-bar</code></a></td>
           <td><code>58.0.6</code></td>
           <td>MIT</td>
-          <td>Coordinates status-bar appearance with the active PlanIt theme and layout.</td>
+          <td>Matches the status bar to the theme and the screen layout.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-system-ui" target="_blank"
-              rel="noopener noreferrer"><code>expo-system-ui</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-system-ui" target="_blank" rel="noopener noreferrer"><code>expo-system-ui</code></a></td>
           <td><code>58.0.7</code></td>
           <td>MIT</td>
-          <td>Controls system interface appearance.</td>
+          <td>Sets the background color of the system interface.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-task-manager" target="_blank"
-              rel="noopener noreferrer"><code>expo-task-manager</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-task-manager" target="_blank" rel="noopener noreferrer"><code>expo-task-manager</code></a></td>
           <td><code>58.0.17</code></td>
           <td>MIT</td>
-          <td>Registers background tasks.</td>
+          <td>Registers the tasks that run in the background.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/expo-updates" target="_blank"
-              rel="noopener noreferrer"><code>expo-updates</code></a></td>
+          <td><a href="https://www.npmjs.com/package/expo-updates" target="_blank" rel="noopener noreferrer"><code>expo-updates</code></a></td>
           <td><code>58.0.25</code></td>
           <td>MIT</td>
-          <td>Fetches and manages EAS-hosted application updates and related assets.</td>
+          <td>Looks for PlanIt updates on Expo’s servers (EAS) and installs them with their files.</td>
         </tr>
         <tr>
           <td><a href="https://www.npmjs.com/package/expo-video-thumbnails" target="_blank" rel="noopener noreferrer"><code>expo-video-thumbnails</code></a></td>
           <td><code>58.0.3</code></td>
           <td>MIT</td>
-          <td>Extracts a video frame for local text recognition in the assistant.</td>
+          <td>Extracts a video frame for on-device text recognition by the assistant.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/firebase" target="_blank"
-              rel="noopener noreferrer"><code>firebase</code></a></td>
+          <td><a href="https://www.npmjs.com/package/firebase" target="_blank" rel="noopener noreferrer"><code>firebase</code></a></td>
           <td><code>11.10.0</code></td>
           <td>Apache-2.0</td>
-          <td>Provides web and JavaScript access to Firebase Authentication, Firestore, Storage, and Analytics.</td>
+          <td>Links PlanIt to Firebase Authentication, Firestore and Storage and, on the web, also to Analytics and App Check.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/jszip" target="_blank"
-              rel="noopener noreferrer"><code>jszip</code></a></td>
+          <td><a href="https://www.npmjs.com/package/jszip" target="_blank" rel="noopener noreferrer"><code>jszip</code></a></td>
           <td><code>3.10.1</code></td>
           <td>(MIT OR GPL-3.0-or-later)</td>
-          <td>Packages schedule spreadsheets.</td>
+          <td>Packages the contents of an exported schedule as a spreadsheet.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/pdfmake" target="_blank"
-              rel="noopener noreferrer"><code>pdfmake</code></a></td>
+          <td><a href="https://www.npmjs.com/package/pdfmake" target="_blank" rel="noopener noreferrer"><code>pdfmake</code></a></td>
           <td><code>0.3.11</code></td>
           <td>MIT</td>
-          <td>Creates PDF schedules on the web.</td>
+          <td>Makes PDF files with a schedule in the web app.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/phosphor-react-native" target="_blank"
-              rel="noopener noreferrer"><code>phosphor-react-native</code></a></td>
+          <td><a href="https://www.npmjs.com/package/phosphor-react-native" target="_blank" rel="noopener noreferrer"><code>phosphor-react-native</code></a></td>
           <td><code>3.0.6</code></td>
           <td>MIT</td>
-          <td>Provides the interface icon set used throughout PlanIt screens and controls.</td>
+          <td>Provides icons for screens and controls.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react" target="_blank"
-              rel="noopener noreferrer"><code>react</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react" target="_blank" rel="noopener noreferrer"><code>react</code></a></td>
           <td><code>19.3.0</code></td>
           <td>MIT</td>
-          <td>Provides the component and state model used to build the user interface.</td>
+          <td>Builds the interface from components and tracks their state.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-dom" target="_blank"
-              rel="noopener noreferrer"><code>react-dom</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-dom" target="_blank" rel="noopener noreferrer"><code>react-dom</code></a></td>
           <td><code>19.3.0</code></td>
           <td>MIT</td>
-          <td>Renders React components in the browser as part of the PlanIt web build.</td>
+          <td>Shows React components in the browser.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native" target="_blank"
-              rel="noopener noreferrer"><code>react-native</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native" target="_blank" rel="noopener noreferrer"><code>react-native</code></a></td>
           <td><code>0.88.2</code></td>
           <td>MIT</td>
-          <td>Provides the cross-platform native component, styling, and platform APIs used by PlanIt.</td>
+          <td>Provides native components, styles and access to platform features.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-android-widget" target="_blank"
-              rel="noopener noreferrer"><code>react-native-android-widget</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-android-widget" target="_blank" rel="noopener noreferrer"><code>react-native-android-widget</code></a></td>
           <td><code>0.20.3</code></td>
           <td>MIT</td>
-          <td>Implements PlanIt's Android home-screen schedule widget.</td>
+          <td>Draws the PlanIt schedule widget on the Android home screen.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-gesture-handler" target="_blank"
-              rel="noopener noreferrer"><code>react-native-gesture-handler</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-gesture-handler" target="_blank" rel="noopener noreferrer"><code>react-native-gesture-handler</code></a></td>
           <td><code>3.3.0</code></td>
           <td>MIT</td>
-          <td>Provides native gesture handling for sheets, navigation, and attachment previews.</td>
+          <td>Recognizes gestures on sheets, in navigation and in attachment previews.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-google-mobile-ads" target="_blank"
-              rel="noopener noreferrer"><code>react-native-google-mobile-ads</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-google-mobile-ads" target="_blank" rel="noopener noreferrer"><code>react-native-google-mobile-ads</code></a></td>
           <td><code>16.5.0</code></td>
           <td>Apache-2.0</td>
-          <td>Integrates Google Mobile Ads and displays configured native banner advertising.</td>
+          <td>Links PlanIt to Google Mobile Ads and shows banner ads in the native apps.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-pager-view" target="_blank"
-              rel="noopener noreferrer"><code>react-native-pager-view</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-pager-view" target="_blank" rel="noopener noreferrer"><code>react-native-pager-view</code></a></td>
           <td><code>9.0.7</code></td>
           <td>MIT</td>
-          <td>Provides paged native views used by the Android attachment-preview interface.</td>
+          <td>Turns the pages of attachment previews on Android.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-passkey" target="_blank"
-              rel="noopener noreferrer"><code>react-native-passkey</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-passkey" target="_blank" rel="noopener noreferrer"><code>react-native-passkey</code></a></td>
           <td><code>3.7.1</code></td>
           <td>MIT</td>
-          <td>Uses the system passkey prompt to confirm administrative actions on iOS and Android.</td>
+          <td>Opens the system passkey prompt with which an administrator confirms actions on iOS and Android.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-purchases" target="_blank"
-              rel="noopener noreferrer"><code>react-native-purchases</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-purchases" target="_blank" rel="noopener noreferrer"><code>react-native-purchases</code></a></td>
           <td><code>11.1.1</code></td>
           <td>MIT</td>
-          <td>Verifies and restores mobile store subscriptions.</td>
+          <td>Handles Orbit purchases in mobile stores, checks subscriptions and restores them.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-reanimated" target="_blank"
-              rel="noopener noreferrer"><code>react-native-reanimated</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-reanimated" target="_blank" rel="noopener noreferrer"><code>react-native-reanimated</code></a></td>
           <td><code>4.7.1</code></td>
           <td>MIT</td>
-          <td>Runs interface animations and transitions used by sheets, settings, and schedule controls.</td>
+          <td>Plays animations and transitions in the interface.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-safe-area-context" target="_blank"
-              rel="noopener noreferrer"><code>react-native-safe-area-context</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-safe-area-context" target="_blank" rel="noopener noreferrer"><code>react-native-safe-area-context</code></a></td>
           <td><code>5.11.1</code></td>
           <td>MIT</td>
-          <td>Positions screens and controls around device notches, status areas, and other safe-area insets.</td>
+          <td>Places screens and controls so that the camera cutout, status bar and other system areas do not cover them.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-screens" target="_blank"
-              rel="noopener noreferrer"><code>react-native-screens</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-screens" target="_blank" rel="noopener noreferrer"><code>react-native-screens</code></a></td>
           <td><code>4.31.0</code></td>
           <td>MIT</td>
-          <td>Supplies native screen primitives used by the React Navigation stack.</td>
+          <td>Provides native screens for React Navigation.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-svg" target="_blank"
-              rel="noopener noreferrer"><code>react-native-svg</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-svg" target="_blank" rel="noopener noreferrer"><code>react-native-svg</code></a></td>
           <td><code>15.16.0</code></td>
           <td>MIT</td>
-          <td>Renders scalable vector graphics used by PlanIt's animated loading interface.</td>
+          <td>Renders vector graphics for class cards, Orbit illustrations, app icon previews, the assistant symbol, brand marks and the loading indicator.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-web" target="_blank"
-              rel="noopener noreferrer"><code>react-native-web</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-web" target="_blank" rel="noopener noreferrer"><code>react-native-web</code></a></td>
           <td><code>0.21.4</code></td>
           <td>MIT</td>
-          <td>Maps React Native components and APIs to the browser for the PlanIt web build.</td>
+          <td>Lets React Native components and functions work in the browser.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/react-native-worklets" target="_blank"
-              rel="noopener noreferrer"><code>react-native-worklets</code></a></td>
+          <td><a href="https://www.npmjs.com/package/react-native-worklets" target="_blank" rel="noopener noreferrer"><code>react-native-worklets</code></a></td>
           <td><code>0.13.3</code></td>
           <td>MIT</td>
-          <td>Provides the worklet runtime and build integration used by React Native Reanimated.</td>
+          <td>Runs the animation code of React Native Reanimated outside the main JavaScript thread.</td>
         </tr>
         <tr>
-          <td><a href="https://www.npmjs.com/package/tinycolor2" target="_blank"
-              rel="noopener noreferrer"><code>tinycolor2</code></a></td>
+          <td><a href="https://www.npmjs.com/package/tinycolor2" target="_blank" rel="noopener noreferrer"><code>tinycolor2</code></a></td>
           <td><code>1.6.0</code></td>
           <td>MIT</td>
-          <td>Parses and transforms colors for themes, gradients, schedules, and task styling.</td>
+          <td>Reads and changes colors in themes, gradients, schedules and tasks.</td>
         </tr>
       </tbody>
     </table>
@@ -563,40 +485,425 @@ export const legalMetadata = {
 </section>
 
 <section id="notes">
-  <h2>3. License Notes</h2>
-  <p>Of the 70 packages, 63 list MIT and six list Apache-2.0. JSZip offers the license choice described below.</p>
-  <p>The on-device schedule reader bundles PDFium through @hyzyla/pdfium, Tesseract.js,
-    tesseract.js-core, English and Ukrainian language data, fflate, saxes and xmlchars.
-    The <code>licenses</code> directory in <code>recognition.zip</code> includes package notices
-    and the PDFium third-party notices. The native reader uses Expo Asset and Expo DOM WebView.</p>
-  <p>JSZip offers a choice of MIT or GPL-3.0-or-later. Its published metadata lists both options.</p>
+  <h2>3. License notes</h2>
+  <p>Of the 70 direct dependencies, 63 use MIT and six use Apache-2.0. The remaining package, JSZip, offers a choice of MIT or GPL-3.0-or-later. PlanIt uses JSZip under MIT.</p>
+  <p>The list of indirect dependencies covers 80 packages. Two appear in two versions each. Their licenses are MIT, Apache-2.0, ISC, BSD-3-Clause and 0BSD.</p>
+  <p>Schedule recognition on the device works with PDFium (through @hyzyla/pdfium), Tesseract.js, tesseract.js-core, English and Ukrainian language data, fflate, saxes and xmlchars. The <code>licenses</code> folder of the <code>recognition.zip</code> archive that ships with the app holds license files of most of these packages and PDFium’s own list of third-party components. The other notices are in section 4. On phones and tablets, recognition also uses Expo Asset and Expo DOM WebView.</p>
+  <p>PDF schedules made in the web app are set in Roboto, a typeface that comes with pdfmake. It is published under the SIL Open Font License 1.1, and its notice is in section 4.</p>
   <div className="notice">
-    <strong>Package and platform boundaries.</strong>
-    <p>The identifiers in this inventory describe the npm packages themselves. A package may connect PlanIt to
-      a separately supplied native SDK, hosted service, operating system, or app-store platform governed by
-      additional license notices or service terms. Those external terms are not replaced or exhaustively listed
-      here.</p>
+    <strong>Packages and platforms.</strong>
+    <p>The license names on this page describe the npm packages themselves. A package can connect PlanIt to a separate native SDK, a hosted service, an operating system or an app store with license notices or terms of its own. This page does not replace those terms and does not list them all.</p>
   </div>
-  <p>Full license texts, copyright notices, attribution files, and any applicable <code>NOTICE</code> materials
-    distributed with a package or published in its linked source record remain controlling. A party otherwise
-    authorized to redistribute a third-party component or a copy of PlanIt that includes it must preserve and
-    reproduce those materials where the applicable license requires it.</p>
+  <p>If this page differs from a license text, copyright notice, attribution file or <code>NOTICE</code> file that comes with a package or is published in its repository, the original applies. PlanIt distributes these components itself, as part of the app and the website, so it gives their notices below. Anyone else who is allowed to pass such a component on must also keep the materials that its license requires.</p>
+</section>
+
+<section id="notices">
+  <h2>4. Copyright notices</h2>
+  <p>In the lists grouped by license, unversioned package names refer to the direct dependencies in section 2. A version next to the name identifies an indirect dependency. Separate lists cover bundled libraries, fonts, language data, native code and website components.</p>
+  <h3>Under the MIT License</h3>
+  <ul>
+    <li><code>abort-controller 3.0.0</code>: Copyright (c) 2017 Toru Nagashima</li>
+    <li><code>@babel/runtime 7.29.7</code>: Copyright (c) 2014-present Sebastian McKenzie and other contributors</li>
+    <li><code>@bacons/apple-targets</code>: Copyright (c) 2025 Evan Bacon</li>
+    <li><code>badgin 1.2.3</code>: Copyright (c) 2019 Julian Hundeloh</li>
+    <li><code>base64-js 1.5.1</code>: Copyright (c) 2014 Jameson Little</li>
+    <li><code>color 4.2.3</code>: Copyright (c) 2012 Heather Arthur</li>
+    <li><code>color-convert 2.0.1</code>: Copyright (c) 2011-2016 Heather Arthur &lt;fayearthur@gmail.com&gt;</li>
+    <li><code>color-name 1.1.4</code>: Copyright (c) 2015 Dmitry Ivanov</li>
+    <li><code>color-string 1.9.1</code>: Copyright (c) 2011 Heather Arthur &lt;fayearthur@gmail.com&gt;</li>
+    <li><code>css-in-js-utils 3.1.0</code>: Copyright (c) 2017 Robin Frischmann</li>
+    <li><code>dequal 2.0.3</code>: Copyright (c) Luke Edwards &lt;luke.edwards05@gmail.com&gt; (lukeed.com)</li>
+    <li><code>docx</code>: Copyright (c) 2016 Dolan</li>
+    <li><code>error-stack-parser 2.1.4</code>, <code>stack-generator 2.0.10</code>, <code>stackframe 1.3.4</code>, <code>stacktrace-gps 3.1.2</code>, <code>stacktrace-js 2.0.2</code>: Copyright (c) 2017 Eric Wendelin and other contributors</li>
+    <li><code>escape-string-regexp 4.0.0</code>: Copyright (c) Sindre Sorhus &lt;sindresorhus@gmail.com&gt; (https://sindresorhus.com)</li>
+    <li><code>event-target-shim 5.0.1</code>: Copyright (c) 2015 Toru Nagashima</li>
+    <li><code>expo-alternate-app-icons</code>: Copyright (c) 2023 Petr Chalupa</li>
+    <li><code>@expo/metro-runtime</code>, <code>@expo/ui</code>, <code>expo</code>, <code>expo-apple-authentication</code>, <code>expo-application</code>, <code>expo-background-task</code>, <code>expo-blur</code>, <code>expo-build-properties</code>, <code>expo-clipboard</code>, <code>expo-constants</code>, <code>expo-crypto</code>, <code>expo-dev-client</code>, <code>expo-device</code>, <code>expo-document-picker</code>, <code>expo-file-system</code>, <code>expo-glass-effect</code>, <code>expo-haptics</code>, <code>expo-image</code>, <code>expo-image-manipulator</code>, <code>expo-image-picker</code>, <code>expo-intent-launcher</code>, <code>expo-linear-gradient</code>, <code>expo-linking</code>, <code>expo-localization</code>, <code>expo-navigation-bar</code>, <code>expo-notifications</code>, <code>expo-print</code>, <code>expo-sharing</code>, <code>expo-splash-screen</code>, <code>expo-status-bar</code>, <code>expo-system-ui</code>, <code>expo-task-manager</code>, <code>expo-updates</code>, <code>expo-video-thumbnails</code>, <code>@expo/cli 58.1.27</code>, <code>@expo/dom-webview 58.0.2</code>, <code>expo-asset 58.0.21</code>, <code>expo-modules-core 58.2.4</code>: Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)</li>
+    <li><code>fast-deep-equal 3.1.3</code>: Copyright (c) 2017 Evgeny Poberezkin</li>
+    <li><code>fbjs 3.0.5</code>, <code>invariant 2.2.4</code>: Copyright (c) 2013-present, Facebook, Inc.</li>
+    <li><code>fflate 0.8.4</code>: Copyright (c) 2026 Arjun Barrett</li>
+    <li><code>flow-enums-runtime 0.0.6</code>: Copyright (c) Facebook, Inc. and its affiliates.</li>
+    <li><code>@gorhom/bottom-sheet</code>, <code>@gorhom/portal 1.0.14</code>: Copyright (c) 2020 Mo Gorhom</li>
+    <li><code>inline-style-prefixer 7.0.1</code>: Copyright (c) 2015 Robin Frischmann</li>
+    <li><code>is-arrayish 0.3.4</code>: Copyright (c) 2015 JD Ballard</li>
+    <li><code>is-plain-obj 2.1.0</code>: Copyright (c) Sindre Sorhus &lt;sindresorhus@gmail.com&gt; (sindresorhus.com)</li>
+    <li><code>jszip</code>: Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso</li>
+    <li><code>memoize-one 5.2.1</code>, <code>memoize-one 6.0.0</code>: Copyright (c) 2019 Alexander Reardon</li>
+    <li><code>merge-options 3.0.4</code>: Copyright (c) Michael Mayer &lt;michael@schnittstabil.de&gt;</li>
+    <li><code>nanoid 3.3.20</code>: Copyright 2017 Andrey Sitnik &lt;andrey@sitnik.ru&gt;</li>
+    <li><code>nullthrows 1.1.1</code>: Copyright (c) 2016 Andres Suarez</li>
+    <li><code>pdfmake</code>: Copyright (c) 2014-2015 bpampuch</li>
+    <li><code>phosphor-react-native</code>: Copyright (c) 2020 Dustin Do</li>
+    <li>Phosphor Icons: Copyright (c) 2023 Phosphor Icons</li>
+    <li><code>postcss-value-parser 4.2.0</code>: Copyright (c) Bogdan Chadkin &lt;trysound@yandex.ru&gt;</li>
+    <li><code>promise 8.3.0</code>: Copyright (c) 2014 Forbes Lindesay</li>
+    <li><code>react</code>, <code>react-dom</code>, <code>react-native</code>, <code>@react-native/asset-utils 0.88.2</code>, <code>@react-native/js-polyfills 0.88.2</code>, <code>@react-native/normalize-colors 0.74.89</code>, <code>@react-native/normalize-colors 0.88.2</code>, <code>@react-native/virtualized-lists 0.88.2</code>, <code>metro-runtime 0.88.2</code>, <code>react-is 19.3.1</code>, <code>scheduler 0.28.0</code>, <code>use-sync-external-store 1.7.0</code>: Copyright (c) Meta Platforms, Inc. and affiliates.</li>
+    <li><code>react-freeze 1.0.4</code>: Copyright (c) 2021 Software Mansion</li>
+    <li><code>react-native-android-widget</code>: Copyright (c) 2022 Stefan Aleksovski</li>
+    <li><code>@react-native-async-storage/async-storage</code>, <code>@react-native-community/netinfo</code>: Copyright (c) 2015-present, Facebook, Inc.</li>
+    <li><code>@react-native-community/datetimepicker</code>: Copyright (c) 2019 React Native Community</li>
+    <li><code>react-native-gesture-handler</code>, <code>react-native-reanimated</code>: Copyright (c) 2016 Software Mansion &lt;swmansion.com&gt;</li>
+    <li><code>@react-native-google-signin/google-signin</code>: Copyright (c) 2015 Apptailor</li>
+    <li><code>react-native-is-edge-to-edge 1.3.1</code>: Copyright (c) 2024 Mathieu Acthernoene</li>
+    <li><code>react-native-pager-view</code>: Copyright (c) 2021 Callstack</li>
+    <li><code>react-native-passkey</code>: Copyright (c) 2022 mtrx0</li>
+    <li><code>react-native-safe-area-context</code>: Copyright (c) 2019 Th3rd Wave</li>
+    <li><code>react-native-screens</code>: Copyright (c) 2018 Software Mansion &lt;swmansion.com&gt;</li>
+    <li><code>react-native-svg</code>: Copyright (c) [2015-2016] [Horcrux]</li>
+    <li><code>react-native-web</code>: Copyright (c) Nicolas Gallagher. Copyright (c) Meta Platforms, Inc. and affiliates.</li>
+    <li><code>react-native-worklets</code>: Copyright (c) 2024 nobody</li>
+    <li><code>@react-navigation/bottom-tabs</code>, <code>@react-navigation/native</code>, <code>@react-navigation/native-stack</code>, <code>@react-navigation/core 7.25.1</code>, <code>@react-navigation/elements 2.9.47</code>, <code>@react-navigation/routers 7.6.6</code>: Copyright (c) 2017 React Navigation Contributors</li>
+    <li><code>regenerator-runtime 0.13.11</code>: Copyright (c) 2014-present, Facebook, Inc.</li>
+    <li><code>@revenuecat/purchases-js</code>, <code>react-native-purchases</code>: Copyright (c) 2023 RevenueCat</li>
+    <li><code>@revenuecat/purchases-js-hybrid-mappings 20.16.0</code>, <code>@revenuecat/purchases-typescript-internal 20.16.0</code>: Copyright (c) 2019 RevenueCat, Inc.</li>
+    <li><code>simple-swizzle 0.2.4</code>: Copyright (c) 2015 Josh Junon</li>
+    <li><code>stacktrace-parser 0.1.11</code>: Copyright (c) 2014-2019 Georg Tavonius</li>
+    <li><code>styleq 0.1.3</code>: Copyright (c) Nicolas Gallagher</li>
+    <li><code>superstruct 2.0.2</code>: Copyright © 2017, Ian Storm Taylor</li>
+    <li><code>tinycolor2</code>: Copyright (c), Brian Grinstead, http://briangrinstead.com</li>
+    <li><code>ua-parser-js 0.7.41</code>: Copyright (c) 2012-2025 Faisal Salman &lt;&lt;f@faisalman.com&gt;&gt;</li>
+    <li><code>use-deep-compare-effect 1.8.1</code>: Copyright (c) 2020 Kent C. Dodds</li>
+    <li><code>use-latest-callback 0.2.6</code>: Copyright (c) 2023 Satyajit Sahoo</li>
+    <li><code>warn-once 0.1.1</code>: Copyright (c) 2022 Satyajit Sahoo</li>
+    <li><code>whatwg-fetch 3.6.20</code>: Copyright (c) 2014-2023 GitHub, Inc.</li>
+    <li><code>whatwg-url-minimum 0.2.0</code>: Copyright (c) Phil Pluckthun. Copyright (c) 650 Industries, Inc. (aka Expo). Copyright (c) Sebastian Mayr</li>
+  </ul>
+  <h3>Under the Apache License 2.0</h3>
+  <ul>
+    <li><code>firebase</code>, <code>@firebase/analytics 0.10.17</code>, <code>@firebase/app 0.13.2</code>, <code>@firebase/app-check 0.10.1</code>, <code>@firebase/auth 1.10.8</code>, <code>@firebase/component 0.6.18</code>, <code>@firebase/firestore 4.8.0</code>, <code>@firebase/installations 0.6.18</code>, <code>@firebase/logger 0.4.4</code>, <code>@firebase/storage 0.13.14</code>, <code>@firebase/util 1.12.1</code>: Copyright 2017-2025 Google LLC</li>
+    <li><code>@firebase/webchannel-wrapper 1.0.3</code>: Copyright The Closure Library Authors.</li>
+    <li><code>@react-native-firebase/analytics</code>, <code>@react-native-firebase/app-check</code>, <code>@react-native-firebase/crashlytics</code>: Copyright (c) 2016-present Invertase Limited &lt;oss@invertase.io&gt; &amp; Contributors</li>
+    <li><code>@react-native-firebase/app</code>: Copyright (c) 2016-present Invertase Limited &lt;oss@invertase.io&gt;</li>
+    <li><code>react-native-google-mobile-ads</code>: Copyright (c) 2021-present Invertase Limited &lt;oss@invertase.io&gt;. Copyright (c) 2016-present Invertase Limited &lt;oss@invertase.io&gt;</li>
+  </ul>
+  <h3>Under the ISC License</h3>
+  <ul>
+    <li><code>idb 7.1.1</code>: Copyright (c) 2016, Jake Archibald &lt;jaffathecake@gmail.com&gt;</li>
+    <li><code>semver 7.8.6</code>: Copyright (c) Isaac Z. Schlueter and Contributors</li>
+    <li><code>@ungap/structured-clone 1.4.0</code>: Copyright (c) 2021, Andrea Giammarchi, @WebReflection</li>
+  </ul>
+  <h3>Under the BSD 3-Clause License</h3>
+  <ul>
+    <li><code>hyphenate-style-name 1.1.0</code>: Copyright (c) 2015, Espen Hovlandsdal All rights reserved.</li>
+    <li><code>source-map 0.5.6</code>: Copyright (c) 2009-2011, Mozilla Foundation and contributors All rights reserved.</li>
+  </ul>
+  <h3>Under the 0BSD license</h3>
+  <ul>
+    <li><code>tslib 2.8.1</code>: Copyright (c) Microsoft Corporation.</li>
+  </ul>
+  <h3>Libraries inside other packages</h3>
+  <p>Some packages are published with other people’s code already built in, for example docx, JSZip, pdfmake, Tesseract.js, tesseract.js-core, @revenuecat/purchases-js, expo, expo-updates, react-native, react-native-reanimated, react-native-worklets and source-map. We identified this code from the files of these packages and added the libraries of the recognition module. Packages do not always name the code they contain, and RevenueCat names only part of it, so this list may be incomplete.</p>
+  <ul>
+    <li>ASN1Decoder (MIT): Copyright © 2017-2020 Filippo Maguolo. Copyright © 2020 Alexander Heinrich &amp; Filippo Maguolo.</li>
+    <li><code>assert</code>, <code>events</code>, <code>util</code> (MIT): Copyright Joyent, Inc. and other Node contributors. All rights reserved.</li>
+    <li><code>available-typed-arrays</code> (MIT): Copyright (c) 2020 Inspect JS</li>
+    <li><code>base64-arraybuffer</code> (MIT): Copyright (c) 2012 Niklas von Hertzen</li>
+    <li><code>base64-js</code> (MIT): Copyright (c) 2014 Jameson Little</li>
+    <li>Base 64 VLQ, Closure Compiler (BSD-3-Clause): Copyright 2011 The Closure Compiler Authors. All rights reserved.</li>
+    <li>BezierEasing (MIT): Copyright 2014-2015 Gaëtan Renaudeau</li>
+    <li>Code credited in <code>@expo/cli/LICENSE-third-party</code> (MIT): Copyright (c) 2018 Drifty Co</li>
+    <li>Bézier subdivision in react-native-svg (BSD-3-Clause): (c) 2004 Alastair J. Houghton. All Rights Reserved.</li>
+    <li>BlurHash (MIT): Copyright (c) 2018 Wolt Enterprises</li>
+    <li><code>bmp-js</code> (MIT): Copyright (c) 2014 @丝刀口</li>
+    <li><code>brotli</code> (MIT, Apache-2.0): Copyright 2013 Google Inc. All Rights Reserved.</li>
+    <li>bspatch (BSD-2-Clause): Copyright 2003-2005 Colin Percival. All rights reserved</li>
+    <li><code>browserify-zlib</code> (MIT): Copyright (c) 2014-2015 Devon Govett &lt;devongovett@gmail.com&gt;. Copyright Node.js contributors. Copyright Joyent, Inc. and other Node contributors.</li>
+    <li><code>buffer</code> (MIT): Copyright (c) Feross Aboukhadijeh, and other contributors.</li>
+    <li>bzip2 (bzip2 license): copyright (C) 1996-2019 Julian R Seward. All rights reserved.</li>
+    <li><code>call-bind</code>, <code>get-intrinsic</code> (MIT): Copyright (c) 2020 Jordan Harband</li>
+    <li><code>call-bind-apply-helpers</code>, <code>call-bound</code>, <code>es-define-property</code>, <code>es-errors</code>, <code>es-object-atoms</code>, <code>possible-typed-array-names</code> (MIT): Copyright (c) 2024 Jordan Harband</li>
+    <li><code>clone</code> (MIT): Copyright © 2011-2015 Paul Vorbach &lt;paul@vorba.ch&gt;</li>
+    <li>CompressionInterceptor (Apache-2.0): Copyright (C) 2025 Square, Inc.</li>
+    <li><code>core-js</code> (MIT): Copyright (c) 2013-2025 Denis Pushkarev (zloirock.ru). Copyright (c) 2025-2026 CoreJS Company (core-js.io)</li>
+    <li><code>culori</code> (MIT): Copyright (c) 2018 Dan Burzo</li>
+    <li><code>define-data-property</code> (MIT): Copyright (c) 2023 Jordan Harband</li>
+    <li><code>define-properties</code>, <code>is-callable</code>, <code>is-typed-array</code>, <code>which-typed-array</code> (MIT): Copyright (c) 2015 Jordan Harband</li>
+    <li><code>dijkstrajs</code> (MIT): Copyright (C) 2008 Wyatt Baldwin &lt;self@wyattbaldwin.com&gt;. All rights reserved</li>
+    <li><code>dunder-proto</code>, <code>math-intrinsics</code> (MIT): Copyright (c) 2024 ECMAScript Shims</li>
+    <li>EaselJS (MIT): Copyright (c) 2010 gskinner.com, inc.</li>
+    <li><code>expose-loader</code> (MIT): Copyright JS Foundation and other contributors</li>
+    <li><code>fast-deep-equal</code> (MIT): Copyright (c) 2017 Evgeny Poberezkin</li>
+    <li><code>fflate</code> (MIT): Copyright (c) 2026 Arjun Barrett</li>
+    <li><code>file-saver</code> (MIT): Copyright © 2016 Eli Grey</li>
+    <li>Flutter (BSD-3-Clause): Copyright 2014 The Flutter Authors. All rights reserved.</li>
+    <li><code>fontkit</code>, <code>linebreak</code> (MIT): Copyright (c) 2014-present Devon Govett</li>
+    <li><code>for-each</code> (MIT): Copyright (c) 2012 Raynos.</li>
+    <li><code>function-bind</code> (MIT): Copyright (c) 2013 Raynos.</li>
+    <li><code>generator-function</code> (MIT): Copyright (c) 2015 Tiancheng “Timothy” Gu</li>
+    <li><code>get-proto</code> (MIT): Copyright (c) 2025 Jordan Harband</li>
+    <li><code>gopd</code>, <code>safe-regex-test</code> (MIT): Copyright (c) 2022 Jordan Harband</li>
+    <li><code>has-property-descriptors</code> (MIT): Copyright (c) 2022 Inspect JS</li>
+    <li><code>has-symbols</code> (MIT): Copyright (c) 2016 Jordan Harband</li>
+    <li><code>has-tostringtag</code> (MIT): Copyright (c) 2021 Inspect JS</li>
+    <li><code>hash.js</code> (MIT): Copyright Fedor Indutny, 2014.</li>
+    <li><code>hasown</code>, <code>set-function-length</code> (MIT): Copyright (c) Jordan Harband and contributors</li>
+    <li>HeadlessJsTaskWorker (MIT): Copyright (c) 2022 Jay Kim</li>
+    <li><code>@hyzyla/pdfium</code> (MIT): Copyright (c) 2023 Yevhenii Hyzyla</li>
+    <li><code>idb-keyval</code> (Apache-2.0): Copyright 2016, Jake Archibald</li>
+    <li><code>ieee754</code> (BSD-3-Clause): Copyright 2008 Fair Oaks Labs, Inc.</li>
+    <li><code>immediate</code> (MIT): Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier</li>
+    <li><code>inherits</code> (ISC): Copyright (c) Isaac Z. Schlueter</li>
+    <li><code>is-arguments</code>, <code>is-generator-function</code>, <code>is-nan</code>, <code>is-regex</code>, <code>object-is</code>, <code>object.assign</code> (MIT): Copyright (c) 2014 Jordan Harband</li>
+    <li><code>js-md5</code> (MIT): Copyright 2014-2023 Chen, Yi-Cyuan</li>
+    <li><code>lie</code> (MIT): Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband</li>
+    <li><code>minimalistic-assert</code> (ISC): Copyright 2015 Calvin Metcalf</li>
+    <li><code>murmurhash-js</code> (MIT): Copyright (c) 2011 Gary Court</li>
+    <li><code>nanoid</code> (MIT): Copyright 2017 Andrey Sitnik &lt;andrey@sitnik.es&gt;</li>
+    <li>narwhal.js (MIT): Copyright (c) 2009 Thomas Robinson &lt;280north.com&gt;</li>
+    <li><code>@noble/ciphers</code> (MIT): Copyright (c) 2022 Paul Miller (https://paulmillr.com). Copyright (c) 2016 Thomas Pornin &lt;pornin@bolet.org&gt;</li>
+    <li><code>@noble/hashes</code> (MIT): Copyright (c) 2022 Paul Miller (https://paulmillr.com)</li>
+    <li><code>object-keys</code> (MIT): Copyright (C) 2013 Jordan Harband</li>
+    <li><code>@oxc-project/runtime</code> (MIT): Copyright (c) 2014-present Sebastian McKenzie and other contributors</li>
+    <li><code>pako</code> (MIT, Zlib): Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn. (C) 1995-2013 Jean-loup Gailly and Mark Adler</li>
+    <li><code>@parcel/node-resolver-core</code> (MIT): Copyright (c) 2017-present Devon Govett</li>
+    <li><code>@payrails/web-sdk</code> (MIT): Copyright (c) 2023 Payrails (https://www.payrails.com/)</li>
+    <li><code>pdfkit</code> (MIT): Copyright (c) 2014 Devon Govett</li>
+    <li>PerformanceBezier (CC BY 3.0 US, http://creativecommons.org/licenses/by/3.0/us/): Adam Wulf for Loose Leaf app, https://getlooseleaf.com/opensource/, https://github.com/adamwulf/PerformanceBezier</li>
+    <li><code>png-js</code> (MIT): Copyright (c) 2017 Devon Govett</li>
+    <li><code>process</code> (MIT): Copyright (c) 2013 Roman Shtylman &lt;shtylman@gmail.com&gt;</li>
+    <li><code>qrcode</code> (MIT): Copyright (c) 2012 Ryan Day</li>
+    <li><code>readable-stream</code>, <code>string_decoder</code> (MIT): Copyright Node.js contributors. All rights reserved. Copyright Joyent, Inc. and other Node contributors. All rights reserved.</li>
+    <li><code>regenerator-runtime</code> (MIT): Copyright (c) 2014-present, Facebook, Inc.</li>
+    <li><code>regex-weburl.js</code> (MIT): Copyright (c) 2010-2018 Diego Perini (http://www.iport.it)</li>
+    <li><code>restructure</code>, <code>tiny-inflate</code> (MIT): Copyright (c) 2015-present Devon Govett</li>
+    <li><code>@revenuecat/purchases-ui-js</code> (MIT): Copyright (c) 2024 RevenueCat</li>
+    <li><code>safe-buffer</code> (MIT): Copyright (c) Feross Aboukhadijeh</li>
+    <li><code>sax</code> inside docx (ISC, MIT): Copyright (c) Isaac Z. Schlueter and Contributors. Copyright Mathias Bynens &lt;https://mathiasbynens.be/&gt;</li>
+    <li><code>saxes</code> (ISC): Copyright (c) Contributors. Copyright (c) Isaac Z. Schlueter and Contributors</li>
+    <li>ScaleGestureDetector (Apache-2.0): Copyright (C) 2010 The Android Open Source Project</li>
+    <li><code>setimmediate</code> (MIT): Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, and Domenic Denicola</li>
+    <li><code>stream-browserify</code> (MIT): Copyright (c) James Halliday</li>
+    <li><code>@stripe/stripe-js</code> (MIT): Copyright (c) 2017 Stripe</li>
+    <li><code>svelte</code> (MIT): Copyright (c) 2016-2026 Svelte Contributors</li>
+    <li><code>svg-parser</code> (MIT): Copyright (c) 2016 Rich Harris</li>
+    <li><code>svg-to-pdfkit</code> (MIT): Copyright (c) 2019 SVG-to-PDFKit contributors</li>
+    <li><code>@swc/helpers</code> (Apache-2.0): Copyright 2024 SWC contributors.</li>
+    <li>ThreadSafeQueue (BSD-2-Clause): Copyright (c) 2013 Juan Palacios juan.palacios.puyana@gmail.com</li>
+    <li>ThumbHash (MIT): Copyright (c) 2023 Evan Wallace</li>
+    <li><code>tslib</code> (0BSD): Copyright (c) Microsoft Corporation.</li>
+    <li><code>unicode-properties</code>, <code>unicode-trie</code> (MIT): Copyright 2018</li>
+    <li><code>util-deprecate</code> (MIT): Copyright (c) 2014 Nathan Rajlich &lt;nathan@tootallnate.net&gt;</li>
+    <li><code>vite-plugin-node-polyfills</code> (MIT): Copyright (c) 2022 David R. Myers</li>
+    <li><code>wasm-feature-detect</code> (Apache-2.0): Copyright 2017 Google Inc.</li>
+    <li>web-streams-polyfill 4.1.0 (MIT): Copyright 2024 Mattias Buelens, Diwank Singh Tomer and other contributors.</li>
+    <li><code>xml</code> (MIT): Copyright (c) 2011-2016 Dylan Greene &lt;dylang@gmail.com&gt;</li>
+    <li><code>xml-js</code> (MIT): Copyright (c) 2016-2017 Yousuf Almarzooqi</li>
+    <li><code>xmlchars</code> (MIT): Copyright Louis-Dominique Dubeau and contributors to xmlchars</li>
+    <li><code>xmldoc</code> (MIT): Copyright 2012 Nick Farina.</li>
+    <li>xxHash code in react-native (MIT): Copyright (c) 2015 Daniel Kirchner</li>
+    <li><code>zlibjs</code> (MIT): Copyright (c) 2012 imaya</li>
+  </ul>
+  <h3>Libraries inside tesseract.js-core</h3>
+  <p>This software is based in part on the work of the Independent JPEG Group.</p>
+  <ul>
+    <li>GIFLIB (MIT): Copyright (c) 1997 Eric S. Raymond</li>
+    <li>Leptonica (BSD-2-Clause): Copyright (C) 2001-2020 Leptonica. All rights reserved.</li>
+    <li>libjpeg (IJG license): This software is copyright (C) 1991-2014, Thomas G. Lane, Guido Vollbeding.</li>
+    <li>libpng (libpng license): Copyright (c) 1995-2020 The PNG Reference Library Authors. Copyright (c) 2018-2020 Cosmin Truta. Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson. Copyright (c) 1996-1997 Andreas Dilger. Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.</li>
+    <li>LibTIFF (libtiff license): Copyright (c) 1988-1997 Sam Leffler. Copyright (c) 1991-1997 Silicon Graphics, Inc.</li>
+    <li>libwebp (BSD-3-Clause): Copyright (c) 2010, Google Inc. All rights reserved.</li>
+    <li>OpenLibm (MIT, ISC, BSD-2-Clause, FDLIBM): Copyright (c) 2011-14 The Julia Project. Copyright (c) 2008 Stephen L. Moshier &lt;steve@moshier.net&gt;. Copyright 1992-2011 The FreeBSD Project. All rights reserved. Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.</li>
+    <li>Tesseract OCR (Apache-2.0): (C) Copyright 2006, Google Inc. Ray Smith and other authors, https://github.com/tesseract-ocr/tesseract</li>
+    <li>zlib (Zlib): Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler</li>
+  </ul>
+  <h3>Without a copyright line</h3>
+  <p>These packages were published without a copyright line, so we name the author or project given in the package. Tesseract.js and tesseract.js-core come from the recognition module.</p>
+  <ul>
+    <li><code>@iabtcf/core 1.5.6</code> (Apache-2.0): Chris Paterson, InteractiveAdvertisingBureau/iabtcf-es</li>
+    <li><code>@paddle/paddle-js</code> (Apache-2.0): Paddle.com Market Ltd.</li>
+    <li><code>dfa</code> (MIT): Devon Govett</li>
+    <li><code>http-status-codes</code> (MIT): Bryce Neal</li>
+    <li><code>is-url</code> (MIT): segmentio/is-url</li>
+    <li><code>sax</code> inside pdfmake (BlueOak-1.0.0): Isaac Z. Schlueter</li>
+    <li><code>tesseract.js 7.0.0</code> (Apache-2.0): jeromewu, naptha/tesseract.js</li>
+    <li><code>tesseract.js-core 7.0.0</code> (Apache-2.0): antimatter15, jeromewu</li>
+  </ul>
+  <h3>Typeface and language data</h3>
+  <ul>
+    <li>Roboto (SIL Open Font License 1.1): Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). Roboto is a trademark of Google.</li>
+    <li>The English and Ukrainian language data for Tesseract.js is an integer version of the tessdata_best set by the Tesseract OCR project, published under Apache-2.0. The npm packages with this data, <code>@tesseract.js-data/eng</code> and <code>@tesseract.js-data/ukr</code>, name the MIT License.</li>
+  </ul>
+  <h3>Native libraries in the Android and iOS apps</h3>
+  <p>Gradle and CocoaPods add native libraries to the apps. Below are those we have checked against their original notices. The list is not complete. GIFLIB, libpng and libwebp are part of the native code too, and their notices are given above.</p>
+  <ul>
+    <li>dav1d (BSD-2-Clause): Copyright © 2018-2019, VideoLAN and dav1d authors</li>
+    <li>double-conversion (BSD-3-Clause): Copyright 2006-2011, the V8 project authors. All rights reserved.</li>
+    <li>fast_float (MIT): Copyright (c) 2021 The fast_float authors</li>
+    <li>&#123;fmt&#125; (MIT): Copyright (c) 2012 - present, Victor Zverovich and &#123;fmt&#125; contributors</li>
+    <li>Folly (Apache-2.0): Copyright (c) Meta Platforms, Inc. and affiliates.</li>
+    <li>Fresco, Hermes (MIT): Copyright (c) Meta Platforms, Inc. and affiliates.</li>
+    <li>Glide 5.0.5 (BSD-2-Clause): Copyright 2014 Google, Inc. All rights reserved.</li>
+    <li>Glide, third_party/disklrucache (Apache-2.0): Copyright 2012 Jake Wharton. Copyright 2011 The Android Open Source Project</li>
+    <li>Glide, third_party/gif_decoder (MIT): Copyright (c) 2013 Xcellent Creations, Inc.</li>
+    <li>glog (BSD-3-Clause): Copyright (c) 2008, Google Inc. All rights reserved.</li>
+    <li>libavif (BSD-2-Clause): Copyright 2019 Joe Drago. All rights reserved.</li>
+    <li>libjpeg-turbo (IJG, BSD-3-Clause): Copyright (C)2009-2023 D. R. Commander. All Rights Reserved. Copyright (C)2015 Viktor Szathmáry. All Rights Reserved.</li>
+    <li>libyuv (BSD-3-Clause): Copyright 2011 The LibYuv Project Authors. All rights reserved.</li>
+    <li>SDWebImage (MIT): Copyright (c) 2009-2020 Olivier Poitrey rs@dailymotion.com</li>
+    <li>SDWebImageAVIFCoder (MIT): Copyright (c) 2019 lizhuoli1126@126.com &lt;lizhuoli1126@126.com&gt;</li>
+    <li>SDWebImageSVGCoder (MIT): Copyright (c) 2018 lizhuoli1126@126.com &lt;lizhuoli1126@126.com&gt;</li>
+    <li>SDWebImageWebPCoder (MIT): Copyright (c) 2018 Bogdan Poplauschi</li>
+    <li>Zstandard (BSD-3-Clause): Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.</li>
+  </ul>
+  <h3>Website planitflow.com</h3>
+  <p>The website sends these packages to your browser. The ones without a version come inside Next.js itself. The Google mark on the website is taken from Flat Color Icons by Icons8 (MIT). The Apple mark on the website follows, with a small change, the outline from Font Awesome Free by Fonticons, Inc. (https://fontawesome.com), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).</p>
+  <ul>
+    <li><code>clsx 2.1.1</code> (MIT): Copyright (c) Luke Edwards &lt;luke.edwards05@gmail.com&gt; (lukeed.com)</li>
+    <li><code>core-js 3.38.1</code> (MIT): Copyright (c) 2014-2024 Denis Pushkarev (zloirock.ru)</li>
+    <li><code>@edge-runtime/cookies 6.0.0</code> (MIT): Copyright (c) 2024 Vercel, Inc.</li>
+    <li><code>firebase 12.15.0</code>, <code>@firebase/analytics 0.10.22</code>, <code>@firebase/app 0.15.0</code>, <code>@firebase/auth 1.13.3</code>, <code>@firebase/component 0.7.3</code>, <code>@firebase/firestore 4.16.0</code>, <code>@firebase/installations 0.6.22</code>, <code>@firebase/logger 0.5.1</code>, <code>@firebase/util 1.15.1</code> (Apache-2.0): Copyright 2017-2025 Google LLC</li>
+    <li><code>@firebase/webchannel-wrapper 1.0.6</code> (Apache-2.0): Copyright The Closure Library Authors.</li>
+    <li><code>@formatjs/fast-memoize 3.1.6</code>, <code>@formatjs/icu-messageformat-parser 3.5.11</code>, <code>@formatjs/icu-skeleton-parser 2.1.10</code> (MIT): Copyright (c) 2023 FormatJS</li>
+    <li><code>framer-motion 12.40.0</code> (MIT): Copyright (c) 2018 Framer B.V.</li>
+    <li><code>idb 7.1.1</code> (ISC): Copyright (c) 2016, Jake Archibald &lt;jaffathecake@gmail.com&gt;</li>
+    <li><code>intl-messageformat 11.2.8</code> (BSD-3-Clause): Copyright (c) 2023, Oath Inc.</li>
+    <li><code>motion-dom 12.40.0</code>, <code>motion-utils 12.39.0</code> (MIT): Copyright (c) 2024 Motion (https://motion.dev) B.V.</li>
+    <li><code>next 16.2.9</code> (MIT): Copyright (c) 2025 Vercel, Inc.</li>
+    <li><code>next-intl 4.13.0</code>, <code>use-intl 4.13.0</code> (MIT): Copyright (c) 2024 Jan Amann</li>
+    <li><code>@phosphor-icons/react 2.1.10</code> (MIT): Copyright (c) 2020 Phosphor Icons</li>
+    <li><code>process</code> (MIT): Copyright (c) 2013 Roman Shtylman &lt;shtylman@gmail.com&gt;</li>
+    <li><code>react</code>, <code>react-dom</code>, <code>react-server-dom-turbopack</code>, <code>scheduler</code> (MIT): Copyright (c) Meta Platforms, Inc. and affiliates.</li>
+    <li><code>react-icons 5.6.0</code> (MIT): Copyright 2018 kamijin_fanta &lt;kamijin@live.jp&gt;</li>
+    <li><code>@swc/helpers 0.5.15</code> (Apache-2.0): Copyright 2024 SWC contributors.</li>
+    <li><code>tailwind-merge 3.6.0</code> (MIT): Copyright (c) 2021 Dany Castillo</li>
+    <li><code>tailwindcss 4.3.1</code> (MIT): Copyright (c) Tailwind Labs, Inc.</li>
+    <li>Unicode CLDR (Unicode License V3, https://www.unicode.org/license.txt): Copyright © 2015-2024 Unicode, Inc.</li>
+    <li><code>whatwg-fetch</code> (MIT): Copyright (c) 2014-2023 GitHub, Inc.</li>
+  </ul>
+</section>
+
+<section id="texts">
+  <h2>5. License texts</h2>
+  <p>Each text applies together with the copyright notices that section 4 gives for the same license.</p>
+  <h3>MIT License</h3>
+  <p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:</p>
+  <p>The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
+  <p>THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+  <h3>Apache License 2.0</h3>
+  <p>Apache License Version 2.0, January 2004 http://www.apache.org/licenses/</p>
+  <p>TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION</p>
+  <p>1. Definitions.</p>
+  <p>"License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.</p>
+  <p>"Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.</p>
+  <p>"Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity.</p>
+  <p>"You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License.</p>
+  <p>"Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files.</p>
+  <p>"Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types.</p>
+  <p>"Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below).</p>
+  <p>"Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof.</p>
+  <p>"Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution."</p>
+  <p>"Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work.</p>
+  <p>2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form.</p>
+  <p>3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed.</p>
+  <p>4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:</p>
+  <p>(a) You must give any other recipients of the Work or Derivative Works a copy of this License; and</p>
+  <p>(b) You must cause any modified files to carry prominent notices stating that You changed the files; and</p>
+  <p>(c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and</p>
+  <p>(d) If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License.</p>
+  <p>You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License.</p>
+  <p>5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions.</p>
+  <p>6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file.</p>
+  <p>7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.</p>
+  <p>8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages.</p>
+  <p>9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability.</p>
+  <p>END OF TERMS AND CONDITIONS</p>
+  <p>APPENDIX: How to apply the Apache License to your work.</p>
+  <p>To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!) The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives.</p>
+  <p>Copyright [yyyy] [name of copyright owner]</p>
+  <p>Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at</p>
+  <p>http://www.apache.org/licenses/LICENSE-2.0</p>
+  <p>Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.</p>
+  <h3>ISC License</h3>
+  <p>Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.</p>
+  <p>THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.</p>
+  <h3>BSD 3-Clause License</h3>
+  <p>Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:</p>
+  <p>1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.</p>
+  <p>2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.</p>
+  <p>3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.</p>
+  <p>THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p>
+  <p>In the licenses of source-map, Base 64 VLQ, Flutter, glog, libwebp and intl-messageformat, the third condition names the Mozilla Foundation, Google Inc., Google Inc., Google Inc., Google and Oath Inc. respectively.</p>
+  <h3>BSD 2-Clause License</h3>
+  <p>Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:</p>
+  <p>1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.</p>
+  <p>2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.</p>
+  <p>THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p>
+  <p>In the FreeBSD part of OpenLibm, the disclaimer names the FreeBSD Project instead of the copyright holders.</p>
+  <h3>Glide 5.0.5</h3>
+  <p>License for everything not in third_party and not otherwise marked:</p>
+  <p>Copyright 2014 Google, Inc. All rights reserved.</p>
+  <p>Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:</p>
+  <p>1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.</p>
+  <p>2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.</p>
+  <p>THIS SOFTWARE IS PROVIDED BY GOOGLE, INC. ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL GOOGLE, INC. OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p>
+  <p>The views and conclusions contained in the software and documentation are those of the authors and should not be interpreted as representing official policies, either expressed or implied, of Google, Inc.</p>
+  <p>License for third_party/disklrucache:</p>
+  <p>Copyright 2012 Jake Wharton Copyright 2011 The Android Open Source Project</p>
+  <p>Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at</p>
+  <p>http://www.apache.org/licenses/LICENSE-2.0</p>
+  <p>Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.</p>
+  <p>License for third_party/gif_decoder:</p>
+  <p>Copyright (c) 2013 Xcellent Creations, Inc.</p>
+  <p>Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:</p>
+  <p>The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.</p>
+  <p>THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+  <p>License for third_party/gif_encoder/AnimatedGifEncoder.java and third_party/gif_encoder/LZWEncoder.java:</p>
+  <p>No copyright asserted on the source code of this class. May be used for any purpose, however, refer to the Unisys LZW patent for restrictions on use of the associated LZWEncoder class. Please forward any corrections to kweiner@fmsware.com.</p>
+  <p>License for third_party/gif_encoder/NeuQuant.java</p>
+  <p>Copyright (c) 1994 Anthony Dekker</p>
+  <p>NEUQUANT Neural-Net quantization algorithm by Anthony Dekker, 1994. See "Kohonen neural networks for optimal colour quantization" in "Network: Computation in Neural Systems" Vol. 5 (1994) pp 351-367. for a discussion of the algorithm.</p>
+  <p>Any party obtaining a copy of these files from the author, directly or indirectly, is granted, free of charge, a full and unrestricted irrevocable, world-wide, paid up, royalty-free, nonexclusive right and license to deal in this software and documentation files (the "Software"), including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons who receive copies from any such party to do so, with the only requirement being that this copyright notice remain intact.</p>
+  <h3>LibTIFF license</h3>
+  <p>Permission to use, copy, modify, distribute, and sell this software and its documentation for any purpose is hereby granted without fee, provided that (i) the above copyright notices and this permission notice appear in all copies of the software and related documentation, and (ii) the names of Sam Leffler and Silicon Graphics may not be used in any advertising or publicity relating to the software without the specific, prior written permission of Sam Leffler and Silicon Graphics.</p>
+  <p>THE SOFTWARE IS PROVIDED "AS-IS" AND WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</p>
+  <p>IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.</p>
+  <h3>BSD Zero Clause License (0BSD)</h3>
+  <p>Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted.</p>
+  <p>THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.</p>
+  <h3>SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007</h3>
+  <p>PREAMBLE</p>
+  <p>The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others.</p>
+  <p>The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives.</p>
+  <p>DEFINITIONS</p>
+  <p>"Font Software" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation.</p>
+  <p>"Reserved Font Name" refers to any names specified as such after the copyright statement(s).</p>
+  <p>"Original Version" refers to the collection of Font Software components as distributed by the Copyright Holder(s).</p>
+  <p>"Modified Version" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment.</p>
+  <p>"Author" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software.</p>
+  <p>PERMISSION &amp; CONDITIONS</p>
+  <p>Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions:</p>
+  <p>1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself.</p>
+  <p>2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user.</p>
+  <p>3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users.</p>
+  <p>4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission.</p>
+  <p>5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software.</p>
+  <p>TERMINATION</p>
+  <p>This license becomes null and void if any of the above conditions are not met.</p>
+  <p>DISCLAIMER</p>
+  <p>THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.</p>
+  <h3>UNICODE LICENSE V3</h3>
+  <p>COPYRIGHT AND PERMISSION NOTICE</p>
+  <p>Copyright © 2015-2024 Unicode, Inc.</p>
+  <p>NOTICE TO USER: Carefully read the following legal agreement. BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.</p>
+  <p>Permission is hereby granted, free of charge, to any person obtaining a copy of data files and any associated documentation (the "Data Files") or software and any associated documentation (the "Software") to deal in the Data Files or Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, and/or sell copies of the Data Files or Software, and to permit persons to whom the Data Files or Software are furnished to do so, provided that either (a) this copyright and permission notice appear with all copies of the Data Files or Software, or (b) this copyright and permission notice appear in associated Documentation.</p>
+  <p>THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS.</p>
+  <p>IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA FILES OR SOFTWARE.</p>
+  <p>Except as contained in this notice, the name of a copyright holder shall not be used in advertising or otherwise to promote the sale, use or other dealings in these Data Files or Software without prior written authorization of the copyright holder.</p>
+  <p>SPDX-License-Identifier: Unicode-3.0</p>
+  <h3>Other licenses</h3>
+  <p>You can read the Blue Oak Model License 1.0.0, which covers the copy of sax inside pdfmake, at <a href="https://blueoakcouncil.org/license/1.0.0" target="_blank" rel="noopener noreferrer">blueoakcouncil.org</a> and the SIL Open Font License 1.1, which covers Roboto, at <a href="https://openfontlicense.org" target="_blank" rel="noopener noreferrer">openfontlicense.org</a>. The SPDX website has the texts of the <a href="https://spdx.org/licenses/IJG.html" target="_blank" rel="noopener noreferrer">IJG</a>, <a href="https://spdx.org/licenses/libpng-2.0.html" target="_blank" rel="noopener noreferrer">libpng</a>, <a href="https://spdx.org/licenses/Zlib.html" target="_blank" rel="noopener noreferrer">zlib</a> and <a href="https://spdx.org/licenses/bzip2-1.0.6.html" target="_blank" rel="noopener noreferrer">bzip2</a> licenses.</p>
 </section>
 
 <section id="exclusions">
-  <h2>4. Exclusions and maintenance</h2>
-  <p>The table follows the root manifest. It excludes <code>devDependencies</code>, including build tools and packages used to prepare the recognition bundle described above. The list includes <code>expo-dev-client</code> because it is declared in <code>dependencies</code>. The inventory does not cover the separate website and Firebase Functions packages.</p>
-  <p>Transitive npm dependencies, generated native dependency trees such as Gradle or CocoaPods components,
-    operating-system libraries, hosted services, and app-store software are outside this document's stated
-    scope. Their exclusion does not mean that they lack license or notice obligations.</p>
-  <p>This inventory is a snapshot. It should be regenerated and reviewed when PlanIt changes dependencies,
-    updates resolved versions, changes its native build, or prepares a distribution whose contents differ from
-    the dependency records reviewed above.</p>
+  <h2>6. Exclusions and updates</h2>
+  <p>Section 2 follows <code>dependencies</code> in the root <code>package.json</code>. It excludes packages listed only in <code>devDependencies</code>, such as build tools and packages used to prepare the recognition archive described in section 3. The table includes <code>expo-dev-client</code> because it is a direct dependency in <code>dependencies</code>, even though it serves development builds.</p>
+  <p>Gradle and CocoaPods include native libraries in the Android and iOS apps. Section 4 lists only some of the libraries distributed this way. The inventory excludes operating-system libraries, hosted services, app-store software and packages that run only in PlanIt’s server functions. License and notice requirements apply even if a component is missing from the list.</p>
+  <p>This inventory refers to PlanIt 0.3.9. Components may differ in other versions. If you notice an error or omission, contact us so we can correct it.</p>
 </section>
 
 <section id="contact">
-  <h2>5. Contact</h2>
-  <p><strong>Service provider</strong> — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>. See <a href="./terms#contact">registration details</a>.</p>
-  <p className="small">This notice is provided for attribution and transparency. It does not modify any
-    third-party license or limit any non-waivable right or obligation under applicable law.</p>
+  <h2>7. Contact</h2>
+  <p>The Service Provider is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Write to <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
+  <p><a href="./provider">Service provider details</a></p>
+  <p className="small">This page credits the authors and shows what PlanIt is built with. It does not change any third-party license and does not limit rights or obligations that cannot be waived under applicable law.</p>
 </section>

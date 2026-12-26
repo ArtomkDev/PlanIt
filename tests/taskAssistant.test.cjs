@@ -1072,7 +1072,7 @@ test('assistant requires consent after edits, reviews drafts before saving and r
   assert.deepEqual(saved[0].task.lessonRef, { date: '2026-12-20', scheduleId: 'school' });
   assert.equal(saved[0].task.text, 'Chapter 2');
   assert.equal(saved[0].scheduleId, 'school');
-  assert.ok(button('Get 25 responses a day with Orbit'));
+  assert.ok(button('Get up to 25 responses a day with Orbit'));
   assert.equal(tree.root.findAllByType('Input').length, 1);
   assert.equal(input().value, '');
 });
@@ -3075,11 +3075,12 @@ test('moving a class across dates preserves the time and its tasks and blocks oc
   assert.equal(reviewClassDrafts(schedule, [unknown]).rows[0].hint, 'class_subject');
 });
 
-test('one-time days replace only their date, keep class positions and can be restored', () => {
+test('one-time days replace only their date, keep class positions and can be restored', t => {
   const { planOneTimeClass, restoreRegularDay, hasOneTimeDay, setOneTimeDay } = load('utils/oneTimeClasses.js', {});
   const { getScheduleDayLessons, prepareScheduleDays } = load('utils/scheduleTime.js', {});
   const schedule = structuredClone({ ...studio, id: 'studio' });
   const now = new Date(2026, 11, 16);
+  t.mock.timers.enable({ apis: ['Date'], now: now.getTime() });
   const change = { operation: 'addClass', date: '2026-12-17', lesson: { subjectId: 'math' }, start: '12:00', end: '13:00' };
   const added = planOneTimeClass(schedule, change, now);
   assert.equal(hasOneTimeDay(added, '2026-12-17'), true);

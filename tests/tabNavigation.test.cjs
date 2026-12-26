@@ -984,6 +984,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     },
     '../utils/studyBackground': require('../src/utils/studyBackground.js'),
     '../components/StudyBackground': { StudyBackdrop: 'StudyBackdrop' },
+    '../components/snow/SnowScene': { default: 'SnowScene' },
     '../context/StudyBackgroundContext': require('../src/context/StudyBackgroundContext.js'),
     'react-native': {
       View: 'View', TouchableOpacity: 'Button', Platform: { OS: platform },
@@ -1537,6 +1538,23 @@ test('the tab transition covers the leaving tab before it fades and moves along 
   assert.ok(Object.hasOwn(sceneStyle.transform[0], 'translateX'));
   assert.ok(Object.hasOwn(interpolations(tabSceneTransition.SIDEBAR_TAB_TRANSITION).sceneStyle.transform[0], 'translateY'));
   assert.equal(tabSceneTransition.BOTTOM_BAR_TAB_TRANSITION.transitionSpec.animation, 'timing');
+});
+
+test('one snowfall spans the main tabs and stays behind the desktop settings dialog', async t => {
+  for (const platform of ['ios', 'android', 'web']) {
+    const placement = platform === 'web' ? 'sidebar' : 'bottom';
+    const { tabs, update } = await mountNavigator(t, platform, { placement });
+    if (platform === 'ios') await update({ navigationStyle: 'liquidGlass' });
+    const scene = tabs.root.findByType('SnowScene');
+    const navigator = scene.findByType(platform === 'ios' ? 'NativeTabs' : 'Tabs');
+    assert.equal(scene.props.tab, 'ScheduleTab');
+    assert.deepEqual([scene.props.left, scene.props.bottom], placement === 'sidebar' ? [layoutMetrics.SIDEBAR_WIDTH, 0] : [0, 80]);
+    for (const name of ['TasksTab', 'AssistantTab', 'SettingsTab', 'ScheduleTab']) {
+      await act(async () => navigator.props.screenListeners({ route: { name } }).focus());
+      assert.equal(tabs.root.findByType('SnowScene'), scene);
+      assert.equal(scene.props.tab, name === 'SettingsTab' && placement === 'sidebar' ? 'AssistantTab' : name);
+    }
+  }
 });
 
 test('one background photo stays behind the tabs while only their interface switches', async t => {

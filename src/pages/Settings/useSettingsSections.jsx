@@ -2,12 +2,15 @@ import React, { useCallback, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import {
   Table, Stack, Clock, CalendarCheck, Palette, Translate, SignIn, Cpu, SlidersHorizontal,
-  AppWindow, SignOut, Trash, Info, Flag, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard,
+  AppWindow, SignOut, Trash, Info, Flag, ShareNetwork, SquaresFour, Bell, Vibrate, Files, Cookie, ShieldCheck, Keyboard, Snowflake,
 } from 'phosphor-react-native';
 import OrbitMenuIcon from './components/Premium/OrbitMotion';
 import { CurrentAccountIcon } from '../../components/ui/AccountAvatar';
 import { useTimeFormat } from '../../context/TimeFormatContext';
-import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
+import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
+import useReducedMotionPreference from '../../hooks/useReducedMotionPreference';
+import useWinterSeason from '../../hooks/useWinterSeason';
+import { taskAssistantEnabled } from '../../config/scheduleRecognition';
 import { createSupportEmailLink, SUPPORT_EMAIL } from '../../config/support';
 import themes from '../../config/themes';
 import { t } from '../../utils/i18n';
@@ -105,6 +108,9 @@ export function useGeneralSettingsRows() {
 export default function useSettingsSections({ guest, onExitGuest, embedded = false } = {}) {
   const { user, global, schedule, lang } = useScheduleData();
   const { safeLogout } = useScheduleActions();
+  const { snowEnabled, setSnowEnabled } = useScheduleLayout();
+  const winter = useWinterSeason();
+  const reduceMotion = useReducedMotionPreference();
   const { account, isPremium, notice } = useAccountAccess();
   const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
   const { autoLessonDay, haptics, timeFormat } = useGeneralPreferences(global, lang, themeColors);
@@ -173,6 +179,18 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
     }
   }, [dialog, lang, openPrivacyOptions]);
 
+  const toggleSnow = () => {
+    triggerHaptic(snowEnabled ? 'toggleOff' : 'toggleOn');
+    setSnowEnabled(!snowEnabled);
+  };
+  const snow = winter && !reduceMotion ? [{
+    label: t('settings.menu.snow.title', lang),
+    desc: t(taskAssistantEnabled ? 'settings.menu.snow.with_assistant' : 'settings.menu.snow.desc', lang),
+    icon: Snowflake, action: toggleSnow, showCaret: false, skipHaptic: true,
+    accessibilityRole: 'switch', accessibilityState: { checked: snowEnabled }, rightContentPointerEvents: 'none',
+    rightContent: <AppSwitch testID="snow-switch" size={embedded ? 'small' : 'regular'} value={snowEnabled}
+      onValueChange={toggleSnow} themeColors={themeColors} interactive={false} />,
+  }] : [];
   const appIcon = { label: t('settings.menu.app_icon.title', lang), screen: 'AppIcon', icon: AppWindow,
     desc: t(Platform.OS === 'web' ? 'settings.menu.app_icon.web_desc' : 'settings.menu.app_icon.desc', lang) };
   const signOut = { label: t('settings.menu.logout.title', lang), action: handleSignOut, icon: SignOut,
@@ -224,11 +242,13 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
       title: t(embedded ? 'settings.layer.app_section' : 'settings.sections.appearance', lang),
       data: embedded ? [
         { label: t('settings.layer.appearance', lang), screen: 'Theme', icon: Palette },
+        ...snow,
         ...(supportsAppIcons ? [appIcon] : []),
         { label: t('settings.layer.general', lang), screen: 'General', icon: SlidersHorizontal },
         ...(Platform.OS === 'web' ? [{ label: t('settings.layer.keyboard', lang), screen: 'KeyboardShortcuts', icon: Keyboard }] : []),
       ] : [
         { label: t('settings.menu.themes.title', lang), screen: 'Theme', icon: Palette, desc: t('settings.menu.themes.desc', lang) },
+        ...snow,
         ...(supportsAppIcons ? [appIcon] : []),
         { label: t('settings.menu.navigation.title', lang), screen: 'Navigation', icon: SquaresFour, desc: t('settings.menu.navigation.desc', lang) },
         ...(Platform.OS !== 'web' ? [haptics] : []),

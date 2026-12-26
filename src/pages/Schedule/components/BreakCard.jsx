@@ -4,6 +4,7 @@ import { BlurView } from "expo-blur";
 import tinycolor from "tinycolor2";
 import GradientBackground from "../../../components/ui/GradientBackground";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
+import { SnowEdge } from "../../../context/SnowEdgeContext";
 import { t } from "../../../utils/i18n";
 import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useNowTick } from "../../../hooks/useNowTick";
@@ -64,6 +65,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
       hitSlop={{ top: 4, bottom: 4 }} accessibilityState={{ expanded }} aria-expanded={expanded}
       accessibilityLabel={`${t(interval.type === 'free' ? 'schedule.day_schedule.free_time' : 'schedule.day_schedule.break', lang)}, ${clock.range(interval.start, interval.end)}, ${duration}`}
       accessibilityHint={t(expanded ? 'schedule.day_schedule.hide_other_breaks' : 'schedule.day_schedule.show_all_breaks', lang)}>
+      <SnowEdge inset={14} inside />
       <Animated.View style={{ opacity: inactiveOpacity }}
         aria-hidden={active} accessibilityElementsHidden={active} importantForAccessibility={active ? 'no-hide-descendants' : 'auto'}>
         {renderContent(false)}

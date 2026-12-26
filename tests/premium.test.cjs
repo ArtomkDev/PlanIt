@@ -1695,7 +1695,7 @@ test('Orbit highlights replanning, storage and adult AI responses and respects s
   assert.deepEqual(rows(), [
     'Автоматичне перенесення завдань у плані, Free, Ні, Orbit, Так',
     'Хмарне сховище, Free, 50 МБ, Orbit, 500 МБ',
-    'Відповіді ШІ · 18+, Free, 3 / 24 год, Orbit, 25 / 24 год',
+    'Ліміт відповідей ШІ · 18+, Free, 3 / 24 год, Orbit, 25 / 24 год',
   ]);
   const limits = { free: 4, premium: 30 };
   await act(async () => tree.update(render(limits)));
@@ -1710,7 +1710,7 @@ test('Orbit highlights replanning, storage and adult AI responses and respects s
   assert.ok(rows().includes('Таймер фокусування, Free, Так, Orbit, Так'));
   assert.ok(rows().includes('Запуск таймера з блока плану, Free, Ні, Orbit, Так'));
   assert.ok(rows().includes('Плани на тиждень, Free, 1 за 7 днів, Orbit, Без ліміту'));
-  assert.ok(rows().includes('Спроби розпізнавання в хмарі · 18+, Free, 10 / 24 год, Orbit, 20 / 24 год'));
+  assert.ok(rows().includes('Ліміт спроб розпізнавання в хмарі · 18+, Free, 10 / 24 год, Orbit, 20 / 24 год'));
   assert.ok(rows().includes('Власні нагадування на завдання, Free, 1, Orbit, 5'));
   await act(async () => tree.root.findByType('Row').props.onPress());
   assert.deepEqual(rows(), adjusted);

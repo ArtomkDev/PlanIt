@@ -10,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import DeferredWindow from "../../../components/DeferredWindow";
+import { SnowEdge, SnowEdgeContext } from "../../../context/SnowEdgeContext";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import {
   createDayWindow, prepareDayWindow, settleDayWindow, normalizeCalendarDate, getCalendarDayNumber,
@@ -35,6 +36,7 @@ const CONTENT_RELEASE_DELAY = 1500;
 const CONTENT_PRELOAD_DELAY = 250;
 
 const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, active, retained, urgent, renderDay, onPageLayout, weekTransition, weekProgress }) {
+  const snowEdge = React.useContext(SnowEdgeContext);
   const { position, timestamp } = page;
   const day = getCalendarDayNumber(timestamp);
   const [decorationsReady, setDecorationsReady] = useState(false);
@@ -98,13 +100,15 @@ const PagerPage = memo(function PagerPage({ page, width, phase, moving, center, 
       {...(Platform.OS === "web" ? { inert: !active } : {})}
     >
       <DeferredWindow hidden={!active}>
-        {urgent || contentShown ? renderDay(date, decorationsReady, moving, active) : null}
+        <SnowEdgeContext.Provider value={active ? snowEdge : null}>
+          {urgent || contentShown ? renderDay(date, decorationsReady, moving, active) : null}
+        </SnowEdgeContext.Provider>
       </DeferredWindow>
     </Animated.View>
   );
 });
 
-const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderDay, dayProgress, weekTransition, weekProgress }, ref) {
+const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderDay, dayProgress, weekTransition, weekProgress, headerHeight }, ref) {
   const [window, setWindow] = useState(() => createDayWindow(date));
   const windowRef = useRef(window);
   const revisionRef = useRef(0);
@@ -478,6 +482,7 @@ const DayPager = memo(forwardRef(function DayPager({ date, onDateChange, renderD
   return (
     <GestureDetector gesture={pan} touchAction="pan-y">
       <View style={styles.viewport} onLayout={handleLayout}>
+        <SnowEdge viewport top={headerHeight} />
         <Animated.View testID="day-pager-track" pointerEvents="box-none" style={[styles.track, trackStyle]}>
           {/* Neighbours need the measured width to move; the shown day is laid out without it. */}
           {window.pages.filter((page) => viewportWidth > 0 || page.position === window.center).map((page) => (

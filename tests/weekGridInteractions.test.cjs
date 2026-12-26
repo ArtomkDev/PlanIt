@@ -81,6 +81,7 @@ const WeekGridModule = load('src/pages/Schedule/components/WeekGrid.jsx', {
   'react-native': reactNative,
   'phosphor-react-native': { Plus: 'Plus', Prohibit: 'Prohibit' },
   '../../../context/TimeFormatContext': timeContext,
+  '../../../context/SnowEdgeContext': require('../src/context/SnowEdgeContext.js'),
   './LessonCard': 'LessonCard',
   '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
   '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reducedMotion },

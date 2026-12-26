@@ -275,6 +275,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
   const setSidebarPreference = useCallback((sidebarPreference) => {
     syncDevicePrefsUpdate({ ...devicePrefsRef.current, sidebarPreference });
   }, [syncDevicePrefsUpdate]);
+  const setSnowEnabled = useCallback((snowEnabled) => {
+    syncDevicePrefsUpdate({ ...devicePrefsRef.current, snowEnabled });
+  }, [syncDevicePrefsUpdate]);
 
   useEffect(() => { devicePrefsRef.current = devicePrefs; }, [devicePrefs]);
 
@@ -1916,6 +1919,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
         is24Hour: devicePrefsRef.current.is24Hour,
         scheduleView: devicePrefsRef.current.scheduleView,
         sidebarPreference: devicePrefsRef.current.sidebarPreference,
+        snowEnabled: devicePrefsRef.current.snowEnabled,
       };
       syncDevicePrefsUpdate(retainedPrefs);
 
@@ -2140,8 +2144,10 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     setPreferredScheduleView,
     sidebarPreference: devicePrefs.sidebarPreference || 'auto',
     setSidebarPreference,
+    snowEnabled: isDevicePrefsReady && devicePrefs.snowEnabled !== false,
+    setSnowEnabled,
   }), [tabBarHeight, setTabBarHeight, devicePrefs.scheduleView, setPreferredScheduleView,
-    devicePrefs.sidebarPreference, setSidebarPreference]);
+    devicePrefs.sidebarPreference, setSidebarPreference, isDevicePrefsReady, devicePrefs.snowEnabled, setSnowEnabled]);
 
   const value = useMemo(() => ({
     ...dataValue,

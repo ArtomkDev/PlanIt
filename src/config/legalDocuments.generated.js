@@ -19,11 +19,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Privacy Policy",
     "summary": "Privacy at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "December 25, 2026",
-    "version": "2.17",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "December 26, 2026",
+    "version": "2.19",
     "type": "privacy",
-    "effectiveDateLine": "Effective and last updated: December 25, 2026",
+    "effectiveDateLine": "Effective and last updated: December 26, 2026",
     "sourceFile": "content/legal/privacy.mdx",
     "sections": [
       {
@@ -32,23 +32,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Guest schedules stay on your device unless you choose to transfer or share them. Technical services can still process data, including for updates, diagnostics and mobile ads. The mobile apps, web app and website have separate analytics settings. See section 8 for differences between mobile versions."
+            "text": "In Guest Mode your schedules stay on your device unless you transfer or share them. You can also send files for cloud recognition. App updates, crash reports and mobile ads still involve processing technical data. The mobile app, web app and website each have their own analytics setting."
           },
           {
             "type": "bullet",
-            "text": "With an account, Firebase handles sign-in and synchronizes schedules, tasks, settings, devices, notifications and cloud attachments. Anyone with an unrestricted share link can view its contents. You can require sign-in or approval."
+            "text": "Firebase handles sign-in. Once you verify your email address, it syncs your schedules, tasks, settings, device records, notifications and uploaded files. Anyone with an unrestricted link can view the shared schedule. You can require sign-in or approve each request individually."
           },
           {
             "type": "bullet",
-            "text": "On Android and iOS, the free version of PlanIt requests non-personalized ads after Google's User Messaging Platform permits the request. Google may still use device or advertising identifiers for purposes such as frequency capping, fraud prevention, and aggregated reporting."
+            "text": "The free version for Android and iOS requests non-personalized ads once Google’s User Messaging Platform allows it. Google may still use device or advertising identifiers, for example to limit repeated ads, prevent fraud and prepare aggregated reports."
           },
           {
             "type": "bullet",
-            "text": "PlanIt does not request GPS access. IP addresses and file metadata can reveal location. Cloud schedule recognition and the task assistant are for users aged 18 or older. Each request requires your permission to send content through Firebase to OpenAI. Uploading a profile photo also sends the image to OpenAI for a safety check."
+            "text": "PlanIt never requests GPS access. Your IP address or file metadata can still reveal your location. Schedule recognition and the assistant are for people aged 18 or older. Cloud recognition and the assistant send content to OpenAI through Firebase. Cloud recognition requires consent for each submission. The assistant explains what it sends before your first request from each schedule. When you publish a profile photo, OpenAI checks it for safety regardless of your age."
           },
           {
             "type": "bullet",
-            "text": "You can delete your account in PlanIt or on the website. Deletion does not cancel Orbit, erase copies held by others or remove every security, payment or provider record. Section 9 explains what remains."
+            "text": "You can delete your account in PlanIt or on the website. Deletion does not cancel your Orbit subscription or erase copies held by others. Section 9 explains which security, payment and service provider records may remain."
           }
         ]
       },
@@ -58,11 +58,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "This Privacy Policy explains how the PlanIt mobile and web applications, the PlanIt account and synchronization services, and the PlanIt website at planitflow.com, including its legal pages (together, the “Service”) handle personal data."
+            "text": "This Policy explains how we handle personal data in the PlanIt mobile and web apps, when you use a PlanIt account or sync data, and on planitflow.com, including its legal pages. Together, these make up the “Service”."
           },
           {
             "type": "paragraph",
-            "text": "The data controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk (“PlanIt”, “we”). Send privacy requests to planit.app.support@gmail.com."
+            "text": "The controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk (“PlanIt”, “we”). Send privacy requests to planit.app.support@gmail.com."
           },
           {
             "type": "link",
@@ -71,7 +71,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "This Policy does not replace the privacy policies of Google, Apple, Expo, your operating-system provider, your app store, or a third-party website that you open from a user-created link. Those parties may process data as independent controllers under their own terms."
+            "text": "We operate from Ukraine and offer PlanIt to users worldwide. We have no office or appointed data protection representative in the EU or the UK. You can contact us directly wherever you live."
+          },
+          {
+            "type": "paragraph",
+            "text": "Google, Apple, Expo, your operating system provider, your app store and the websites you visit through links in a schedule have their own privacy policies. This Policy does not replace theirs. They may act as independent controllers and decide how to use the data they receive."
           }
         ]
       },
@@ -81,67 +85,67 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The data processed depends on the platform, the features you use, the permissions you grant, and whether you use Guest Mode or a registered account."
+            "text": "The data we process depends on your platform, the features you use, the permissions you grant, and whether you sign in or use Guest Mode."
           },
           {
             "type": "definition",
-            "term": "Account and authentication data",
-            "text": "We process your email, display name, Firebase user ID, public ID, verification status, sign-in methods, provider IDs, session tokens and security events. The sign-in form passes your password to Firebase Authentication. PlanIt does not save a readable password in your profile. Google and Apple may supply a name and email, including an Apple relay address. Google may also supply a profile photo URL."
+            "term": "Account and sign-in",
+            "text": "We process your email address, display name, Firebase user ID, public ID, email verification status, sign-in methods, provider IDs, session tokens and security events. The sign-in form sends your password to Firebase Authentication. PlanIt never stores a readable password in your profile. Google and Apple may send us your name and email address, including an Apple relay address. Google may also send a link to your profile photo. We record any account restrictions, Orbit access or changes to AI limits set by an administrator, including when temporary changes expire. Administrators can look up these settings by public ID. They can also view a list of accounts with active Orbit access showing the public ID, source and duration of access and, where applicable, the store."
           },
           {
             "type": "definition",
-            "term": "Profile photos and reports",
-            "text": "When you preview a Google photo, our server retrieves it from Google. When you choose to publish a photo, our server re-encodes it without the original metadata and sends the image to OpenAI for moderation. A rejected image cannot be published. If accepted, the photo is stored in Firebase Storage. Anyone with its download link can view it while the token is valid. We count changes and reports per day. We keep a pseudonymous key for each reporter with the reported photo. The owner does not see who reported it. An administrator can review a preview and the report count. Three distinct reports hide the photo pending review. We can restore or remove it or block further uploads."
+            "term": "Profile photo and reports",
+            "text": "Our server downloads your Google photo to show you a preview. When you publish a photo, the server re-encodes it without the original metadata and sends it to OpenAI for a safety check. Only approved photos are published. We store them in Firebase Storage. The photo link contains your Firebase user ID. Anyone with the link can open the photo while the token is valid. Cached copies may remain after the link stops working. We count photo changes and reports per day and keep a pseudonymous key for each person who reports a photo. The photo owner cannot see who reported it. An administrator can view a thumbnail and the number of reports. Reports from three different accounts hide the photo pending review. We may restore it, delete it or block further uploads."
           },
           {
             "type": "definition",
-            "term": "Schedules, tasks, and settings",
-            "text": "Schedule names and structure; subjects; dates and times; rooms and buildings; teacher names, email addresses, phone numbers, public usernames, profile links, and contact labels; material links and their user-selected type, icon, and color; notes; tasks and due dates; reminders; themes, language, navigation, and other preferences; synchronization versions, timestamps, and deletion markers."
+            "term": "Schedules, tasks and settings",
+            "text": "Names and structure of schedules, subjects, dates and times, rooms and buildings. Teachers’ names, email addresses, phone numbers, public usernames, profile links and contact labels. Links to materials with the type, icon and color you choose. Notes, tasks, due dates and reminders. Theme, language, navigation and other preferences. Sync versions, timestamps and deletion marks."
           },
           {
             "type": "definition",
             "term": "Files and attachments",
-            "text": "Photos, videos, audio files and documents you select, their contents, file names, MIME types, sizes, storage paths, tokenized download URLs, upload timestamps, preview information, compression information, and local cache records. Some processed images are re-encoded and marked as having metadata removed, but this is not guaranteed for every image or document. Originals may contain EXIF, author, document-history, or location metadata. To enforce the storage allowance, we temporarily keep a digest of the upload path, file size and grant expiry. Grants expire within ten minutes. We remove them on release or during later upload requests."
+            "text": "For the photos, videos, audio files and documents you select, we process their contents, names, MIME types, sizes, storage paths, upload times, preview and compression details and local cache records. Some records include download links with access tokens. PlanIt re-encodes some images and marks them as cleared of metadata, but this is not guaranteed for every image or document. Originals can contain EXIF data, the author’s name, editing history or a location. To check your storage limit, we keep a digest of the upload path, the file size and the expiry time of the upload permission. Upload permission lasts up to ten minutes. We normally remove the record when the upload finishes. Otherwise it can remain until a later upload request or account deletion."
           },
           {
             "type": "definition",
-            "term": "Device, session, and security data",
-            "text": "PlanIt assigns a random identifier to the installation or browser profile. When you sign in, we associate it with your account. Device records can include the device model, brand, platform, browser user agent, language, public IP address, sign-in, activity and sync times, push permissions, delivery tokens, session status and reason for revocation. The same installation may appear in more than one account."
+            "term": "Devices, sessions and security",
+            "text": "PlanIt gives each installation or browser profile a random identifier and links it to your account when you sign in. The same identifier can therefore appear in several accounts. A device record can contain the model, brand, platform, browser details, language, public IP address, times of sign-in, activity and sync, notification permission, delivery tokens, IDs and versions of the schedules shown on the device, session status and the reason a session was ended. When registering the device, PlanIt asks ipify for your public IP address. This happens when you sign in to a verified account and when you start the app or load the web app while signed in. If the lookup fails, the address may be marked as unknown. The latest result replaces the previous one in the device record."
           },
           {
             "type": "definition",
             "term": "Restoring sign-in on Android",
-            "text": "On supported devices, Android can transfer a restore key to a new device, including through cloud backup when enabled. PlanIt can use it to sign you in automatically. We register the public key, credential ID, account and installation IDs, counter, verification time and expiry. A restored session counts as a new sign-in."
+            "text": "On supported devices, Android can transfer a restore key to a new device, including through cloud backup if enabled. PlanIt can use that key to sign you in automatically. We record the public key, credential ID, account ID, installation ID, a counter, the verification time and the expiry date. Restoring a session counts as a new sign-in."
           },
           {
             "type": "definition",
             "term": "Notifications",
-            "text": "Class reminders are generally scheduled on the device. We process preferences, local reminder IDs and delivery tokens. Firestore can store sign-in alerts with device, IP address, time and read status, as well as schedule access requests and decisions. Expo Push Services can deliver alerts and background sync instructions. For iOS widgets we use a separate session, push token and schedule IDs. Apple Push Notification service receives widget refresh signals and, for Live Activities, class details such as subject, time and location. People who can see your lock screen may see these details."
+            "text": "Class reminders are usually scheduled by the device itself. We process your notification settings, reminder IDs and delivery tokens. Firestore can hold sign-in alerts (device, IP address, time and whether you have read them), as well as requests for access to a schedule and the decisions on them. Expo Push Service can deliver alerts and the signals that start a background sync. These signals contain your user ID and the IDs of notifications, schedules or widgets, but not their contents. If Live Activities are on and the iPhone has not scheduled a class reminder itself, our server sends that reminder through Expo. It contains the title and text of the reminder, such as the subject, time and place, a link to the class and your user ID. Widgets on iOS use a separate session with its own push token and schedule IDs. Apple Push Notification service receives the signals that refresh widgets and, for Live Activities, details of the class such as its name, time and place. Other people may see these details on your lock screen."
           },
           {
             "type": "definition",
-            "term": "Shared-schedule data",
-            "text": "We store the share code, owner ID, access settings, creation time and, for a copy, its contents and expiry. If the owner chooses to show their name and photo, they can appear in a preview before access is approved. A copy shows the author details supplied when it was created. A live schedule uses the current profile. If you follow a schedule or request access, the owner can see your name, public ID, photo and any comment you submit. We record your account ID, membership or request status, access decisions and task selection."
+            "term": "Shared schedules",
+            "text": "We store the share code, owner ID, access settings and creation time. For a copy we also store its contents and expiry date. The private record of a copy contains the owner’s name only if the owner chose to show it. Otherwise it contains a placeholder such as “Anonymous”. If the owner chooses to show their name and photo, recipients may see them even before access is approved. Otherwise we do not show them. A copy shows the author’s details as they were when it was created, while a live schedule takes them from the current profile. When you follow a schedule or ask for access, the owner can see your name, public ID, photo and any comment you add. We record your account ID, the status of your request or membership, access decisions and whether you chose to receive tasks. The owner’s app receives this record."
           },
           {
             "type": "definition",
-            "term": "Usage, advertising, and diagnostic data",
-            "text": "App instance and installation identifiers, screen names, app version, device and operating-system information, language/locale, session and event timestamps, ad requests and interactions, coarse location inferred from IP, crash traces, exception messages, performance and memory information, and related diagnostic identifiers. On signed-in native sessions, PlanIt sets the Firebase user ID as the Crashlytics user identifier. PlanIt attempts to redact emails, secrets, and long token-like strings from errors it explicitly records, but no automated redaction is perfect."
+            "term": "Usage, advertising and diagnostics",
+            "text": "App instance and installation identifiers, screen names, app version, details of the device and operating system, language and region, times of sessions and events, ad requests and interactions, an approximate location based on the IP address, crash traces, error messages, performance and memory data and related diagnostic identifiers. While you are signed in on Android or iOS, PlanIt sets your Firebase user ID as the user ID in Crashlytics. PlanIt tries to hide email addresses, secrets and long token-like strings in the errors it records itself, but automatic filtering can miss something."
           },
           {
             "type": "definition",
-            "term": "Support and rights requests",
-            "text": "Your email address, correspondence, verification information that is reasonably necessary, request history, and the actions taken in response. Never send us your password."
+            "term": "Support and requests about your data",
+            "text": "Your email address, our correspondence, the information reasonably needed to verify you, the history of your requests and what we did in response. Never send us your password."
           },
           {
             "type": "definition",
-            "term": "Legal-page and network data",
-            "text": "Firebase Hosting and network providers receive the IP address, browser information, requested URL and time to deliver and protect the pages. Legal pages do not run PlanIt Analytics or ads. The deletion form also processes sign-in details, recent verification, Apple revocation where applicable and a random request receipt. Account action pages process codes from email links. Keep these links private."
+            "term": "Legal pages and network",
+            "text": "Firebase Hosting and network providers receive the IP address, browser details, the requested address and the time in order to deliver and protect the pages. The legal pages on the website run no PlanIt analytics and show no ads. The account deletion form also processes your sign-in details, a recent identity check, the withdrawal of Apple access where it applies and a random receipt number. Account action pages process the codes from links in our emails. Do not pass these links to anyone."
           },
           {
             "type": "definition",
-            "term": "Website data",
-            "text": "The website remembers your language, theme and cookie choice. With consent on either language version of the home page, Firebase Analytics records page views and interactions with app or store buttons, demos and FAQ items. The three custom events use fixed values. Automatic page views can include page and referring URLs. To display an Orbit price, the website may contact Paddle directly, even if analytics is off. Paddle receives the price ID, quantity, IP address and technical request data. The price request omits cookies and the referring URL."
+            "term": "Website",
+            "text": "The website remembers your language, theme and cookie choice. With your consent on the English or Ukrainian home page, Firebase Analytics records page views and interactions with app and store buttons, demos and FAQ items. For those three types of interaction, the site sends only predefined values. Automatic page views may include the current address, its query parameters and the address of the previous page. To show the price of Orbit, the website may contact Paddle directly even with analytics off. Paddle receives the price ID, quantity, IP address and technical request data. This request carries no cookies and does not name the page you are on."
           },
           {
             "type": "subheading",
@@ -149,47 +153,83 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "On-device recognition reads the file locally. For cloud recognition, users aged 18 or older, including guests, choose the files or image area and authorize each request. Firebase receives the selection. OpenAI can receive page images, text and table layout for safety checks and extraction. Images can show names, rooms, grades or links even where text filters would remove them. Remove sensitive and unauthorized information first. Check the draft before saving. You can enter a schedule manually instead."
+            "text": "On-device recognition reads your file locally. You must confirm that you are at least 18 to use this option too."
           },
           {
             "type": "paragraph",
-            "text": "The recognition window can reuse three results in memory. The device also keeps the last 10 cloud results separately for each account and Guest Mode, even if you do not save the schedule. History contains drafts, without the source files. Delete results individually in the recognition window. New results replace the oldest."
+            "text": "For cloud recognition, users aged 18 or older, including guests, select files or part of an image and consent to each submission. Firebase receives the selection. OpenAI may receive page images, text and table layouts to check the content and read the schedule. Before DOCX text goes to OpenAI, a filter replaces email addresses, phone numbers and links. It keeps recognized Google Meet, Zoom, Microsoft Teams and Google Classroom links but removes the question mark and anything after it. The filter may miss a contact or link, for example one without https. It does not cover PDF pages, photos or pictures embedded in documents sent to OpenAI as images. Names, contact details, rooms, grades and links can remain visible. Remove sensitive information and anything you have no right to share. Check the draft before saving it. You can also enter the schedule by hand."
           },
           {
             "type": "paragraph",
-            "text": "Orbit and weekly plans. To offer one trial per account across Android, iOS and the web, we store the start and end times in the private PlanIt account record. We keep the trial history after it ends to prevent a second activation. The record also contains access dates, the free plan request ID and next eligibility date, up to 20 access changes and the latest unresolved billing check error. We check subscriptions with RevenueCat. The device can cache access for 24 hours. To prevent duplicate purchases we record a random checkout ID, store, product, outcome and a 24-hour reservation. Expiry ends the reservation. Records can remain until an update, a later purchase attempt or account deletion."
+            "text": "The recognition window can reuse up to three results held in memory. The device also keeps the last 10 cloud results for each account and for Guest Mode separately, even if you do not save the schedule. The history contains drafts without the source files. You can delete results individually in the recognition window. New results replace the oldest ones."
+          },
+          {
+            "type": "subheading",
+            "text": "Task and class assistant"
           },
           {
             "type": "paragraph",
-            "text": "With account sync, Firebase also stores weekly plans, task IDs, time blocks, availability, busy periods, checklists, tags, priorities, time estimates, time spent, completion times, recurring tasks and design presets. Focus settings and timer state sync with the account, including up to 1,000 recent work intervals with timestamps and task and subject IDs. For older intervals we keep up to 128 time totals grouped by schedule, subject and week, without task IDs or exact times. As the archive fills, older totals may be combined across weeks or subjects within one schedule or removed. PlanIt uses these records for statistics and reminders. Notifications, widgets and Live Activities can show information on the lock screen. When you choose to export a plan or save a calendar event, the receiving app gets the event details. Its own privacy and retention settings apply."
+            "text": "The assistant requires a verified account. Before your first request from each schedule on this device, it explains what data OpenAI will receive. It shows the notice again when the terms change. You can read it at any time in chat settings. The app does not ask for separate consent for later messages. Leave out anything you do not want to share."
           },
           {
             "type": "paragraph",
-            "text": "When you view a subscription offer in the app or on the web, RevenueCat processes a random ID linked to your account, technical request data and purchase information to show prices, verify access and restore purchases. PlanIt does not receive the full card number or security code. The free trial requires no payment details. To let you access receipts and remove saved payment methods after your subscription ends, we keep the merchant’s public portal ID until account deletion. We do not store temporary Paddle sign-in links in your account or PlanIt logs. We remove the ID link on account deletion. RevenueCat, Paddle and the app stores may retain separate purchase records under their policies and legal obligations."
+            "text": "Firebase sends OpenAI your messages, the local date, the app language, up to 40 class names from the schedules you selected and descriptions of attached files. OpenAI checks the content and prepares drafts. PlanIt can group up to five messages in one request, queue it on the device and retry delivery in the background, even after you close the screen. It can make up to six delivery attempts for temporary errors, wait for your limit to reset or resend messages separately if a group fails. To cancel pending messages, remove them from the queue in the corresponding chat settings on each device. Withdrawing your 18+ confirmation pauses new deliveries on that device. It does not clear the queue or recall requests already sent. Delivery may resume if you confirm your age again. PlanIt saves and syncs changes you apply in the usual way."
           },
           {
             "type": "paragraph",
-            "text": "When you request a refund in PlanIt, we use the random billing ID to check your purchase with RevenueCat and Paddle. We store this ID, the transaction ID, payment date, amount and currency, selected reason, renewal choice, request date and review status as support records. A temporary marker in the current browser tab helps reopen the form after you return from Paddle. It contains only an expiry time. We use them to review the request, prevent duplicate requests and show the outcome. Our support mailbox may receive the transaction ID, payment date and reason. The form does not ask for your email or card details."
+            "text": "The assistant reads up to five files per request on your device. The description of a file can include its name, type, size, number of pages or length, whether it looks like a timetable, the number of the message and up to 1,500 characters of text, which may come from a video frame. The assistant does not send the file itself and does not transcribe speech from recordings. Filters can miss contacts or links. Check file names and excerpts. Edit or remove the text and leave sensitive details out of messages and class names. Saving an attachment and recognizing a schedule from a file are separate actions."
+          },
+          {
+            "type": "subheading",
+            "text": "Dictation"
           },
           {
             "type": "paragraph",
-            "text": "Task and class assistant. With your permission for each submission, Firebase sends OpenAI the messages you submit, the local date, app language, class names from selected schedules and descriptions of attached files. OpenAI checks content and generates drafts. The app can group up to five messages, queue them on this device and retry delivery, including in the background. You can decline before sending. Closing the screen may not stop delivery. In demo mode, Firebase handles the request without calling OpenAI. Changes you apply follow your schedule sync settings."
+            "text": "Your operating system, keyboard or browser may send speech to its own recognition service. On supported Android devices, PlanIt also gives that service up to 50 class names or their variants as hints. On iOS, hints are used only for recognition on the device. PlanIt does not keep an audio recording. You check the text of the first dictation and send it yourself. After that, the microphone button works as “Dictate and send”, and the text goes to the assistant without a review. In chat settings you can choose to review the next dictation before sending it."
+          },
+          {
+            "type": "subheading",
+            "text": "18+ confirmation, chats and backgrounds"
           },
           {
             "type": "paragraph",
-            "text": "The assistant reads up to five files locally. Each description can include the file name, type, size, page count or duration, whether it looks like a timetable, a reference to the message and up to 1,500 characters of text, including text read from a video frame. The assistant does not send the file itself or transcribe recorded speech. Filters can miss contacts or links. Check names and excerpts, edit or remove the text and exclude sensitive details from messages and class names. Saving an attachment or using a file for schedule recognition is a separate action."
+            "text": "For recognition and the assistant, your device records when you confirm that you are 18 or older and when you withdraw that confirmation. You can review this history and withdraw your confirmation in account settings. Each account’s history stays on that device until the local data is cleared. A guest’s confirmation lasts only for the current session. Section 9 sets out separate retention periods for server records of requests. Withdrawing your confirmation cannot recall content already sent."
           },
           {
             "type": "paragraph",
-            "text": "Dictation. Your operating system, keyboard or browser may send speech to its recognition service. On supported Android devices, PlanIt also supplies up to 50 class names or aliases as hints to the speech service. On iOS, hints are used only for on-device recognition. PlanIt does not save an audio recording. With “Dictate and send” enabled, starting another dictation can send the transcript to the assistant without a separate review step. You can switch back to reviewing it first."
+            "text": "The device stores assistant chats, including messages, replies, drafts, unsent text, dictation transcripts and file excerpts, separately for each account and schedule. It also keeps subject abbreviations and information needed to undo changes. Background photos stay on this device too. These records remain until you remove them, clear local data or delete the account on this device. The app can cache copies of files selected for the assistant. It tries to remove them when they are no longer needed, but some copies can remain even after account deletion. If you report a reply, an administrator sees the report category, time and technical usage data. We may keep request, token and cost totals without user identifiers to manage our budget."
+          },
+          {
+            "type": "subheading",
+            "text": "Weekly plans and the focus timer"
           },
           {
             "type": "paragraph",
-            "text": "For cloud recognition and the assistant, the device records when you confirm you are at least 18 and when you withdraw that confirmation. You can review this history and withdraw confirmation in account settings. History is separate for each account and stays until local cleanup. For guests, the age choice lasts for the session. Request records on the server have separate retention periods. Withdrawing age confirmation does not recall content already sent."
+            "text": "When you use an account, Firebase also stores weekly plans, task IDs, time blocks, available and busy hours, checklists, tags, priorities, time estimates, time spent, completion times, recurring tasks and design presets. PlanIt also syncs the timer settings and state and up to 1,000 recent work intervals. Each interval includes start and end times and the IDs of tasks and subjects. For older intervals we keep up to 128 totals by schedule, subject and week, without task IDs or exact times. When this archive fills up, older totals can be combined across weeks or subjects of one schedule, or removed. The data is used for statistics and reminders. Notifications, widgets and Live Activities can show it on the lock screen. When you export a plan or save an event to a calendar, the receiving app gets the event details and applies its own privacy and retention rules."
+          },
+          {
+            "type": "subheading",
+            "text": "Orbit and purchases"
           },
           {
             "type": "paragraph",
-            "text": "Assistant chats, including messages, replies and drafts, subject shortcuts and references for undo are stored by account and schedule on this device. Background photos also remain on the device. These records remain until you remove them, clear local data or delete the account on this device. The administrator can review the category and time of a reported response and technical usage data. We may retain aggregate request counts, token totals and costs without user identifiers for budgeting."
+            "text": "Each account is limited to one free trial across Android, iOS and the web. To enforce this limit, we keep the start and end dates in the private account record even after the trial ends. The record also contains access dates, the date of the first verified purchase, the start date of the subscription, the ID of a free weekly plan request and the date when the next one becomes available, up to 20 changes of access and the last unresolved billing error. We check subscriptions with RevenueCat. The device can keep confirmed access for up to 24 hours."
+          },
+          {
+            "type": "paragraph",
+            "text": "To prevent duplicate charges, we record a random checkout ID, the store, the product and the outcome. We reserve the purchase for up to 24 hours. Some records may remain after the reservation ends, until the next update, purchase attempt or account deletion."
+          },
+          {
+            "type": "paragraph",
+            "text": "When you open an offer in the app or on the web, RevenueCat processes a random billing ID linked to your account, technical request data and purchase details. We use RevenueCat to show prices, check access and restore purchases. PlanIt never receives your full card number or security code. The free trial requires no payment details. For web purchases, we also keep the seller’s public Paddle portal ID so you can open receipts and remove saved payment methods after your subscription ends. We do not store temporary Paddle sign-in links in your account or in PlanIt logs. Deleting the account removes its link to the billing ID and the portal ID. The billing ID may remain in refund records (section 9), with RevenueCat and, for web purchases, with Paddle, which also has your email address. RevenueCat, Paddle and the app stores may keep purchase records under their own policies and the law."
+          },
+          {
+            "type": "subheading",
+            "text": "Refund requests"
+          },
+          {
+            "type": "paragraph",
+            "text": "When you ask for a refund in PlanIt, we look up the purchase with RevenueCat and Paddle by the random billing ID. We record this ID, the transaction ID, payment date, amount and currency, the reason you chose, your decision about renewal, the date and status of your request and the times of our checks. If we submit the request to Paddle, we also record the refund ID and the outcome. The server can pass the request to Paddle automatically. We need this to review the request, avoid handling it twice and show you the result. Our support mailbox may receive the transaction ID, payment date and reason. A temporary mark in the current browser tab helps to reopen the form after you return from Paddle. It contains only the time when it expires. The form does not ask for your email address or card details."
           }
         ]
       },
@@ -199,23 +239,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "From you: account details, schedules, tasks, contacts, notes, files, preferences, sharing choices, support messages, and permissions."
+            "text": "From you. Account details, schedules, tasks, contacts, notes, files, preferences, sharing choices, messages to support and permissions."
           },
           {
             "type": "bullet",
-            "text": "From your device or browser: device characteristics, local identifiers, permission status, app activity, crash information, public IP address, and local storage."
+            "text": "From your device or browser. Technical characteristics, local identifiers, permission status, app activity, crash data and local storage."
           },
           {
             "type": "bullet",
-            "text": "From sign-in providers: Google or Apple account information and authentication tokens you authorize them to provide."
+            "text": "From sign-in providers. The Google or Apple account details and authentication tokens you allow them to pass on."
           },
           {
             "type": "bullet",
-            "text": "From service providers: authentication status, subscription and payment status, analytics, ad delivery and reporting, crash reports, hosting logs, update status, and push-delivery results."
+            "text": "From service providers. Sign-in status, your public IP address (from ipify), the state of a subscription and its payment, analytics, ad delivery and reports, crash reports, hosting logs, update status and push delivery results."
           },
           {
             "type": "bullet",
-            "text": "From other users. A schedule, task, file or access request may contain your name, contact details or other information about you. If you do not use PlanIt, you can still exercise your rights under section 13. Tell us where the information appears so we can locate it without collecting unnecessary data."
+            "text": "From other users. A schedule, task, file or access request may contain your name, contact details or other information about you. You have the rights described in section 13 even if you do not use PlanIt. Tell us where the information appears, so that we can find it without collecting more data than necessary."
           }
         ]
       },
@@ -225,36 +265,36 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Where the GDPR, UK GDPR, or a similar law applies, we rely on the legal bases below. The precise basis can vary by feature and jurisdiction."
+            "text": "Where the GDPR, the UK GDPR, the Law of Ukraine “On Personal Data Protection” or a similar law applies, we rely on the bases below. The exact basis can depend on the feature and the country."
           },
           {
             "type": "definition",
-            "term": "Provide the Service and perform our contract",
-            "text": "We authenticate accounts and manage devices. We save, synchronize, display, import and share schedules, store attachments, deliver requested notifications, provide support and maintain your settings. We also show prices and verify Orbit access."
+            "term": "Providing the Service and performing our contract",
+            "text": "We check your sign-in details and manage devices. We save, sync, show, import and share schedules, store attachments and settings, send the notifications you ask for and provide support. We also display prices, verify access to Orbit and handle refund requests."
           },
           {
             "type": "definition",
             "term": "Our legitimate interests",
-            "text": "We use device and IP records, rate limits, moderation of profile photos, reports and audit logs to protect accounts, prevent abuse and investigate complaints. We use diagnostics to identify faults and maintain compatibility. Where the law permits processing without consent, we also rely on our interests in funding the free service through advertising and measuring usage in older mobile versions that lack the analytics switch. These interests do not replace consent where it is required. We also process records needed to establish or defend legal claims. We weigh each interest against the rights and expectations of those affected."
+            "text": "To protect accounts, prevent abuse and handle complaints, we use device and IP data, limit the number of requests, check profile photos and keep activity logs. Diagnostics help us find faults and keep PlanIt compatible with devices. Where the law allows processing without consent, we also rely on our interest in funding the free service through ads. These interests do not replace consent where consent is required. We also process records needed to make or defend legal claims. We have no contract with people mentioned in other users’ schedules, tasks and files, such as teachers and classmates, or with visitors who only read the website. We process their data on the basis of our legitimate interest in providing the features our users ask for and in running the website securely. Each time, we take into account the rights and reasonable expectations of the people concerned."
           },
           {
             "type": "definition",
             "term": "Consent",
-            "text": "We use consent for optional web analytics and for app analytics on mobile versions with the switch described in section 8. We also ask for consent to advertising and other device technologies where required. Section 8 explains how to change these choices. System permissions for notifications, camera, microphone or photos can be withdrawn in device settings. The corresponding feature may then be unavailable."
+            "text": "We need your consent for optional analytics in the mobile apps, in the web app and on the website. Where the law requires consent for advertising technologies, your choice about analytics does not give that consent. Section 8 explains where Google’s ad consent form is available and how to change your choices. We do not ask for consent to crash reports in the mobile apps. For them we rely on our legitimate interest, as section 8 explains. You can withdraw system permissions for notifications, the camera, the microphone, speech recognition on iOS and photos in the device settings. The feature that depends on a permission may then stop working."
           },
           {
             "type": "definition",
             "term": "Legal obligations and vital interests",
-            "text": "Comply with binding law, lawful requests, tax or recordkeeping duties if they arise, and protect users or others from a serious threat where the law permits."
+            "text": "We process data to comply with binding law and lawful requests, to meet tax and record-keeping duties if they arise, and to protect users and others from a serious threat where the law allows it."
           },
           {
             "type": "definition",
             "term": "Cloud recognition and the assistant",
-            "text": "Your separate consent covers the requested analysis and associated safety checks. You can decline any request. Withdrawal does not affect earlier lawful processing. We rely on our legitimate interest in preventing abuse for verification, consent records, request limits and safety reports. The profile photo check described in section 2 applies when publishing a photo, independently of these two features."
+            "text": "Cloud recognition requires your consent each time you submit content. For the assistant, you consent by sending your first request from a schedule after reading the notice. You decide whether to send each later message. Your consent covers the analysis you request and the associated content check. To refuse, do not send a request. To withdraw consent for future processing, stop sending requests and remove any pending messages from the queue in each chat on each device. You can also pause delivery on a device by withdrawing your 18+ confirmation in account settings. Withdrawal does not affect the lawfulness of earlier processing. We rely on our legitimate interest in preventing abuse to verify requests, record consent, apply limits and review reports. We check profile photos when you publish them, independently of these two features (section 2)."
           },
           {
             "type": "paragraph",
-            "text": "If required information is not provided, account, synchronization, attachment, security, or notification features may be unavailable. Optional content fields can generally be left blank."
+            "text": "Without required information, your account, sync, attachments, security features or notifications may not work. Optional fields can usually be left empty."
           }
         ]
       },
@@ -264,15 +304,15 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "In Guest Mode, PlanIt stores schedule content in device or browser storage and does not upload that guest schedule to PlanIt's Firebase account collections. Schedule and preference records are stored as structured JSON data. This readable storage format is not encryption."
+            "text": "In Guest Mode, PlanIt keeps schedules in the storage of your device or browser and does not upload them to the account records in Firebase. Schedules and settings are saved as structured JSON data. This readable format is not encryption."
           },
           {
             "type": "paragraph",
-            "text": "Local storage may include guest or account schedule caches, Firebase authentication persistence, preferences, scheduled-notification records, widget snapshots, and cached attachments in app files, AsyncStorage, browser local storage, or IndexedDB. Other apps, browser profiles, operating-system backups, or anyone with access to an unlocked or compromised device may be able to access local data."
+            "text": "Local storage can contain cached schedules from Guest Mode or an account, the Firebase sign-in state, preferences, records of planned notifications, widget snapshots and cached attachments. Your device can keep up to five recovery snapshots of your schedules, a mirror copy, a previous version and a copy of an interrupted save. A schedule you delete in Guest Mode stays in Deleted schedules with all its contents for about 30 days, or longer if you do not open PlanIt, and there can be up to ten of them. Clearing the data of the app or site erases them at once. Local data is kept in app files, AsyncStorage, the browser’s local storage or IndexedDB and, for widgets on iOS, in the app’s shared storage and Keychain. System backups may include local data. Other apps, other browser profiles or anyone using an unlocked or compromised device may be able to access it."
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode does not disable mobile advertising, native Firebase Analytics, Firebase Crashlytics, EAS Updates, hosting logs, or basic network processing. On the web, Firebase Analytics is not initialized unless the browser user has accepted analytics through PlanIt's cookie controls. Some services generate installation or device identifiers even without a PlanIt account."
+            "text": "Guest Mode does not turn off ads on Android and iOS, Crashlytics reports, app updates through Expo (EAS), hosting logs or basic network processing. On iOS, while the app is open, PlanIt also checks the internet connection about once a minute with an empty request to a Google server. Google sees your IP address and ordinary technical data of the request. Firebase Analytics stays off until you turn it on in the mobile app or accept it in the web app. Some services create installation or device identifiers even without a PlanIt account."
           }
         ]
       },
@@ -282,19 +322,27 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Copies. A separate copy in Firestore is available for 1, 3, 7 or 30 days. Depending on your choices it can include teacher names, rooms, buildings, links, notes, colours and reminder settings. The sharing form excludes tasks, attachments and dedicated teacher contact fields. A name, note or link may itself reveal personal data."
+            "text": "Copies. A copy in Firestore is available for 1, 3, 7 or 30 days. It includes your regular classes, times, rooms, buildings and reminder settings. It excludes changes for individual dates, tasks, attachments and separate teacher contact fields. You choose whether to include teachers’ names, links, notes, colors and your own name and photo. The copy can include subjects with no classes. If you share teachers’ names or links, even entries unrelated to a class can appear in the copy. Names, notes and links can contain personal data."
           },
           {
             "type": "paragraph",
-            "text": "Live schedules. Recipients can see later changes while sharing remains active. There is no fixed expiry. The shared view includes classes, teacher names and locations. It omits class notes, saved links, teacher contact fields, reminders and attachments. If the owner allows tasks and the recipient chooses them, task text, dates and other task details can also be shared. Following requires a verified account."
+            "text": "Live schedules. Recipients can see classes, teachers’ names, locations and subsequent changes, including changes for individual dates, for as long as sharing is active. Recipients can also receive subject and teacher names that are not linked to any class. There is no fixed end date. We exclude class notes, saved links, separate teacher contact fields, reminders and attachments. You need a verified account to follow a live schedule or save a copy of it."
           },
           {
             "type": "paragraph",
-            "text": "For either type, the owner can require sign-in or individual approval. With open access, anyone with the code can view the shared content without signing in. Blocking a particular account cannot protect an open link from anonymous viewing. Keep the code private. Stopping sharing or letting a code expire does not erase imports, exports, screenshots, forwarded copies or data already cached on another device."
+            "text": "If the owner allows task sharing and the recipient opts in, the recipient also gets each task’s text, class, dates, deadline, checklist, category, tags, priority, difficulty, time estimate and repeat settings. The data sent can include the owner’s completion status and time. The follower’s task list shows their own progress. Reminders and time spent on tasks stay private."
           },
           {
             "type": "paragraph",
-            "text": "You are responsible for having a lawful basis and any required permission before entering or sharing another person's name, contact details, or other personal data."
+            "text": "When you stop following a live schedule or the owner stops sharing it, you lose access to the tasks, links and completion marks you added to that schedule. Save anything you need separately in advance."
+          },
+          {
+            "type": "paragraph",
+            "text": "In both cases the owner can require sign-in or approve each person separately. With open access, anyone who has the code can view the schedule without signing in. A signed-out preview of a live schedule excludes tasks. Blocking one account does not stop that person from opening a link that works without sign-in. Keep the code private. Stopping sharing or letting a code expire does not erase imported, exported or forwarded copies, screenshots or data in the cache of another device."
+          },
+          {
+            "type": "paragraph",
+            "text": "You are responsible for having a lawful basis and any permission you need before you enter or share another person’s name, contact details or other personal data."
           }
         ]
       },
@@ -304,61 +352,61 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "We disclose data only as needed for the purposes described here. Depending on the service and context, a provider may act as our processor/service provider or as an independent controller."
+            "text": "We disclose data only as far as the purposes in this Policy require. Depending on the service and the situation, a provider may act on our behalf as a processor or service provider, or as an independent controller. Under their published terms, Firebase, Google Cloud, Google Analytics, reCAPTCHA, OpenAI, Expo and RevenueCat mainly process data on our behalf. Google (for AdMob ads and sign-in), Apple, Paddle and ipify decide for themselves how they use the data they receive."
           },
           {
             "type": "definition",
             "term": "Subscriptions and payments",
-            "text": "Apple or Google handles mobile store payments. Paddle is the seller on the web. You enter your email and billing details at checkout. PlanIt does not prefill your account email. Paddle processes these details, your IP address and device information to calculate taxes, collect payment, prevent fraud and send receipts. Paddle keeps your payment method for subscription renewals. If Paddle offers to save it for future purchases, that is a separate choice. You can manage your payment methods in the Paddle portal. Deleting a saved payment method does not erase payment history. Paddle and RevenueCat exchange purchase data to link your subscription to your Orbit access. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy) and the RevenueCat Privacy Policy (https://www.revenuecat.com/privacy)."
+            "text": "Apple or Google handles payments in the mobile stores. On the web, the seller is Paddle. You enter your email address and billing details in the checkout form yourself. PlanIt does not fill in the address from your account. Paddle processes these details, your IP address and device information to work out taxes, take payment, prevent fraud and send receipts. It keeps your payment method for renewals. If Paddle offers to save the method for future purchases as well, that is a separate choice. You can manage payment methods in the Paddle portal. Deleting a saved method does not delete the payment history. Paddle and RevenueCat exchange purchase data to connect the subscription with your access to Orbit. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy) and the RevenueCat Privacy Policy (https://www.revenuecat.com/privacy)."
           },
           {
             "type": "definition",
-            "term": "OpenAI, Google Cloud and abuse prevention",
-            "text": "Google Cloud processes recognition, assistant and profile photo requests in Belgium. For recognition and the assistant, Firebase App Check uses Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. Verification and quota checks can occur before you send any content. OpenAI receives the content described in section 2 for moderation or generation. We do not include your PlanIt sign-in credentials in those API requests. Processing can take place outside your country, including in the US. Under OpenAI’s API data controls (https://developers.openai.com/api/docs/guides/your-data), API content is excluded from model training by default unless the API customer opts in to share it."
+            "term": "OpenAI, Google Cloud and protection against abuse",
+            "text": "Our Google Cloud functions in Belgium process recognition requests, assistant requests and profile photos. For recognition and the assistant, Firebase App Check uses Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. Google processes reCAPTCHA data on our behalf to protect the Service against fraud and abuse. PlanIt may check your device and remaining allowance before you submit any content. Cloud recognition uses a separate random installation ID for this check, including in Guest Mode. OpenAI receives the content described in section 2 to check it or to prepare drafts. We do not add your PlanIt sign-in details to these requests. Processing can take place outside your country, including in the United States. Under OpenAI’s rules for API data (https://developers.openai.com/api/docs/guides/your-data), the content of requests and replies is not used to train models by default, unless the API customer has separately agreed to share it."
           },
           {
             "type": "definition",
             "term": "Google Firebase and Google Cloud",
-            "text": "Firebase Authentication, Cloud Firestore, Cloud Storage, Firebase Analytics, Firebase Crashlytics, and Firebase Hosting provide authentication, cloud storage/sync, diagnostics, analytics, and hosting. Data can include account data, user content, attachments, identifiers, IP addresses, device information, and crash data. See Firebase Privacy and Security (https://firebase.google.com/support/privacy) and Google's Privacy Policy (https://policies.google.com/privacy)."
+            "text": "Firebase Authentication handles sign-in. Cloud Firestore and Cloud Storage store and sync data and files. Firebase Hosting serves the web app and the website. Cloud Functions and Cloud Tasks run our server code and scheduled jobs. Firebase Cloud Messaging delivers push messages, including widget updates on Android. App Check, Firebase Analytics and Crashlytics are used for protection, analytics and crash reports. The data can include account details, your content, attachments, identifiers, delivery tokens, IP addresses, and information about devices and crashes. See Privacy and Security in Firebase (https://firebase.google.com/support/privacy) and Google’s Privacy Policy (https://policies.google.com/privacy). For Analytics, see also how Google uses information from sites and apps that use its services (https://policies.google.com/technologies/partner-sites)."
           },
           {
             "type": "definition",
             "term": "Google Mobile Ads (AdMob) and Google Play services",
-            "text": "On Android and iOS, PlanIt uses AdMob to request non-personalized banner ads. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required. Google and participating ad technology providers may receive IP address, device/app identifiers, ad interactions, coarse location, and technical data for ad delivery, frequency capping, aggregated reporting, security, and fraud prevention. See How Google uses information for advertising (https://policies.google.com/technologies/ads)."
+            "text": "The Android and iOS apps can request non-personalized banners through AdMob. Before requesting ads, PlanIt checks with Google’s User Messaging Platform whether a privacy message is required and whether it may request ads. If the update fails, Google may still allow ad requests based on a previous choice. Google and the ad technology providers involved can receive the IP address, device and app identifiers, interactions with ads, an approximate location and technical data. They use it to deliver ads, limit how often they appear, prepare aggregated reports, keep the system secure and prevent fraud. See how Google uses information in advertising (https://policies.google.com/technologies/ads) and Google’s Business Data Responsibility (https://business.safety.google/privacy/) page."
           },
           {
             "type": "definition",
             "term": "Google Sign-In and Sign in with Apple",
-            "text": "If you choose social sign-in, Google or Apple authenticates you and sends authorized identity data to Firebase and PlanIt. See Google Privacy (https://policies.google.com/privacy) and Apple Privacy (https://www.apple.com/legal/privacy/)."
+            "text": "If you choose one of these methods, Google or Apple verifies you and sends the identity data you allowed to Firebase and PlanIt. In mobile browsers and Safari, the web app loads a Google sign-in script as soon as it opens, so Google receives your IP address and technical browser data before you choose. In those browsers the website can also load the script when you open the page to verify or change your email address or reset your password. See the privacy policies of Google (https://policies.google.com/privacy) and Apple (https://www.apple.com/legal/privacy/en-ww/)."
           },
           {
             "type": "definition",
-            "term": "Account email and Expo services",
-            "text": "We send account verification, password reset and email change messages through Gmail. Google processes the destination address and message, including the action link. Gmail also handles support correspondence and refund notices. Expo distributes updates and processes push tokens and notification payloads. It may receive IP addresses, update identifiers, operating system details and diagnostics. See Expo’s Privacy Policy (https://expo.dev/privacy)."
+            "term": "Account email and Expo",
+            "text": "We use Gmail to send messages for verifying an account, resetting a password and changing an email address. Google processes the recipient’s address and the message, including the link that confirms the action. Google’s Privacy Policy applies to this mail. Requests to support and refund notices also arrive through Gmail. Expo delivers app updates, processes push tokens and the contents of notifications and passes them on to Apple’s or Google’s delivery service. It may receive IP addresses, update identifiers, details of the operating system and diagnostics. See Expo’s Privacy Policy (https://expo.dev/privacy)."
           },
           {
             "type": "definition",
             "term": "ipify",
-            "text": "At account sign-in, the app calls the ipify public-IP service. ipify necessarily sees the request IP and standard request metadata; PlanIt stores the returned public IP with device and login-security records. See the ipify Privacy Policy (https://geo.ipify.org/privacy-policy)."
+            "text": "When PlanIt registers your device for a verified account, it contacts ipify’s public IP address service. This can happen at sign-in, at app startup or when the web app loads with an active session. The service receives your IP address and technical request data. If the lookup succeeds, we save the address in the device record and, for a new sign-in, in the sign-in alert. The IP service’s home page says it does not log visitor data. The separate ipify Privacy Policy (https://geo.ipify.org/privacy-policy) for geolocation describes logging IP addresses, browser types and access times. It also allows international transfers and sharing of information it considers non-identifying, including isolated IP addresses, for purposes such as marketing. PlanIt does not use the geolocation service."
           },
           {
             "type": "definition",
             "term": "Recipients you choose",
-            "text": "People and apps you choose can receive a shared schedule, exported file or calendar event. A backup can contain personal information such as teacher contacts and tasks that a share link would omit. Check the file before forwarding it. Opening an external link, including the voluntary Monobank contribution link, sends a request to the destination. Its own privacy terms apply."
+            "text": "People and apps you choose can receive a schedule, an exported file or a calendar event. A backup file can contain teachers’ contacts, tasks and other details that a share link leaves out. Check the file before forwarding it. When you open an external link, including the one for voluntary support through Monobank, your browser sends a request to that service, and its own privacy rules apply."
           },
           {
             "type": "definition",
-            "term": "Authorities, advisers, and business successors",
-            "text": "We may disclose information when reasonably necessary to comply with binding law or legal process, protect rights and safety, investigate abuse, obtain professional advice subject to confidentiality, or complete a merger, transfer, or reorganization with appropriate notice and safeguards."
+            "term": "Authorities, advisers and successors",
+            "text": "We may disclose information where this is reasonably necessary to comply with binding law or a legal process, protect rights and safety, investigate abuse, obtain professional advice in confidence, or complete a merger, transfer or reorganization with appropriate notice and safeguards."
           },
           {
             "type": "paragraph",
-            "text": "We do not exchange personal information for money. Some laws may treat disclosures to advertising services as a sale, sharing or targeted advertising. PlanIt requests non-personalized mobile ads and does not send schedule or task content to AdMob for ad selection."
+            "text": "We do not sell personal data for money. In some countries, passing data to advertising services may count as a sale, sharing or targeted advertising. PlanIt requests non-personalized mobile ads and does not send the contents of schedules or tasks to AdMob for choosing ads."
           }
         ]
       },
       {
-        "title": "8. Advertising, analytics, and diagnostics",
+        "title": "8. Advertising, analytics and diagnostics",
         "kind": "section",
         "blocks": [
           {
@@ -367,19 +415,27 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt requests non-personalized banner ads on Android and iOS. Such ads are contextual rather than based on past behavior, but Google states that cookies or mobile advertising identifiers may still be used for frequency capping and aggregated reporting, and IP-derived coarse location may affect ad delivery. Device and regional privacy signals may further limit processing."
+            "text": "PlanIt requests non-personalized banner ads on Android and iOS. These ads depend on context rather than on your past activity. According to Google, cookies or mobile advertising identifiers may still be used to limit how often an ad appears and to prepare aggregated reports, and an approximate location based on the IP address may affect which ads are shown. Privacy signals from your device or region can limit processing further."
           },
           {
             "type": "paragraph",
-            "text": "On iOS, PlanIt does not request tracking permission or access to the advertising identifier (IDFA). PlanIt asks Google to restrict data processing for all iOS ad requests. Apple’s SKAdNetwork can attribute app installs to ads without the IDFA. Google may process crash and performance data. PlanIt does not send schedules or tasks to AdMob. To report an ad, go to Settings and select Report an inappropriate ad."
+            "text": "On iOS, PlanIt does not ask for permission to track you or for access to the advertising identifier (IDFA). For every ad request on iOS, it asks Google to restrict data processing. Apple’s SKAdNetwork can connect app installs with ads without the IDFA. Google may process crash and performance data. PlanIt does not pass schedules or tasks to AdMob. To report an ad, select “Report an inappropriate ad” in Settings and confirm that you want to open your email app. Describe the ad, say when you saw it and send the email."
           },
           {
             "type": "paragraph",
-            "text": "A non-personalized-ad request is not itself a consent mechanism. On each launch with ads enabled on Android or iOS, PlanIt asks Google's User Messaging Platform to refresh the applicable advertising privacy requirements and to present a Google-rendered message when required. The Mobile Ads SDK and banner request remain disabled unless the platform reports that ads may be requested. AdMob measurement is delayed until that process is complete."
+            "text": "Even non-personalized ads may require consent. Each time the Android or iOS app starts with ads enabled, it asks Google’s User Messaging Platform to update your consent status. If a message is available for your app and region, Google displays it when a choice is needed. If the update fails, the platform may rely on a valid choice from a previous session. PlanIt starts the Mobile Ads SDK, requests banners and enables AdMob measurement only when the platform allows ad requests."
           },
           {
             "type": "paragraph",
-            "text": "When Google requires an ongoing privacy-options entry point, PlanIt displays an Advertising privacy row in Settings so the user can reopen Google's form and change the available choices. A privacy choice does not block PlanIt's core schedule features; it may instead prevent an ad request or limit the data used for a non-personalized ad."
+            "text": "We have published AdMob consent messages for PlanIt on Android and iOS in the European Economic Area (EEA), the United Kingdom and Switzerland. On Android, you can decline or manage your choices on the first screen. Google’s form may mention personalized ads. Even if you agree to personalization, PlanIt requests only non-personalized banners. Neither app has a separate AdMob message published under US state privacy laws. The absence of a form does not mean that you have consented."
+          },
+          {
+            "type": "paragraph",
+            "text": "Where Google requires permanent access to privacy options, PlanIt shows “Advertising privacy” in Settings, so that you can open Google’s form again and change your choice. This choice does not block the main schedule features. It can stop an ad request or limit the data used for a non-personalized ad."
+          },
+          {
+            "type": "paragraph",
+            "text": "We request only ads with Google’s G rating, meant for general audiences. PlanIt does not ask your age when you create an account, so we do not tell Google whether a particular user is a minor. On Android, the app also tells Google that PlanIt is not aimed at children. To limit the data used for ads, use the privacy options above or reset or delete the advertising ID in the Android settings. Orbit has no banner ads."
           },
           {
             "type": "subheading",
@@ -387,19 +443,19 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "When analytics is on, PlanIt records screen views and Firebase may collect app-instance, device, session and engagement events. Analytics helps us understand whether features operate and which screens are used. In the web app, optional Firebase Analytics is not initialized before affirmative analytics consent. Rejecting it does not block core features; the user can later grant or withdraw consent using the persistent Cookie settings control. Withdrawal disables future PlanIt web Analytics collection and attempts to remove accessible first-party Analytics cookies. See the Cookie & Similar Technologies Policy."
+            "text": "When analytics is on, PlanIt records screen views, and Firebase may collect data about the installed app, the device, sessions and activity in the app. This helps us find out whether features work and which screens people use."
           },
           {
             "type": "paragraph",
-            "text": "On the PlanIt website, optional Firebase Analytics runs only on the English and Ukrainian home pages after the visitor accepts it in the website's cookie notice. It helps us understand which parts of the website are useful and how visitors reach the app. Rejecting it does not limit the website. The visitor can change the choice through Cookie preferences in the website footer; withdrawal disables future website Analytics collection."
+            "text": "In the web app, analytics starts only after you accept it. You can change your choice in Settings under “Cookie settings” (on a wide screen, “Cookies”) once you have signed in or continued as a guest. On the PlanIt website, analytics runs only on the English and Ukrainian home pages, again only after you accept it. It shows us which parts of the site are useful and how visitors get to the app. To change this choice, open “Cookie preferences” in the website footer. Rejecting analytics does not limit the app or the website."
           },
           {
             "type": "paragraph",
-            "text": "On Android and iOS, open Settings → About PlanIt → App analytics. In builds with this switch, Firebase Analytics is off by default. Turn it on to allow collection or off to withdraw consent. The choice applies to this installation, including guest mode and any account used on the device. It does not change web cookies, advertising or crash reporting. Turning it off stops future collection and does not erase earlier records. For requests about those records, see section 13."
+            "text": "Withdrawing consent stops further collection where you withdraw it. Change your choice separately in the web app and on the website. The web app tries to delete analytics cookies set for its own host. Google Analytics cookies _ga and _ga_* set for planitflow.com are shared with the web app and may remain. They can last up to two years (up to 400 days in Chrome) and may be renewed where analytics is still enabled. You can delete them in your browser settings. See the Cookie & Similar Technologies Policy."
           },
           {
             "type": "paragraph",
-            "text": "Older builds without this switch may collect analytics automatically. Update the app to use the switch when available. Uninstalling stops future collection from that installation."
+            "text": "On Android and iOS, open Settings → About PlanIt → App analytics. Firebase Analytics is off at first. Turn it on to give consent or off to withdraw it. The choice applies to this installation, both in Guest Mode and for every account used in the app. It does not change cookies in a browser, advertising or crash reports. Turning analytics off stops further collection but does not erase data collected earlier. Section 13 explains how to send us a request about that data."
           },
           {
             "type": "subheading",
@@ -407,7 +463,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Native apps use Crashlytics for crashes and selected non-fatal errors. Reports may contain a signed-in user’s Firebase ID, installation IDs, device and app information, stack traces and error text. The web app does not send reports to Crashlytics. PlanIt can keep up to 200 recent log entries in memory until restart or page reload. Check for personal data before copying or sharing a log with support."
+            "text": "Crashlytics records crashes and some other errors in the mobile apps, including in Guest Mode. PlanIt has no setting to disable these reports. Uninstalling the app stops further reporting from that installation. We rely on our legitimate interest in finding and fixing faults. You can object as described in section 13. A report may contain the Firebase user ID of a signed-in user, installation identifiers, details of the device and the app, the sequence of calls and the error text. The web app does not send reports to Crashlytics."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt can keep up to 200 recent log entries in memory until it restarts or the page reloads. Before you copy them or send them to support, check that they contain no personal data."
           }
         ]
       },
@@ -417,81 +477,93 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Access can end before a record is erased. For records subject to automatic deletion, Firestore usually completes removal within 24 hours of expiry. It can take longer. These rules do not remove records that lack an expiry date."
+            "text": "Access to data can end before it is erased. Where automatic deletion is enabled, the retention periods below indicate when records become eligible for deletion. Firestore usually removes them within the next 24 hours, though it may take longer. This does not apply to records without an expiry date."
           },
           {
             "type": "bullet",
-            "text": "AI content. PlanIt processes recognition files and assistant messages in memory on the server. We do not save these inputs or drafts in a server history. We ask OpenAI not to store generated responses. OpenAI may keep inputs and outputs in abuse monitoring logs for up to 30 days by default, or longer for legal or safety reasons. OpenAI lists no routine retention of content sent to its moderation endpoint, which PlanIt uses to check profile photos. Under OpenAI’s safety rules, an image flagged as possible child sexual abuse material may be retained for manual review. A local draft, temporary file or saved schedule can persist independently."
+            "text": "Content of AI requests. PlanIt’s server processes recognition files and assistant messages in memory and keeps no history of them or of the drafts. When requesting drafts, we instruct OpenAI not to save responses for later retrieval. OpenAI may cache an encrypted representation of a request for up to 24 hours. By default, OpenAI may keep input and output in abuse monitoring logs for up to 30 days, or longer for safety or legal reasons. According to OpenAI, the moderation service we use to check profile photos does not normally keep the content sent to it. Under OpenAI’s safety rules, an image that may show child sexual abuse can be kept for review by a person. Local drafts, temporary files and saved schedules have retention periods of their own."
           },
           {
             "type": "bullet",
-            "text": "AI request records. We use pseudonymous keys for account, installation and network limits. Consent version, age confirmation, verification, request outcome, usage, cost estimates and report details become eligible for deletion after 48 hours from the request or relevant counter update. For message retries we can retain a keyed digest of the request for the same period. Assistant account counters expire eight days after the last reservation. Reports identify the request and, for the assistant, a reason, without attaching the file, message or draft. Aggregate usage and cost totals can remain longer."
+            "text": "Records of AI requests. We use pseudonymous keys to limit requests by account, installation and network. The consent version, age confirmation, verification data, request status, usage, cost estimate and report details become due for automatic deletion 48 hours after the request or after the last update of the counter concerned. To retry a message, we can keep a check value calculated from the request with a secret key for the same time. The assistant’s account counters expire eight days after the last request reservation. Separately, Firebase App Check may keep tokens used to prevent replay of requests for up to 30 days. A report contains a reference to the request and, for the assistant, a reason. We do not attach the file, message or draft. Totals of use and cost can be kept longer."
           },
           {
             "type": "bullet",
-            "text": "Account and synchronized content. We keep active data until you remove it or delete the account. When you delete a single schedule, its Firestore record can still contain its contents while marked as deleted. To prevent an older device from restoring it, normal sync cleanup requires at least 90 days from the server deletion timestamp and sufficient sync progress. The record can remain longer if synchronization stops. Account deletion uses the separate process below."
+            "text": "Account and synced data. We generally keep active data until you delete it or your account. Some features have their own limits. For example, a schedule can keep one-time changes for up to 60 dates. When you edit these changes, PlanIt drops earlier entries for dates more than seven days in the past. Deleting a schedule moves it to Deleted schedules. Firestore marks the record as deleted but may retain its full contents. This also applies when you delete all schedules at once. To prevent an older copy on another device from restoring a schedule, routine cleanup cannot start until at least 90 days after the server records the deletion. It also requires sufficient sync progress and one of your devices to be online. Records may remain longer if sync stops. Account deletion follows a separate process."
           },
           {
             "type": "bullet",
-            "text": "Account deletion. The deletion record contains the Firebase user ID, request time, server-processing flag, random receipt ID if issued and completion time once recorded. It contains no email, profile, schedules or files. It has no scheduled expiry and prevents old sessions from restoring deleted data. A separate receipt confirms acceptance. The server sets the receipt to expire 400 days after cleanup finishes. Firestore removes expired receipts automatically. Removal may take additional time. The public ID remains reserved without an active account link."
+            "text": "Account deletion. We keep the Firebase user ID, the time of the request, a flag indicating server-side processing, the random receipt number if issued and the time cleanup finishes. This record contains no email address, profile, schedules or files. It has no automatic deletion date because it prevents old sessions from restoring deleted data. A separate receipt contains only confirmation that the request was accepted and, once cleanup is complete, its expiry date. Anyone with the random number can read the receipt without signing in until it is erased. It expires 400 days after server cleanup finishes. Firestore then removes it automatically, sometimes with a delay. The public ID stays reserved without a link to an active account."
           },
           {
             "type": "bullet",
-            "text": "Files and photos. Removing a reference in a class or task can leave the file in your library. Delete the file itself to remove it from storage. Cached and exported copies may remain. A published profile photo is kept until replaced or removed by you, removed by us or deleted with the account. A hidden photo remains available for review. A report key on someone else’s photo can remain after the reporter deletes their account, until the reports are cleared or that photo is removed."
+            "text": "Files and photos. If you detach a file from a class or task, it can stay in your library. To remove it from storage, delete the file itself. Cached and exported copies may remain. On mobile devices, PlanIt checks the cache for copies created for file sharing the next time you share a file and removes copies more than 24 hours old. A profile photo is kept until you replace it, you or we delete it, or the account is deleted. A hidden photo stays available for review. The key of a report on someone else’s photo can remain after the person who reported it deletes their account, until we clear the reports or the photo is deleted."
           },
           {
             "type": "bullet",
-            "text": "Shares. When a shared copy expires, the link stops working. The owner’s sharing record and the copy displayed through the link have the same expiry date. Firestore removes them separately, so one can remain in storage longer than the other. Live sharing continues until stopped or the source is deleted. Access requests, decisions, blocks, membership records and follower references may remain until removed, cleaned up or deleted with the relevant account. A notice in another person’s account can outlast the request."
+            "text": "Sharing. When the link to a copy expires, it stops working. The owner’s sharing record and the copy behind the link expire at the same time, but Firestore deletes them separately, so one of them can stay in storage longer. A live schedule is available until sharing stops or the original is deleted. Requests, decisions, blocks, details of followers and references to the schedule can remain until they are removed, cleaned up or deleted with the account concerned. A notification about your request in another person’s account can contain your name, public ID, a link to your photo and your comment. It can outlast the request. It expires after 90 days, or together with the shared copy if that is sooner."
           },
           {
             "type": "bullet",
-            "text": "Devices and alerts. During registration, PlanIt can mark other sessions inactive after 180 days without activity. Session records can remain for security and login history. Cloud notifications normally expire within 90 days. An iOS widget session is valid for up to 90 days per registration. Android restore challenges expire in five minutes and registered keys after 400 days unless renewed, replaced or revoked earlier. Firestore automatically removes expired restore records and cloud notifications. Android widget delivery records expire after seven days. Depending on the type of request, the counters that limit account emails expire either 24 hours and one minute or 24 hours and ten minutes after the last update."
+            "text": "Devices and notifications. When registering a device, PlanIt can mark other sessions inactive after 180 days of inactivity. Once the server records the end of a session, it keeps only the installation ID, status, time and reason. You must sign in again on that device. If you sign out while the server is unreachable, the full device record may remain on the server. The record stays until a new sign-in replaces it or the account is deleted. Cloud notifications usually expire within 90 days. On Android, a sign-in restore request is valid for five minutes and a registered key for 400 days unless renewed, replaced or revoked earlier. One-minute rate limits use a hash of the account ID for key registration or of the IP address for sign-in. Sync queue records containing changed schedule IDs expire after 24 hours and may be removed sooner after delivery. Android widget delivery records expire seven days after their last update. Firestore automatically removes expired records and notifications as described above."
           },
           {
             "type": "bullet",
-            "text": "Admin activity log. To detect unauthorized access and investigate abuse, we separately record the time, action, outcome, changes to access and limits, account IDs returned by lookups and details of the requester. For admin requests these details include account, session and installation IDs, sign-in method, IP address, platform, device model, OS and PlanIt versions and builds, and the user agent when available. Records survive account deletion for as long as needed to protect the service and investigate incidents. The admin panel provides read-only access to the log."
+            "text": "iOS widget session. Each registration is valid for up to 90 days. The record contains a hashed key, sign-in times, the expiry date, a push token and schedule IDs. For Live Activities it also contains the time zone, language, class times, activity tokens, reminder IDs and delivery results. No automatic deletion is set up for an expired record. We remove the push token and schedule IDs when Apple rejects the token, and the whole record when the account is deleted."
           },
           {
             "type": "bullet",
-            "text": "Crashlytics: Firebase states that crash traces and associated identifiers are retained for 90 days before removal from live and backup systems begins."
+            "text": "Limits on account emails. To prevent mass mailing, we count requests. For a password reset, the counters use hashes of the IP address and of the email address entered, even if no account has that address. For a change of email, we also use a hash of the new address. Your profile also keeps the new address until you confirm it. If you do not, it stays there until your next email change or the deletion of the account. Emails to an existing account are also counted by its user ID. Depending on the type of request, a counter is kept for 24 hours and one minute or 24 hours and ten minutes after its last update."
           },
           {
             "type": "bullet",
-            "text": "Analytics. For standard Google Analytics properties, user and event data retention settings are two or 14 months. New activity can restart the period for a user identifier. Aggregated reports can remain longer. Contact us for the setting that applies to a particular app or website."
+            "text": "Administrator activity log. To detect unauthorized access and investigate abuse, we separately record the time, the action and its result, changes to access and limits, public IDs from lookups and lists viewed by the administrator and details of whoever contacted the admin panel. For these requests we record the account, session and installation IDs, sign-in method, IP address, platform, device model, versions and builds of the operating system and PlanIt and, if available, the technical details of the browser or app. The records remain after an account is deleted for as long as they are needed to protect the service and investigate incidents. They have no automatic deletion date. In the admin panel they can only be read."
           },
           {
             "type": "bullet",
-            "text": "Hosting and provider logs: providers retain security and request logs under their own documented operational cycles. Firebase states that Hosting IP data is retained for a few months."
+            "text": "Crashlytics. According to Firebase, crash traces and the identifiers linked to them are kept for 90 days before their removal from live and backup systems begins."
           },
           {
             "type": "bullet",
-            "text": "Refunds, support and legal records. We keep correspondence, transaction and billing IDs, refund details and decisions separately from the account to process requests, prevent duplicates, meet recordkeeping duties and resolve disputes. They can survive account deletion. There is no automatic deletion date for refund cases. Retention depends on the outstanding request, applicable legal duties and time limits for claims."
+            "text": "Google Analytics. For the apps and website, we set a retention period of 2 months for ordinary event data and 14 months for user-level data and any events marked as key events. Each new event restarts the 14-month period for the user identifier only. Google automatically deletes expired data once a month. Standard aggregated reports may remain available longer."
+          },
+          {
+            "type": "bullet",
+            "text": "Hosting and provider logs. Providers keep security and request logs for the periods set in their own documentation. Firebase states that IP data in Hosting is kept for a few months. For Firebase Authentication, it states that logged IP addresses are kept for a few weeks and that other data is removed from live and backup systems within 180 days after an account is deleted."
+          },
+          {
+            "type": "bullet",
+            "text": "Refunds, support and legal claims. Correspondence, transaction and billing IDs, refund details and decisions are kept separately from the account. We use them to handle requests, avoid paying twice, keep records and resolve disputes. They can remain after the account is deleted. If you also choose to cancel renewal, we save a draft. When we check the draft, we delete it if the payment has changed or if 24 hours have passed since your request and we cannot verify a timely cancellation. Refund requests other than drafts have no automatic deletion date. How long we keep them depends on the state of the case, legal duties and the time limits for making claims."
           },
           {
             "type": "paragraph",
-            "text": "Under our current settings, Firestore keeps previous record versions for seven days and each scheduled backup for seven days from its creation. Files and photos deleted from Cloud Storage remain recoverable at the storage level for seven days after removal. These copies support disaster recovery. You cannot use them to restore a deleted account through the app. Provider logs, fraud prevention records and any copies we must keep by law are subject to separate retention periods."
+            "text": "Firestore keeps earlier versions of records for seven days. It makes a backup every day and keeps each backup for seven days from creation. Files and photos deleted from Cloud Storage can be recovered at the storage level for seven days. These copies are meant for restoring the system after a failure. You cannot use them to restore a deleted account through the app. Provider logs, fraud prevention records and copies that the law requires us to keep have retention periods of their own."
           }
         ]
       },
       {
-        "title": "10. Account and data deletion",
+        "title": "10. Deleting your account and data",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Follow the instructions on the Account & Data Deletion page. Uninstalling PlanIt does not delete an account. Deleting an account does not cancel Orbit. Cancel renewal separately with Paddle, Apple or Google."
+            "text": "The instructions are on the Account & Data Deletion page. Uninstalling the app does not delete the account, and deleting the account does not cancel Orbit. Cancel renewal separately with Paddle, Apple or Google."
           },
           {
             "type": "subheading",
-            "text": "What happens after confirmation"
+            "text": "What happens after you confirm"
           },
           {
             "type": "paragraph",
-            "text": "After you verify your identity and confirm deletion, the server records the request and blocks normal account access. Acceptance is irreversible. The receipt confirms that the request was accepted. Cleanup continues after you close the app or website. The server revokes sessions and removes account records, schedules, owned shares, memberships, photos, cloud attachments and Android restore credentials before deleting the Firebase Authentication user. Failed operations can be retried automatically. Completion time can vary. Contact support if the status remains unclear."
+            "text": "Once you have verified your identity and confirmed the deletion, the server records the request and blocks normal access to the account. A request that has been accepted cannot be withdrawn. The receipt confirms acceptance of the request. Cleanup continues after you close the app or website. The server ends sessions and deletes the account records, schedules, shares you created, your membership in other people’s schedules, photos, cloud attachments and Android restore key registrations. Then it deletes the Firebase Authentication user. If a step fails, the server may retry it automatically. Retries can delay completion. If the status of your request remains unclear, contact support."
           },
           {
             "type": "paragraph",
-            "text": "When deletion starts in the app, PlanIt also tries to clear the current account’s local schedules, attachment cache, recognition history, assistant chats, queued requests, weekly plans, settings, reminders and widget data on this device. If interrupted, cleanup can resume when the app starts and confirms the receipt. The website cannot clear app data. Guest schedules are separate."
+            "text": "If you start the deletion in the app, PlanIt also tries to clear the account’s local data on this device. This includes schedules, cached attachments, files stored only in the app, recognition history, assistant chats and queued messages, weekly plans, settings, background photos, reminders and widget data. If this is interrupted, it can continue the next time the app starts, once the app has checked that the request was accepted. The website cannot clear the app’s storage."
+          },
+          {
+            "type": "paragraph",
+            "text": "Some data may remain on the device, including random installation IDs, cached profile photos and copies of files selected for the assistant, technical records of Firebase, reCAPTCHA and the RevenueCat purchase SDK, your app icon choice, your analytics, cookie and ad privacy choices, and your choice of a folder for saving files on Android. Guest Mode data, saved or exported files and Google Analytics cookies in a browser where you enabled analytics can also remain. The deletion page explains how to remove them."
           },
           {
             "type": "subheading",
@@ -499,11 +571,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "The website requires Apple verification if Apple is linked. In the app, PlanIt revokes Apple authorization when verification is available. If it is unavailable, use another linked method, then remove PlanIt from Sign in with Apple in your Apple Account settings. Removing that authorization alone does not delete PlanIt data."
+            "text": "If Apple is linked to your account, you must verify your identity through Apple on the website and, where available, in the app. PlanIt then revokes Apple’s authorization. If Apple verification is unavailable in the app, you can use another sign-in method already linked to the account. Then remove PlanIt from the list of apps that use Sign in with Apple in your Apple Account settings. Revoking authorization alone does not delete your PlanIt data."
           },
           {
             "type": "paragraph",
-            "text": "Account deletion cannot erase files downloaded to a device, data imported into another user's account, screenshots or forwarded copies, operating-system backups, or local data on a device we cannot control. Clear PlanIt app/browser storage and downloaded files on every device you use."
+            "text": "Deletion does not erase files you downloaded or exported, data imported into another person’s account, screenshots, forwarded copies, system backups or local data on devices outside our control. On each device you used, clear PlanIt’s app or browser storage and remove downloaded files separately."
           }
         ]
       },
@@ -513,11 +585,47 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "PlanIt is operated from Ukraine. We store Firestore records, including synchronized schedules, in the European multi-region (eur3). We store cloud attachments and profile photos in the United States (us-east1). Firebase states that Firebase Authentication operates from United States data centers, while other Firebase services may use global Google infrastructure or a configured cloud location. Expo, Apple, advertising providers, and other vendors may also process data outside your country."
+            "text": "We run PlanIt from Ukraine. The European Commission has not adopted an adequacy decision for Ukraine under the GDPR."
           },
           {
             "type": "paragraph",
-            "text": "The safeguards required depend on the recipient and destination. Where transfer restrictions apply, a transfer requires a valid legal basis, such as an applicable adequacy decision or contractual safeguards. Contact us to identify the recipients, destinations and safeguards relevant to your data and to request a copy of the applicable safeguards."
+            "text": "Firestore records, including synced schedules, are stored in the European multi-region eur3. Uploaded attachments and profile photos are stored in the United States, in the us-east1 region. Firebase states that Firebase Authentication runs only from data centers in the United States, so your email address and sign-in data are processed there. Our server functions run in Belgium. Other Firebase services may use Google’s global infrastructure. Expo, Apple, advertising services and other providers may also process data outside your country."
+          },
+          {
+            "type": "paragraph",
+            "text": "The safeguards that apply depend on the recipient and the destination. The summaries below reflect the terms published by our main providers."
+          },
+          {
+            "type": "bullet",
+            "text": "Google takes part in the EU–US and Swiss–US Data Privacy Frameworks and the UK Extension. Where these do not apply, it uses standard contractual clauses. See the Google Cloud Data Processing Addendum (https://cloud.google.com/terms/data-processing-addendum) (Authentication, Firestore, Storage, Functions and App Check), the Firebase data processing terms (https://firebase.google.com/terms/data-processing-terms) (Hosting, Cloud Messaging and Crashlytics), the Google Ads Data Processing Terms (https://business.safety.google/adsprocessorterms/) (Analytics) and Google’s data transfer frameworks (https://policies.google.com/privacy/frameworks)."
+          },
+          {
+            "type": "bullet",
+            "text": "OpenAI provides for data from the EEA and Switzerland to be processed by OpenAI Ireland Limited and passed on under standard contractual clauses or an adequacy decision. For data from the UK, it uses these clauses with the UK Addendum. See the OpenAI Data Processing Addendum (https://openai.com/policies/data-processing-addendum/)."
+          },
+          {
+            "type": "bullet",
+            "text": "Expo takes part in the same Data Privacy Frameworks, and its terms (https://expo.dev/terms) include standard contractual clauses."
+          },
+          {
+            "type": "bullet",
+            "text": "RevenueCat processes data in the United States. Its terms provide for standard contractual clauses where required, with the UK Transfer Addendum for transfers subject to UK law. See the RevenueCat Data Processing Addendum (https://www.revenuecat.com/dpa)."
+          },
+          {
+            "type": "bullet",
+            "text": "Paddle and Apple are responsible for their own transfers and state in their privacy policies that they use standard contractual clauses. The policies are linked in section 7."
+          },
+          {
+            "type": "bullet",
+            "text": "ipify receives your IP address and technical request data. The policy for its separate geolocation service mentions transfers to the United States and other countries. It does not identify a specific safeguard for the IP address lookup service PlanIt uses."
+          },
+          {
+            "type": "paragraph",
+            "text": "If Ukraine does not recognize a country as providing adequate protection, we transfer personal data there only on a ground specified in Article 29 of Ukraine’s Law on Personal Data Protection. This may include the need to conclude or perform a contract for your benefit, your unambiguous consent to the transfer or appropriate safeguards against interference with your private and family life. Consent to cloud recognition does not by itself constitute consent to an international transfer."
+          },
+          {
+            "type": "paragraph",
+            "text": "Write to us if you want to know the recipients, countries and safeguards that apply to your data or to get a copy of the safeguards."
           }
         ]
       },
@@ -527,15 +635,15 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "We use reasonable technical and organizational safeguards appropriate to the Service, including HTTPS in transit, provider encryption at rest, verified-account access rules for private Firestore and Storage paths, authentication, file-type and size limits, and redaction of selected diagnostic fields."
+            "text": "We use technical and organizational measures appropriate to the Service. These include HTTPS for data in transit, encryption of stored data by providers, authentication, file type and size limits, and masking selected diagnostic fields. Access rules restrict direct access to private Firestore and Storage folders to the owner’s verified account."
           },
           {
             "type": "paragraph",
-            "text": "No method is perfectly secure. PlanIt content is not end-to-end encrypted: PlanIt's cloud providers process it to provide the Service. Schedule records are stored as structured fields and are not encryption. Tokenized attachment URLs and share codes can grant access to anyone who obtains them. Protect your device and account, use a unique password, keep software updated, review active devices and shares, and avoid storing highly sensitive information in PlanIt."
+            "text": "No method is completely secure. PlanIt content has no end-to-end encryption, because our cloud providers process it to run the Service. Storing schedules in structured fields does not encrypt them. Attachment links with tokens, links to published profile photos and share codes can give access to anyone who gets hold of them. Protect your device and account, use a unique password, keep your software up to date, review active devices and shares, and do not keep especially sensitive information in PlanIt."
           },
           {
             "type": "paragraph",
-            "text": "To report a suspected security or privacy issue, email planit.app.support@gmail.com with enough detail to investigate, but do not include passwords, authentication tokens, or unnecessary personal data."
+            "text": "To report a possible security or privacy problem, write to planit.app.support@gmail.com. Give enough detail for us to look into it, but leave out passwords, authentication tokens and unnecessary personal data."
           }
         ]
       },
@@ -545,67 +653,71 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Depending on your location and subject to legal exceptions, you may have the right to:"
+            "text": "Depending on where you live, and with the exceptions the law provides, you may have the right to:"
           },
           {
             "type": "bullet",
-            "text": "know whether and how we process your personal data and obtain a copy;"
+            "text": "find out whether and how we process your personal data and get a copy of it;"
           },
           {
             "type": "bullet",
-            "text": "correct inaccurate or incomplete data;"
+            "text": "have inaccurate or incomplete data corrected;"
           },
           {
             "type": "bullet",
-            "text": "request deletion or restriction of processing;"
+            "text": "ask us to delete data or restrict its processing;"
           },
           {
             "type": "bullet",
-            "text": "receive data you provided in a portable, machine-readable format where applicable;"
+            "text": "receive the data you gave us in a portable, machine-readable format, where this applies;"
           },
           {
             "type": "bullet",
-            "text": "object to processing based on legitimate interests or to direct marketing;"
+            "text": "withdraw consent at any time where processing relies on it;"
           },
           {
             "type": "bullet",
-            "text": "withdraw consent at any time where processing relies on consent;"
+            "text": "opt out of a sale, sharing or targeted advertising, where the law defines and grants this right;"
           },
           {
             "type": "bullet",
-            "text": "opt out of a sale, sharing, or targeted advertising where applicable law defines and grants that right;"
+            "text": "appeal a decision on a privacy request, where the law provides for an appeal;"
           },
           {
             "type": "bullet",
-            "text": "appeal a decision on a privacy request where applicable law provides an appeal right;"
+            "text": "exercise your privacy rights without being discriminated against for it;"
           },
           {
             "type": "bullet",
-            "text": "not be discriminated against for exercising applicable privacy rights; and"
-          },
-          {
-            "type": "bullet",
-            "text": "complain to a competent data-protection authority or seek a judicial remedy."
+            "text": "complain to us or to a data protection authority, or go to court."
           },
           {
             "type": "paragraph",
-            "text": "Automated checks can reject a profile photo, restrict a request or hide a reported photo. You can ask us to review the result. PlanIt does not use these checks to make solely automated decisions with legal or similarly significant effects on you."
+            "text": "Right to object. You can object at any time to processing based on our legitimate interests, for reasons related to your situation, and to direct marketing without giving a reason."
           },
           {
             "type": "paragraph",
-            "text": "Email planit.app.support@gmail.com with your request, preferably from the address linked to your account. We may need information to verify your identity and locate the data. Never send your password. You can ask about the sources, location, recipients and conditions of access to your data, object to processing, or request correction or erasure of inaccurate or unlawfully processed data."
+            "text": "Automatic checks can reject a profile photo, limit a request or hide a photo after reports. You can ask us to review the result. PlanIt does not rely solely on automated checks to make decisions with legal or similarly significant effects on you."
           },
           {
             "type": "paragraph",
-            "text": "For access requests under Ukrainian law, we notify you within 10 working days of receipt whether we will grant access or give legal reasons for refusal. We fulfil the request within 30 calendar days of receipt unless the law provides otherwise. Where the GDPR applies, we respond without undue delay and within one month. If the number or complexity of requests requires up to two further months, we explain the extension within the first month."
+            "text": "Send your request to planit.app.support@gmail.com, if possible from the address linked to your account. We may need more information to verify your identity and find the data. Do not send your password. You can ask where your data came from, where it is kept, who receives it and on what conditions it can be accessed. You can also object to processing or ask us to correct or destroy data that is inaccurate or processed unlawfully."
           },
           {
             "type": "paragraph",
-            "text": "Rights are not absolute. For example, we may retain narrowly limited information required by law, necessary for legal claims, or needed to protect the rights and safety of others. If we deny a request, we will provide the reason and available complaint options where required."
+            "text": "Under Ukrainian law, we tell you within 10 working days of receiving an access request whether we will grant it, or give the legal grounds for refusing. We fulfil the request within 30 calendar days of receiving it, unless the law provides otherwise. Where the GDPR or the UK GDPR applies, we answer without undue delay and within one month. If the complexity or number of requests calls for up to two more months, we explain why within the first month. Access to your own data is free of charge."
           },
           {
             "type": "paragraph",
-            "text": "You may find your EEA authority through the European Data Protection Board's authority list (https://www.edpb.europa.eu/about-edpb/our-members_en). In Ukraine, personal-data protection is supervised by the Ukrainian Parliament Commissioner for Human Rights (https://ombudsman.gov.ua/). You may also contact the authority where you live or work."
+            "text": "The Law of Ukraine “On Personal Data Protection” (No. 2297-VI) also gives you the right to know how automated processing of your data works, to attach limits on processing to your consent, and to use legal remedies if the law is broken. It protects you from automated decisions with legal consequences, and your data from unlawful processing and accidental loss, destruction or damage. We consider a reasoned request to stop processing or change your data within 10 days of receiving it."
+          },
+          {
+            "type": "paragraph",
+            "text": "These rights are not absolute. For example, we may keep a limited amount of information that the law requires, that is needed for legal claims or that protects the rights and safety of others. If we refuse a request, we give the reason and the ways to complain where the law requires it."
+          },
+          {
+            "type": "paragraph",
+            "text": "You can find the authority of your EEA country in the European Data Protection Board’s list (https://www.edpb.europa.eu/about-edpb/our-members_en). In Ukraine, personal data protection is supervised by the Ukrainian Parliament Commissioner for Human Rights (https://ombudsman.gov.ua/). In the UK, you can complain to the ICO (https://ico.org.uk/make-a-complaint/), the data protection authority. If the UK GDPR applies to you, you can also complain to us about how we handle your data. We confirm that we have received the complaint within 30 days, look into it without undue delay and tell you the outcome. You can also contact the authority where you live or work."
           }
         ]
       },
@@ -615,11 +727,19 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "PlanIt is a general educational organization tool and is not directed to children under 13. A person under 13 must not create an account or submit personal data. If local law sets a higher age for valid consent to online-service data processing, a user below that age must have verifiable authorization from a parent or legal guardian before using account or cloud features. In the EEA, that consent age may be between 13 and 16 depending on the country."
+            "text": "You must be at least 13 years old to use PlanIt, including in Guest Mode. Children under 13 must not create an account or send us personal data. In Guest Mode we also process technical data, including for ads on Android and iOS, as section 5 explains. A higher local minimum age for using the Service takes precedence. If you are old enough to use PlanIt but cannot yet consent to the processing of your data on your own, a parent or legal guardian must give or authorize consent before you use features that rely on it. In the EEA, the age for giving this consent independently ranges from 13 to 16, depending on the country."
           },
           {
             "type": "paragraph",
-            "text": "Cloud schedule recognition and the task assistant are restricted to people aged 18 or older, even with parental permission. For other features, a parent or guardian should review these terms with a minor. If you believe a child provided data in breach of these rules, contact us. We will investigate and erase or restrict the data where required."
+            "text": "When you create an account, PlanIt does not ask your age and does not check a parent’s permission. A parent or guardian can write to planit.app.support@gmail.com to confirm or withdraw permission, find out which data we have about the child or ask us to delete it."
+          },
+          {
+            "type": "paragraph",
+            "text": "Schedule recognition and the assistant are only available to users aged 18 or older, even with a parent’s permission. When someone aged 13 to 17 publishes a profile photo, OpenAI checks it in the same way as an adult’s photo. Profile photos are optional. If you are under 18, publish one only with a parent’s or guardian’s permission. If you do not want the check, do not publish a photo. PlanIt uses the same ad request settings regardless of age, as described in section 8."
+          },
+          {
+            "type": "paragraph",
+            "text": "For all other features, a parent or guardian should read this Policy and the Terms & Conditions together with the child. If you think a child has given us data in breach of these rules, write to us. We will look into it and, where necessary, delete the data or restrict its processing."
           }
         ]
       },
@@ -629,7 +749,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "We may update this Policy when the Service, providers, law, or data practices change. We will change the “last updated” date and, for material changes, provide additional notice in the Service or require renewed acknowledgement where required. Material changes apply prospectively unless law permits otherwise."
+            "text": "We may update this Policy when the Service, our providers, the law or the way we process data changes. We publish the new version here with a new date and version number. Before material changes take effect, we also give notice on the website, by email or in the Service. The notice includes the effective date. Where the law requires it, we ask for your agreement again. Material changes apply to the future, unless the law allows otherwise."
+          },
+          {
+            "type": "paragraph",
+            "text": "The record that you confirmed reading this Policy and accepted the Terms (document versions, time and language) is stored on your device."
           }
         ]
       },
@@ -639,7 +763,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Controller — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact planit.app.support@gmail.com."
+            "text": "The controller of personal data is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Write to planit.app.support@gmail.com."
           },
           {
             "type": "link",
@@ -648,7 +772,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "This Policy is intended to provide transparent information and does not limit any non-waivable rights available under applicable law."
+            "text": "This Policy is available in English and Ukrainian. If the versions differ, the English one takes precedence where the law allows it, but you can always rely on the version that protects you better. This Policy does not limit any rights under applicable law that cannot be waived."
           }
         ]
       }
@@ -660,11 +784,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Terms & Conditions",
     "summary": "Important summary",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "December 25, 2026",
-    "version": "2.16",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "December 26, 2026",
+    "version": "2.18",
     "type": "terms",
-    "effectiveDateLine": "Effective and last updated: December 25, 2026",
+    "effectiveDateLine": "Effective and last updated: December 26, 2026",
     "sourceFile": "content/legal/terms.mdx",
     "sections": [
       {
@@ -673,23 +797,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "PlanIt is an organization tool, not an official school, calendar, emergency, legal, medical, or professional record system. Verify important dates and maintain your own backups."
+            "text": "Use PlanIt to organize your studies. It does not replace official school records, calendars, emergency services or legal, medical or other professional records. Verify important dates and keep your own backups."
           },
           {
             "type": "bullet",
-            "text": "You own your content. You give PlanIt only the limited permission needed to store, synchronize, transform, and share it at your direction."
+            "text": "You keep your rights to your content. You authorize PlanIt to store, sync, convert and share it only as needed to carry out your instructions."
           },
           {
             "type": "bullet",
-            "text": "Anyone with an open link can view and keep a copy. You can require sign-in or approve requests individually. Live sharing can include later changes and tasks."
+            "text": "Anyone with an unrestricted link can view the schedule. You can require sign-in or approval. Guests can save an open, fixed copy. To save a copy of a live schedule or follow its updates and optional tasks, you need a verified account."
           },
           {
             "type": "bullet",
-            "text": "The Service is provided without a guarantee of uninterrupted availability or perfect synchronization. Mandatory consumer rights are not excluded."
+            "text": "Access may be interrupted and sync may fail. You retain all consumer rights that the law guarantees."
           },
           {
             "type": "bullet",
-            "text": "The Privacy Policy, Cookie & Similar Technologies Policy, and Account Deletion page provide related notices and choices. Accepting these Terms does not give permission for optional analytics."
+            "text": "The Privacy Policy, Cookie & Similar Technologies Policy and Account Deletion page explain how we handle data and how you can manage it. Consent to optional analytics is separate from acceptance of these Terms."
           }
         ]
       },
@@ -699,15 +823,19 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "These Terms & Conditions (“Terms”) govern your agreement with Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk (“PlanIt”, “we” or “Service Provider”). They cover the PlanIt apps and website, accounts, synchronization, attachments, notifications, sharing, optional AI features and Orbit (the “Service”)."
+            "text": "These Terms & Conditions (“Terms”) are an agreement between you and Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk (“PlanIt”, “we” or “Service Provider”). They cover the PlanIt apps and website, accounts, sync, attachments, notifications, schedule sharing, optional AI features and Orbit (the “Service”)."
           },
           {
             "type": "paragraph",
-            "text": "By accepting these Terms you agree to the contract and acknowledge that you have read the Privacy Policy. If you disagree, do not use the Service. If you act for an organization, you confirm that you may accept these Terms on its behalf. Acceptance alone does not authorize a purchase, optional analytics, cloud recognition or a message to the assistant."
+            "text": "PlanIt is intended for users worldwide. Local laws, app stores and payment providers may limit the availability of particular features or payment methods in your country."
           },
           {
             "type": "paragraph",
-            "text": "Additional terms from Apple, Google, your app store, operating-system provider, internet provider, or a third-party sign-in provider may also apply. If a mandatory platform term conflicts with these Terms, the mandatory platform term controls only to the extent of that conflict."
+            "text": "When you accept these Terms, you enter into the agreement and confirm that you have read the Privacy Policy. If you disagree, do not use the Service. If you act for an organization, you confirm that you are authorized to accept the Terms on its behalf. Accepting the Terms does not in itself give consent to a purchase, optional analytics, cloud recognition or sending a message to the assistant."
+          },
+          {
+            "type": "paragraph",
+            "text": "Apple, Google, your app store, the maker of your operating system, your internet provider or a third-party sign-in provider may apply terms of their own. If a mandatory term of a platform conflicts with these Terms, it takes priority only to the extent of that conflict."
           }
         ]
       },
@@ -717,20 +845,28 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "You must be at least 13 years old to create an account or submit personal data. If the law where you live requires a higher age or parental authorization for online services or personal-data processing, you may use account and cloud features only with valid authorization from a parent or legal guardian."
+            "text": "You must be at least 13 years old to use PlanIt. This minimum age also applies to Guest Mode, account registration and submitting personal data. If local law sets a higher minimum age for using the Service, that age applies. Where the law requires permission from a parent or legal guardian to use an online service or to process your personal data, you must have that permission before using the features concerned."
           },
           {
             "type": "paragraph",
-            "text": "If you are below the age at which you can form a binding contract, your parent or legal guardian must review and accept these Terms for you and supervise your use. A parent or guardian is responsible for a minor's use to the extent permitted by law."
+            "text": "If you are too young to enter into a binding agreement, a parent or legal guardian must read and accept these Terms for you and supervise your use of the Service. Within the limits of the law, the parent or guardian is responsible for how a minor uses it."
           },
           {
             "type": "paragraph",
-            "text": "You must be at least 18 to use cloud schedule recognition or the task assistant. Both are available in the web app. Availability on other platforms depends on the app version. Authorize each submission separately. Submit only content you have permission to share with OpenAI. Remove student names, grades, private links and sensitive data first. Review drafts before saving and report unsafe results in the app. You can use manual entry without AI."
+            "text": "PlanIt does not ask your age when you create an account and does not check a parent’s permission. A parent or guardian can write to planit.app.support@gmail.com to confirm or withdraw permission."
+          },
+          {
+            "type": "paragraph",
+            "text": "You must be at least 18 to use schedule recognition, on the device or in the cloud, and the task assistant. Cloud recognition is available on iOS and in the web app, and the assistant on Android, iOS and in the web app."
+          },
+          {
+            "type": "paragraph",
+            "text": "Cloud recognition requires your consent each time you submit a file. Before your first request from a schedule, the assistant explains what it sends to OpenAI. It does not ask again for each message. Requests may be queued and sent later, even after you close the chat. Section 2 of the Privacy Policy explains how to cancel pending requests. Send only material you may lawfully share with OpenAI. Remove students’ names, grades, private links and sensitive information first. Review drafts before saving. Report unsafe results in the app where the option is available, or contact support. You can also enter data manually."
           }
         ]
       },
       {
-        "title": "3. Guest Mode, account mode, and technical requirements",
+        "title": "3. Guest Mode, account mode and technical requirements",
         "kind": "section",
         "blocks": [
           {
@@ -739,7 +875,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode stores schedule content locally and does not provide cloud account synchronization. Clearing browser/app storage, uninstalling the app, device loss, operating-system cleanup, or storage corruption may permanently remove guest data. Technical services such as mobile advertising, analytics, crash reporting, app updates, and hosting may still operate as described in the Privacy Policy."
+            "text": "Guest Mode keeps schedules on the device and does not sync them through an account. Guest data can be lost for good if you clear browser or app storage, uninstall the app or lose the device, if the operating system frees up space or if the storage is damaged. Ads on Android and iOS, crash reports, app updates and hosting can still work, as described in the Privacy Policy. Analytics works only if you have allowed it."
           },
           {
             "type": "subheading",
@@ -747,33 +883,33 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "A verified account enables cloud synchronization, device management, cloud attachments, account-security notifications, and sharing features. Synchronization is subject to network availability, Firebase availability, storage limits, conflict handling, and supported app versions."
+            "text": "With a verified account you get cloud sync, device management, cloud attachments, security alerts and sharing. Sync depends on the network, the availability of Firebase, storage limits, the way conflicts are resolved and the app versions we support."
           },
           {
             "type": "subheading",
-            "text": "Your equipment and connectivity"
+            "text": "Your device and connection"
           },
           {
             "type": "paragraph",
-            "text": "You are responsible for a compatible device, supported operating system/browser, internet access, and any carrier, roaming, or data charges. Some features require permissions such as notifications, camera, photo library, or document access. Refusing a permission disables only the related feature where technically possible."
+            "text": "You need a compatible device, a supported operating system or browser and internet access. Operator, roaming and data charges are yours to pay. Some features need permission to use notifications, the camera, your photo library or documents. Where this is technically possible, refusing a permission turns off only the feature that needs it."
           }
         ]
       },
       {
-        "title": "4. Accounts, verification, and security",
+        "title": "4. Accounts, identity checks and security",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "You must provide accurate information, keep it reasonably current, protect your device and credentials, and promptly report suspected unauthorized access. Do not share passwords, authentication tokens, or access to another person's account. You are responsible for activity under your account unless applicable law provides otherwise."
+            "text": "Give accurate information and keep it reasonably up to date. Protect your device and sign-in details, and tell us promptly if you suspect unauthorized access. Do not pass on passwords, authentication tokens or access to another person’s account. You are responsible for what you do in your account, and for what others do in it if you gave them access or did not take reasonable care of your sign-in details, unless the applicable law provides otherwise."
           },
           {
             "type": "paragraph",
-            "text": "You may sign in with email/password, Google, or Apple where available. Social sign-in is also governed by the selected provider's terms. Linking or unlinking providers may affect how you regain access. PlanIt may require email verification, recent reauthentication, or proportionate identity verification for sensitive changes and deletion requests."
+            "text": "Where available, you can sign in with an email address and password, with Google or with Apple. Signing in through Google or Apple is also subject to that provider’s terms. Adding or removing a sign-in method can affect how you regain access. For sensitive changes and deletion requests, PlanIt may ask you to verify your email address, sign in again or go through a proportionate identity check."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt uses a random installation ID, device information, sign-in times, IP addresses and push tokens to manage sessions and deliver security alerts. Android can restore sign-in on a new device using a transferred key. Review your devices and revoke unfamiliar sessions. Revocation cannot erase files or other local copies. No system detects every unauthorized sign-in."
+            "text": "To manage sessions and send security alerts, PlanIt uses a random installation ID, device details, sign-in times, IP addresses and delivery tokens. On Android, sign-in can be restored on a new device with a transferred key. Look through your list of devices and end any session you do not recognize. Ending a session does not erase files or other local copies. No system can detect every sign-in by someone else."
           }
         ]
       },
@@ -783,19 +919,19 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Subject to these Terms, PlanIt grants you a personal, limited, non-exclusive, non-transferable, revocable license to install and use the Service for lawful personal or internal educational/organizational purposes."
+            "text": "While you follow these Terms, PlanIt gives you a personal, limited, non-exclusive, non-transferable and revocable license to install and use the Service for lawful personal purposes or for internal educational or organizational purposes."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt is proprietary, closed-source software. Its original software, source code, design, branding, and content are owned by or licensed to the Service Provider and protected by applicable intellectual-property law. These Terms do not transfer ownership to you or grant access to PlanIt's source code. You may not copy, sell, sublicense, distribute, modify, or create derivative works from protected parts of the Service except with written permission or to the extent applicable law expressly permits despite this restriction. Third-party components remain subject to their own licenses."
+            "text": "PlanIt is proprietary software with closed source code. The Service Provider owns or licenses the original software, source code, design, branding and content. These Terms transfer neither ownership nor rights to the source code. Temporary public access to a repository for work on documentation does not grant an open-source license. Unless you have written permission, you may not copy, sell, sublicense, distribute or modify protected parts of the Service or create derivative works from them. This restriction preserves rights granted by mandatory law, separate licenses and the repository host’s terms for use on its platform. Third-party components remain subject to their own licenses."
           },
           {
             "type": "paragraph",
-            "text": "Third-party names and logos identify providers, stores, payment methods and link destinations. They belong to their respective owners. Their use does not imply endorsement or sponsorship."
+            "text": "Names and logos of other companies identify providers, stores, payment methods and the places links lead to. The rights to them belong to their owners. Their use here does not mean endorsement or sponsorship."
           },
           {
             "type": "paragraph",
-            "text": "If you voluntarily provide feedback, you grant PlanIt a worldwide, perpetual, irrevocable, royalty-free right to use it without identifying you or owing compensation, unless we agree otherwise in writing."
+            "text": "If you send feedback voluntarily, you grant PlanIt a worldwide, perpetual, irrevocable, royalty-free right to use it without attribution or payment, unless we agree otherwise in writing. This permission applies only as far as the law allows. It preserves the author’s moral rights and does not authorize any additional use of personal data."
           }
         ]
       },
@@ -805,19 +941,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "You retain ownership of content you create or upload. To operate features you request, you grant PlanIt and its processors a worldwide, non-exclusive, royalty-free license to host, store, copy, cache, encode, compress, convert, display, transmit, and make that content available to recipients you select. This license is limited to providing, securing, maintaining, and improving the Service and ends when the content is deleted, subject to recipients' copies, legal retention, and provider backup cycles."
+            "text": "You retain your rights to the content you create or upload. Other people retain theirs. To provide the features you request, PlanIt and its processors receive from you a worldwide, non-exclusive, royalty-free license to host, store, copy, cache, encode, compress, convert, display and transmit this content and to make it available to the recipients you choose. The license is limited to providing, protecting and maintaining the Service. It ends once the content is deleted, subject to copies held by recipients, retention periods set by law and providers’ backup cycles."
           },
           {
             "type": "paragraph",
-            "text": "You represent that you have all rights, notices, consents, and lawful bases needed to enter, upload, and share your content. This is particularly important for another person's name, email, phone number, image, class information, meeting link, document, or other personal/confidential data. Do not upload unlawful content, credentials, highly sensitive records, malware, or data you are not authorized to process."
+            "text": "You confirm that you have all the rights, consents and lawful grounds, and have given all the notices, that are needed to enter, upload and share your content. This matters most for another person’s name, email address, phone number, image, class details, meeting link, document or other personal or confidential data. Do not upload unlawful content, sign-in details, highly sensitive records, malware or data you are not allowed to process."
           },
           {
             "type": "paragraph",
-            "text": "Profile photos and names. Your display name and profile photo may be shown to people you share schedules with and to owners of schedules you follow or ask to access. They must not contain sexual, violent, hateful, illegal or misleading content, or another person's image without their permission. An automated check through OpenAI may reject a photo before it is published. Signed-in users can report a photo. After several reports, it is hidden until we review it. We may remove a photo, turn off photo changes for the account, and report content where the law requires."
+            "text": "Profile photos and names. People you share schedules with, and owners of schedules you follow or ask to access, may see your display name and profile photo. A name or photo must not contain sexual, violent, hateful, unlawful or misleading content, or show another person without their permission. If you are under 18, publish a photo only with the permission of a parent or guardian. An automatic check through OpenAI can reject a photo before it is published. With a verified, unrestricted account you can report other users’ photos up to 20 times per day (UTC). Only one report per account counts for each photo. After reports from three different accounts, the photo is hidden until we review it. We can delete a photo, stop an account from changing its photo and report content where the law requires it. If you disagree with a decision about your photo, you can ask us to review it."
           },
           {
             "type": "paragraph",
-            "text": "Apart from the automated checks described above, we do not routinely review private content. We may investigate, restrict, preserve, or remove content when reasonably necessary to operate or secure the Service, respond to a valid legal request, enforce these Terms, or protect users and others. We will use proportionate measures where practical."
+            "text": "To report a shared schedule, select “Report this schedule”, open the email, describe the problem and send it. The message includes the schedule link. The access settings apply to support staff too. For either type of report, you can write directly to planit.app.support@gmail.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "Apart from these checks and the automatic checks of what you send to AI features, we do not routinely look through private content. We may examine, restrict, keep or remove content when this is reasonably necessary to run or protect the Service, answer a valid legal request, enforce these Terms or protect users and others. Where practical, we choose proportionate measures."
           }
         ]
       },
@@ -827,11 +967,19 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Share a copy. Choose a period of 1, 3, 7 or 30 days. You can include teacher names, links, notes, colours and your name and profile photo. The copy does not update when you edit the original. It excludes tasks, teacher contact fields and attachments. Text and links may still disclose personal information."
+            "text": "A copy. A link to a copy lasts for 1, 3, 7 or 30 days. The copy contains the regular timetable and the reminder settings for the schedule and its subjects. It excludes changes for individual dates, tasks, teachers’ contact fields and attachments. You decide whether to share teachers’ names, links, notes, colors and your own name and profile photo. Review all subject names and any teachers’ names and links you choose to share. Even entries unrelated to a particular class can appear in the copy. Names, notes and links may contain personal data. Later edits to the original do not change the copy."
           },
           {
             "type": "paragraph",
-            "text": "Share a live schedule. Changes to classes, teacher names and locations can reach followers until sharing stops. Live sharing has no fixed expiry. It excludes class notes, saved links, reminders, teacher contact fields and attachments. Tasks can be shared when you enable them and the recipient chooses them. A verified account is required to follow. Review the contents and access settings before sharing."
+            "text": "A live schedule. Sharing continues until you stop it or delete the schedule. Followers receive the regular timetable, changes for individual dates, teachers’ names and class locations. They do not receive class notes, saved links, reminders, teachers’ contact fields or attachments. To follow a live schedule or save a copy of it in PlanIt, you need a verified account. Before sharing, check the access settings and all subject and teacher names, including those not linked to a class."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you share tasks and a recipient opts in, PlanIt sends the task text, class, dates, deadline, checklist, category, tags, priority, difficulty, time estimate and repeat settings. The data can also include your completion status and time of completion. Followers mark tasks complete independently in their own lists. Reminders and time spent stay private."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you stop following a live schedule or the owner stops sharing it, you also lose access to your own tasks, links and completion marks in that schedule. Save anything you need separately in advance."
           },
           {
             "type": "subheading",
@@ -839,103 +987,231 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "For either type, anyone with the code can view an unrestricted share without signing in. You can require sign-in or approval. If you show your name and photo, they may be visible before approval. When you follow or request access, the owner can see your name, public ID, photo and any message you include. Keep codes private. Do not share confidential or sensitive data."
+            "text": "With open access, anyone who has the code can view the schedule without signing in. For a copy and for a live schedule alike, you can require sign-in or approval instead. If you allow your name and photo to be shown, people may see them before their request is approved. When you follow a schedule or ask for access, the owner can see your name, public ID, photo and any message you add. Keep codes private. Do not share confidential or sensitive information."
           },
           {
             "type": "paragraph",
-            "text": "You can stop sharing in Settings. Expiry or revocation ends access through that link. Cleanup of stored records may take longer. Recipients may have saved, imported, exported, forwarded or captured copies that PlanIt cannot retrieve."
+            "text": "You can stop sharing in Settings. After that, or after a link expires, the link no longer gives access. Cleaning up the stored records can take longer. PlanIt cannot take back copies that recipients have saved, imported, exported or forwarded, or their screenshots."
           }
         ]
       },
       {
-        "title": "8. Attachments, metadata, downloads, and external links",
+        "title": "8. Attachments, metadata, downloads and external links",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Cloud attachments are stored in a user-specific Firebase Storage path and may also be cached locally. PlanIt may compress or convert images and may remove metadata from successfully processed versions, but it does not guarantee removal of EXIF, location, author, edit-history, or other metadata from every file. Inspect and sanitize files before upload if metadata could be sensitive."
+            "text": "Cloud attachments are stored in a separate folder for each user in Firebase Storage and may also be cached on the device. PlanIt can compress or convert images and remove metadata from versions it has processed successfully. It does not guarantee that EXIF data, location, author, editing history or other metadata is removed from every file. If metadata could be sensitive, check and clean the file before you upload it."
           },
           {
             "type": "paragraph",
-            "text": "Attachment download URLs may function as bearer-style token links. Do not publish or forward them unless you intend to give access. Files you download, export, or share through the operating-system share sheet are controlled by the destination app, recipient, and device—not by PlanIt."
+            "text": "The download link of an attachment can open it for anyone who has the token in that link. Do not publish or forward such links unless you want to give access. Files you download, export or pass on through the system share menu are controlled by the receiving app, the recipient and the device, not by PlanIt."
           },
           {
             "type": "paragraph",
-            "text": "User-created URLs and meeting links lead to third-party services. PlanIt does not endorse or control those services and is not responsible for their content, security, availability, or data practices. Check the destination before opening or sharing a link."
+            "text": "Links and meeting addresses added by users lead to third-party services. PlanIt does not endorse or control these services and is not responsible for their content, security, availability or data practices. Check where a link leads before you open or share it."
           }
         ]
       },
       {
-        "title": "9. Orbit subscriptions, refunds, advertising and third-party services",
+        "title": "9. Orbit, refunds, advertising and third-party services",
         "kind": "section",
         "blocks": [
           {
-            "type": "paragraph",
-            "text": "PlanIt offers free features and optional Orbit access. The free version on Android and iOS requests non-personalized AdMob banners. Non-personalized ads do not use past behavior for ad selection, but advertising identifiers, cookies or equivalent storage, IP-derived coarse location, and technical data may still be used for frequency capping, aggregated reporting, fraud prevention, and delivery as explained in the Privacy Policy. Requesting non-personalized ads does not replace any consent or limited-data treatment required by local law. The app on Android and iOS refreshes Google's User Messaging Platform privacy status before requesting ads, displays a Google-rendered message when required, and exposes Google's ongoing advertising privacy options in Settings whenever the platform requires that entry point."
+            "type": "subheading",
+            "text": "Advertising and analytics"
           },
           {
             "type": "paragraph",
-            "text": "On mobile versions with the App analytics switch, you can use PlanIt without turning analytics on. See section 8 of the Privacy Policy for details."
+            "text": "The free Android and iOS apps request non-personalized AdMob banners. Google does not select them based on your past activity. It may use advertising identifiers, cookies or similar storage, approximate location derived from your IP address and technical data to deliver ads, limit repetition, compile aggregate reports and prevent fraud. Requirements for consent and limits on data use still apply. When the app starts with ads enabled, it asks Google’s User Messaging Platform to update your consent status. If the update fails, a previous decision may apply. Whether a form appears depends on the app, your region and your previous choices. Section 8 of the Privacy Policy explains which forms are available. PlanIt requests a banner only if Google’s platform permits it. Where Google requires ongoing access to ad privacy options, you can reopen them in Settings."
           },
           {
             "type": "paragraph",
-            "text": "The web app does not initialize optional Firebase Analytics until the user affirmatively accepts analytics in PlanIt's cookie notice. Rejecting analytics does not block core web features, and the choice can be changed through the persistent Cookie settings control. See the Cookie & Similar Technologies Policy."
-          },
-          {
-            "type": "paragraph",
-            "text": "PlanIt uses services from Google, Apple, Expo, ipify, OpenAI, RevenueCat and Paddle. Their availability and terms may affect individual features. This does not limit any responsibility we have under mandatory law. Voluntary contributions through the external Monobank link do not purchase Orbit or unlock features. The bank handles the payment under its own terms."
-          },
-          {
-            "type": "paragraph",
-            "text": "Before subscribing, check the seller, total price, currency, applicable taxes, billing period, renewal date and cancellation terms in the checkout or store. Availability depends on country, device and store. Orbit is supplied digitally to the signed-in account after purchase verification. There is no shipping fee. If you paid but cannot access Orbit, sign in with the same account, restore the purchase where available or contact us. Do not pay twice."
+            "text": "You can use PlanIt with analytics off. In the mobile apps, it stays off until you turn on “App analytics” in Settings. The web app does not start optional Firebase Analytics until you accept it in PlanIt’s cookie notice. Rejecting it does not block the main features, and you can change your choice in “Cookie settings” (on a wide screen, “Cookies”). For details, see section 8 of the Privacy Policy and the Cookie & Similar Technologies Policy."
           },
           {
             "type": "subheading",
-            "text": "PlanIt Orbit"
+            "text": "Third-party services"
           },
           {
             "type": "paragraph",
-            "text": "Free includes one weekly plan every seven days per account and 50 MiB of cloud storage. Saving that plan while signed in requires an internet connection. Guests can save one local plan per device every seven days. The basic focus timer and weekly summary are free. Orbit includes unlimited weekly planning, automatic replanning, advanced task tools, detailed study statistics, focus intervals linked to plan blocks, additional designs, 500 MiB of cloud storage and no banner ads on Android or iOS. Each file is limited to 20 MiB. A request can produce up to five task drafts. Check estimated times, edits, moves and reminders before relying on the plan. Device permissions and operating system restrictions can affect reminders."
+            "text": "PlanIt uses services from Google, Apple, Expo, ipify, OpenAI, RevenueCat and Paddle. Their availability and rules can affect individual features. This does not reduce the responsibility that the law requires of us. Voluntary support through the external Monobank link is not a payment for Orbit and does not unlock features. The bank handles that payment under its own terms."
+          },
+          {
+            "type": "subheading",
+            "text": "What is included in Free and Orbit"
           },
           {
             "type": "paragraph",
-            "text": "Subscriptions cover one PlanIt account and renew automatically every month until canceled. Sign in to the same PlanIt account to restore access. Deleting the app or account does not cancel the subscription. If you cancel renewal, you keep access through the paid period unless the seller revokes the purchase."
+            "text": "An Orbit subscription is optional. A free account includes 50 MiB of cloud storage and one weekly plan every seven days. You need an internet connection to save that plan while signed in. In Guest Mode you can save one plan locally per device every seven days. The basic focus timer and weekly summary are free."
           },
           {
             "type": "paragraph",
-            "text": "Where web subscriptions are available through Paddle.com, Paddle is the authorized reseller and Merchant of Record. Paddle processes payments, sends receipts and handles billing questions and refund requests. Check the currency and total including applicable taxes at checkout before confirming. Availability varies by country. Payment options also depend on your currency and device. Confirming a subscription authorizes Paddle to collect the first payment and charge you monthly until you cancel renewal. If a payment fails, Paddle may retry it or collect the outstanding balance when you update your payment method. The Paddle Buyer Terms (https://www.paddle.com/legal/buyer-terms) apply."
+            "text": "Orbit includes unlimited weekly planning, automatic replanning, advanced task features, detailed study statistics, a timer you can start from a plan block, more design options and 500 MiB of cloud storage. It removes banner ads on Android and iOS. Both plans allow up to 10 attachments per class or task, with a limit of 20 MiB per attachment."
           },
           {
             "type": "paragraph",
-            "text": "To change your payment method, view receipts or cancel renewal before the next charge, open the Paddle portal from PlanIt Orbit in the web app or from your subscription confirmation email. To remove a saved payment method in use, replace it first or wait for the subscription to end. Removing a card does not cancel renewal. Canceling renewal does not automatically issue a refund. You can request a refund through Paddle support (https://paddle.net/) under the Paddle Refund Policy (https://www.paddle.com/legal/refund-policy) and your statutory rights."
+            "text": "In one request, the assistant can suggest up to five task drafts. Check time estimates, changes, moved tasks and reminders before you rely on a plan. Whether a reminder arrives depends on permissions and on the limits of the operating system."
+          },
+          {
+            "type": "subheading",
+            "text": "Price and subscription"
           },
           {
             "type": "paragraph",
-            "text": "In the web app, you can request a full refund of your latest verified Orbit payment before or after cancellation. This includes the first payment and each monthly renewal. PlanIt automatically sends eligible requests to Paddle if our server receives them within 15 full days (360 hours) of payment, including the exact deadline. We use the time Paddle captured the payment and the time we first received your request, even if we verify it later. We review late or unclear cases manually. This process does not limit your statutory rights."
+            "text": "Our website and the “PlanIt Orbit” section of the app usually show the monthly price of Orbit. You always see it in the checkout form or store before you pay. Before you subscribe, check the seller, total price, currency, applicable taxes, billing period, renewal date and cancellation terms there. Availability depends on the country, device and store."
           },
           {
             "type": "paragraph",
-            "text": "Paddle decides whether to approve a refund. A full refund ends access for the refunded period. A request does not guarantee a refund or stop renewal. If you choose to stop renewal and request a refund together, confirm cancellation in Paddle. PlanIt saves a draft for 24 hours and submits it for review after verifying cancellation for that payment. If Paddle approves a full refund for the current period and your cancellation is still scheduled, PlanIt asks Paddle to end the subscription immediately. This does not remove your saved payment method or erase your payment history. If you choose to keep the subscription, future payments may continue. You can contact Paddle directly at any time, including about earlier payments."
+            "text": "A subscription covers one PlanIt account and renews automatically every month until you cancel renewal. Once the purchase has been verified, the account you subscribed from gets access to Orbit in digital form. There is no delivery charge. To restore access, sign in to the same PlanIt account. Offline access to local Orbit features lasts for up to 24 hours after the last successful check and ends earlier if your entitlement expires. Cloud features and subscription management require an internet connection. If you were charged but have no access, restore the purchase where this option is available or contact us. Do not pay a second time."
           },
           {
             "type": "paragraph",
-            "text": "If you subscribed through the App Store or Google Play, manage billing, cancel renewal or request a refund in that store. To restore a purchase, also sign in to the same store account."
+            "text": "Deleting the app or your account does not cancel your subscription. Once the server accepts your account deletion request, you lose the right to use Orbit through that account and access to the refund form in PlanIt. Submit a refund request first or contact the seller directly. If you turn off renewal and keep your account, you retain access until the end of the paid period unless the seller revokes the purchase or you choose immediate cancellation where available."
           },
           {
             "type": "paragraph",
-            "text": "If eligible, you can start a seven-day Orbit trial on Android, iOS or the web. On mobile, you need a version with a PlanIt Orbit section. If that section is missing, open the web app. Each verified PlanIt account can start the trial once. The seven days run from activation and end at the same time on every device. Switching platforms or reinstalling the app does not restart the trial. No card is required. The trial ends automatically without a charge. A paid subscription is a separate purchase through Paddle on the web, Apple on iOS or Google Play on Android, where offered. If you subscribe during the trial, the paid period begins immediately and unused trial days do not extend it. Closing checkout without paying leaves the trial end date unchanged."
+            "text": "We may raise the price of Orbit to reflect inflation, changes in taxes or exchange rates, or higher costs for servers, cloud storage, computing or AI services. We or the seller will notify you before you are charged the new price. The new price does not apply to a period you have already paid for, and you can cancel renewal before it takes effect. Where the law or the store’s rules require your agreement to a new price, it applies only after you agree."
+          },
+          {
+            "type": "subheading",
+            "text": "Payment in the web app"
           },
           {
             "type": "paragraph",
-            "text": "When Orbit ends you keep your schedules, tasks and access to existing files. If you exceed the free storage allowance, free up space or renew Orbit to upload new files to the cloud."
+            "text": "Where the web app offers a subscription through Paddle.com, it is sold by Paddle, our authorized reseller and Merchant of Record. Paddle takes payments, sends receipts and handles questions about billing and refunds. Before you confirm the purchase, check the currency and the amount with taxes on the checkout page. Availability depends on the country, and payment methods also depend on the currency and device. By confirming a subscription, you allow Paddle to take the first payment and then charge you every month until you cancel renewal. If a payment fails, Paddle may try again or collect the amount due when you update your payment method. The Paddle Buyer Terms (https://www.paddle.com/legal/buyer-terms) apply."
           },
           {
             "type": "paragraph",
-            "text": "AI usage limits. The assistant requires a verified account. The default limits are 3 completed responses for Free and 25 for Orbit in a 24-hour period starting with the first completed response. The app shows the applicable limit. A submission may combine up to five messages and five files and may be delivered later, including in the background. With “Dictate and send” active, starting a dictation can submit the transcript without further confirmation. Check proposed changes before applying them."
+            "text": "To change your payment method, view receipts or cancel renewal before the next charge, open the Paddle portal in the “PlanIt Orbit” section of the web app or from the email that confirms your subscription. To remove a saved payment method you are using for the subscription, replace it first or wait until the subscription ends. Removing a card does not cancel renewal. Cancel before the renewal date. Paddle may charge you as early as 00:00 UTC on that date."
+          },
+          {
+            "type": "subheading",
+            "text": "Refunds for payments in the web app"
           },
           {
             "type": "paragraph",
-            "text": "For cloud recognition, you can submit up to five images or one PDF or DOCX file per request. The total size limit is 15 MiB. Standard limits per 24 hours are 3 requests for guests, 10 for a free account and 20 for Orbit. Device and network limits also apply. A rejected or unreadable file may count towards the limit. Manual entry does not consume this allowance."
+            "text": "Canceling renewal does not automatically return your money. You can ask for a refund through Paddle support (https://paddle.net/). The Paddle Refund Policy (https://www.paddle.com/legal/refund-policy) and the rights the law gives you apply. If Orbit does not work properly, Paddle asks you to contact us first."
+          },
+          {
+            "type": "paragraph",
+            "text": "In the web app, open “PlanIt Orbit”, then “Billing with Paddle”, select “Request a refund” and choose a reason. Before or after canceling renewal, you can request a full refund of the latest verified payment, whether it was the initial charge or a monthly renewal. The form accepts one request per payment. If a request is declined, you can still contact Paddle directly."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt can forward your request automatically if the server first received it within 15 days (360 hours) of the successful charge recorded by Paddle. The deadline is inclusive, even if we verify the request later. The form shows the deadline when automatic forwarding is available. To qualify, the payment must cover a single eligible Orbit item paid in full in one charge, with no prior adjustments. We manually review late requests and cases that cannot be verified automatically, unless a previous request, refund or dispute prevents submission."
+          },
+          {
+            "type": "paragraph",
+            "text": "Paddle decides whether to grant a refund under its policy. For discretionary refunds, Paddle sets a separate deadline of 14 days from the transaction date and excludes cases of fraud or abuse. PlanIt’s review does not extend Paddle’s 14-day deadline. You may contact Paddle directly at any time. If we decline to forward a request after manual review, you will see that decision in the form. Asking for a refund does not guarantee payment or cancel renewal. The form does not send a notice of withdrawal to the seller. To exercise a statutory right of withdrawal, notify the seller as described below without waiting for our decision. Neither procedure limits your legal rights."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you also choose to cancel renewal, PlanIt saves a draft. Confirm the cancellation in Paddle immediately. RevenueCat must detect the cancellation for that payment no later than 24 hours after you submit the request. There may be a delay. If we verify a timely cancellation, the original submission time counts. When we check the draft, we delete it if the latest payment has changed or if the deadline has passed and we cannot verify a timely cancellation. A new request has its own submission time."
+          },
+          {
+            "type": "paragraph",
+            "text": "A full refund ends the access that payment covered. You may still have Orbit on other grounds. If you turned off renewal before sending the request in PlanIt or together with it, and Paddle approves a full refund for the current period while the cancellation is still scheduled, PlanIt asks Paddle to end the subscription at once. Your saved payment method and payment history stay with Paddle. If you keep the subscription, further charges can follow. You can contact Paddle directly at any time, including about earlier payments."
+          },
+          {
+            "type": "subheading",
+            "text": "App Store and Google Play"
+          },
+          {
+            "type": "paragraph",
+            "text": "If you subscribed in the App Store or Google Play, use the same store to manage payment, cancel renewal and request a refund. Apple may charge for renewal in the 24 hours before the new period starts. To avoid the charge, cancel earlier. In some regions Google Play lets you cancel immediately and request a partial refund. If you choose immediate cancellation, access ends at once. If more than 48 hours have passed since a Google Play purchase, Google directs refund requests to the developer, so write to planit.app.support@gmail.com. To restore a purchase, also sign in to the same store account."
+          },
+          {
+            "type": "subheading",
+            "text": "Right of withdrawal"
+          },
+          {
+            "type": "paragraph",
+            "text": "Consumers in the EU, EEA and UK generally have 14 days from the date of an online contract to withdraw without giving a reason. This usually applies to a new subscription, not each monthly renewal. Starting a digital service does not by itself end that right. For a paid service, the right may end on full performance if you expressly agreed to early performance and acknowledged that consequence. The seller may charge a proportionate amount for service already provided only if you expressly requested an early start and received the required information about withdrawal and payment. For paid digital content, the right may end when supply begins with your express consent and acknowledgment that you will lose the right. In the EU the seller must also give you the required confirmation in a form you can keep."
+          },
+          {
+            "type": "paragraph",
+            "text": "In the EU, when you exercise your right of withdrawal, the seller must refund what is due without undue delay and within 14 days of being informed. The seller must use the original payment method unless you expressly agree otherwise. You pay no fee for the refund."
+          },
+          {
+            "type": "paragraph",
+            "text": "Under Ukrainian law, the usual period for ending a distance service contract is 14 days from confirmation of the required information or, where confirmation is not required, from the date of the contract. Under Article 13 of Ukraine’s Law on Consumer Protection, if the confirmation fails to meet the legal requirements, you have 90 days from receipt. If the seller corrects it during that period, you have 14 days from receipt of the corrected confirmation. An exception may apply if you agreed to receive the service before that period ended, the service was provided and the confirmation informed you of this."
+          },
+          {
+            "type": "paragraph",
+            "text": "Canceling renewal alone does not communicate withdrawal. Send a clear notice of withdrawal to the seller before the deadline. Use the route for your purchase below."
+          },
+          {
+            "type": "bullet",
+            "text": "Paddle, in the web app. Open the Paddle portal from the link in your confirmation email or through paddle.net (https://paddle.net/). For eligible purchases, consumers in the EU have a withdrawal button there during the 14 days. If you do not see it, contact Paddle through the same site. Consumers elsewhere, including Ukraine, the UK and EEA countries outside the EU, can do the same."
+          },
+          {
+            "type": "bullet",
+            "text": "Apple, in the App Store. Where available, open Purchase History in your Apple Account, select the order, choose “Withdraw Transaction” and confirm on Apple’s website. Otherwise contact Apple directly. For example, in Ireland you have 14 days from the day you receive the receipt for the initial subscription. Check the terms for your country. See Apple’s terms (https://www.apple.com/legal/internet-services/itunes/ie/terms.html)."
+          },
+          {
+            "type": "bullet",
+            "text": "Google, in Google Play. Use Google’s refund page (https://support.google.com/googleplay/answer/2479637). In the EEA and the UK, Google’s terms say that you waive this right for digital content available to you immediately, but can withdraw from a contract for services within 14 days. In other countries, including Ukraine, the terms are different. Your legal rights still apply."
+          },
+          {
+            "type": "paragraph",
+            "text": "Any clear statement is enough. You can also use this form: “To (seller). I hereby withdraw from my contract for the PlanIt Orbit subscription. Ordered on (date). My name and address: (details). Date: (date).” Sign it if you send it on paper. If you do not know who sold you the subscription, write to us."
+          },
+          {
+            "type": "subheading",
+            "text": "If the service is missing or faulty"
+          },
+          {
+            "type": "paragraph",
+            "text": "You can contact PlanIt directly using the details in section 19. The refund form and the deadlines above do not limit claims for failure to supply the service or for defects. Depending on the circumstances, you may be entitled to delivery, correction at no cost, a proportionate price reduction or termination and a refund."
+          },
+          {
+            "type": "paragraph",
+            "text": "Where Ukraine’s Law on Digital Content and Digital Services applies, termination for nonconformity of a paid service requires a material defect. The provider must prove that a defect is minor if it relies on that ground. You can give notice electronically. The refund covers the period when the service failed to meet the requirements and the unused prepaid period."
+          },
+          {
+            "type": "paragraph",
+            "text": "The provider must make any price reduction or refund due under that law within a reasonable time, no later than 14 days after receiving the demand or notice of termination. Refunds are free of charge and use the original payment method unless you agree to a different method."
+          },
+          {
+            "type": "subheading",
+            "text": "Free trial"
+          },
+          {
+            "type": "paragraph",
+            "text": "Where offered, a verified PlanIt account can start one free seven-day Orbit trial on Android, iOS or the web. The trial is not available if the account has Orbit now, has already had a trial or a subscription, has a paused subscription or an unresolved billing problem, or has an unfinished purchase."
+          },
+          {
+            "type": "paragraph",
+            "text": "The seven days run from activation, and access ends at the same time on every device. Switching platforms or reinstalling the app does not give you a new trial. No card is required. The trial ends automatically, and nothing is charged."
+          },
+          {
+            "type": "paragraph",
+            "text": "A paid subscription is a separate purchase: through Paddle on the web, Apple on iOS or Google Play on Android, where offered. While the trial is running, you can subscribe only in the web app. On Android and iOS, purchase offers can appear once the trial ends. If you subscribe during the trial, the paid period begins immediately and the unused trial days are not added to it. If you close the checkout without paying, the trial ends on the same date as before."
+          },
+          {
+            "type": "subheading",
+            "text": "When Orbit ends"
+          },
+          {
+            "type": "paragraph",
+            "text": "When Orbit ends, you keep your schedules, tasks and access to existing files. Automatic replanning stops, and completing a repeating task no longer creates the next one. If you are over the free storage limit, free up space or renew Orbit before you upload new files to the cloud."
+          },
+          {
+            "type": "subheading",
+            "text": "Limits on AI features"
+          },
+          {
+            "type": "paragraph",
+            "text": "The assistant requires a verified account. The standard allowance is 3 completed replies for Free and 25 for Orbit. Each plan has a separate 24-hour period starting with its first completed reply. Check the app for your current limit. A request may include up to five messages and descriptions of up to five files. PlanIt may send it later, including in the background. If the messages are processed separately, each successful reply counts. A recovered reply does not count twice. “Dictate and send” sends the text without another confirmation. Review proposed changes before applying them."
+          },
+          {
+            "type": "paragraph",
+            "text": "For cloud recognition, one request can contain up to five images or one PDF or DOCX file. The total size must not exceed 15 MiB, and a PDF can have up to 10 pages. The standard limits per 24 hours are 3 requests for guests, 10 for a free account and 20 for Orbit. Your device has a limit too. An attempt with a rejected or unreadable file can count towards the limit. Entering a schedule by hand does not use the limit."
+          },
+          {
+            "type": "paragraph",
+            "text": "Besides personal limits, there are daily limits for one network, for all users together and for the total cost of AI. If many people share a network, for example at a school or in a dormitory, or if demand is high, we may refuse a request even though you have not used your own limit. Orbit does not raise these shared limits. Such a refusal does not count towards your personal limit."
           }
         ]
       },
@@ -945,79 +1221,87 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "You must not, and must not help another person to:"
+            "text": "You must not do any of the following or help another person to do it:"
           },
           {
             "type": "bullet",
-            "text": "use the Service or content in violation of law, another person's rights, or these Terms;"
+            "text": "use the Service or content in breach of the law, other people’s rights or these Terms;"
           },
           {
             "type": "bullet",
-            "text": "impersonate another person, create deceptive accounts, or submit false verification information;"
+            "text": "pretend to be someone else, create deceptive accounts or give false information for verification;"
           },
           {
             "type": "bullet",
-            "text": "use a profile photo or name to show sexual content involving minors, or other illegal, sexual, violent or hateful content, or file false reports about another person's photo;"
+            "text": "use a profile photo or name to show sexual content involving minors or any other unlawful, sexual, violent or hateful content, or send false reports about another person’s photo;"
           },
           {
             "type": "bullet",
-            "text": "access another user's private account, files, devices, or data without authorization;"
+            "text": "access another person’s private account, files, devices or data without permission;"
           },
           {
             "type": "bullet",
-            "text": "systematically enumerate or guess share codes, scrape the Service, bypass access controls, or probe infrastructure without prior written authorization;"
+            "text": "systematically try out or guess share codes, scrape the Service, get around access controls or probe its infrastructure without prior written permission;"
           },
           {
             "type": "bullet",
-            "text": "upload malware, harmful code, unlawfully obtained content, or material that infringes privacy, confidentiality, intellectual-property, or other rights;"
+            "text": "upload malware or harmful code, unlawfully obtained content or material that violates privacy, confidentiality, intellectual property or other rights;"
           },
           {
             "type": "bullet",
-            "text": "interfere with, overload, disrupt, or evade limits of the Service or its providers;"
+            "text": "interfere with, overload or disrupt the Service or its providers, or evade their limits;"
           },
           {
             "type": "bullet",
-            "text": "use automated means to create abusive traffic, advertising fraud, or disproportionate load; or"
+            "text": "use automated tools for abusive traffic, advertising fraud or disproportionate load;"
           },
           {
             "type": "bullet",
-            "text": "reverse engineer or circumvent technical protections except where applicable law or the license governing a relevant third-party component expressly allows it."
+            "text": "reverse engineer the Service or get around its technical protection, except where the law or the license of the third-party component concerned expressly allows it."
           },
           {
             "type": "paragraph",
-            "text": "Good-faith security reports should be sent to planit.app.support@gmail.com before public disclosure. This contact does not itself authorize testing."
+            "text": "Send good-faith reports about vulnerabilities to planit.app.support@gmail.com before you make them public. The fact that this contact exists does not give permission for testing."
           }
         ]
       },
       {
-        "title": "11. Updates, changes, limits, and availability",
+        "title": "11. Updates, changes, limits and availability",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "We may add, change, limit, suspend, or remove features to improve the Service, address security or legal requirements, manage cost or capacity, or respond to provider changes. We may distribute code or content updates through app stores or Expo Application Services. An update may be required to continue using online features."
+            "text": "We may add, change, limit, suspend or remove features to improve the Service, meet security or legal requirements, manage costs or capacity, or respond to changes made by providers. Updates to code or content can be delivered through app stores or Expo Application Services. You may need an update to go on using online features."
           },
           {
             "type": "paragraph",
-            "text": "We may apply reasonable limits to file type, file size, storage, number of records, share duration, notifications, traffic, or devices. Current technical limits may change. We will provide notice of material adverse changes where reasonably possible and legally required."
+            "text": "Where required by law, we tell you about and supply the updates needed to keep the Service in conformity with the contract, including security updates, throughout the service period or for any longer period the law requires."
           },
           {
             "type": "paragraph",
-            "text": "We do not promise that the Service, any feature, or compatibility with a particular device or operating system will continue indefinitely. If the Service is discontinued, we will use reasonable efforts to give notice and a practical opportunity to retrieve user-controlled content when feasible."
+            "text": "We may set and adjust reasonable limits on file types and sizes, storage, record counts, sharing periods, notifications, traffic and devices. We give advance notice of changes that adversely affect your use of the Service unless urgent action is lawful and necessary for security or required by law. Mandatory notice requirements still apply."
+          },
+          {
+            "type": "paragraph",
+            "text": "Where consumer law requires it, we make changes at no extra cost. If a change has more than a minor adverse effect on access or use, we explain the change, its date, its effects and your options in advance in a form you can keep. You may terminate the contract free of charge within 30 days of receiving that notice or of the change taking effect, whichever is later. An exception may apply if you can keep using a conforming, unchanged version at no extra cost. You retain any right to a refund for unused paid access."
+          },
+          {
+            "type": "paragraph",
+            "text": "We do not promise that the Service, individual features or support for a particular device or operating system will last indefinitely. If we decide to close the Service, we tell you in advance by email or in the Service and give you time to export your content, unless the law or a serious security threat requires us to stop at once. Your legal rights for a paid period stay in place."
           }
         ]
       },
       {
-        "title": "12. Reliance, notifications, synchronization, and backups",
+        "title": "12. Reliance, notifications, sync and backups",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "PlanIt is a convenience tool and is not the authoritative source for school, work, travel, examination, meeting, deadline, or emergency information. Verify important information with the responsible institution or person. Do not rely on a push notification as the only reminder for a critical event."
+            "text": "PlanIt is an aid. It is not an official or decisive source of information about studies, work, travel, exams, meetings, deadlines or emergencies. Check important information with the institution or person responsible. Do not rely on a push notification as your only reminder of a critical event."
           },
           {
             "type": "paragraph",
-            "text": "Local and cloud data can be delayed, conflicted, lost, duplicated, or corrupted because of network failure, device clocks and time zones, unsupported versions, bugs, storage limits, user action, account access changes, or third-party outages. Maintain independent copies of information whose loss would cause harm. Test imports or shared copies before relying on them."
+            "text": "Local and cloud data can arrive late, conflict, be lost, duplicated or damaged. Causes include network failures, device clocks and time zones, unsupported versions, errors, storage limits, actions by users, changes in account access and outages at third parties. Keep independent copies of information whose loss could cause harm. Check imported and shared copies before you use them."
           }
         ]
       },
@@ -1027,29 +1311,33 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Our Privacy Policy explains how PlanIt processes personal data. You must have a lawful basis to process other people’s data. The restrictions in sections 6 and 7 apply even if you have additional safeguards in place. If other rules apply to your data, assess the risks and put the required safeguards in place before using PlanIt."
+            "text": "The Privacy Policy explains how PlanIt processes personal data. You need a lawful basis to process data about other people. Extra protective measures of your own do not lift the restrictions in sections 6 and 7. If special requirements apply to your data, assess the risks and arrange suitable protection before you start working with PlanIt."
           }
         ]
       },
       {
-        "title": "14. Suspension, termination, and account deletion",
+        "title": "14. Suspension, termination and account deletion",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "You may stop using PlanIt at any time. Account deletion is described on the Account Deletion page. Deleting the app does not by itself delete a cloud account, and deleting a cloud account does not remotely erase local or recipient-controlled copies."
+            "text": "You can stop using PlanIt at any time. For instructions on deletion, see the Account Deletion page. Uninstalling the app does not in itself delete a cloud account. Deleting a cloud account does not remotely erase local copies or copies held by recipients."
           },
           {
             "type": "paragraph",
-            "text": "After recent verification and confirmation, an accepted request blocks ordinary account access and starts irreversible cleanup. The server can continue after you close the app. If Apple is linked, the website requires Apple verification. The app allows another linked method if Apple verification is unavailable. In that case, remove PlanIt from your Apple Account settings afterwards. The deletion record, receipts, security logs, refund cases and other exceptions are described in the Privacy Policy. Cancel Orbit separately through the seller."
+            "text": "After you verify your identity and confirm the deletion, an accepted request blocks normal access to the account and starts a cleanup that cannot be reversed. The server can go on with it after you close the app. If Apple is linked to the account, the website requires you to confirm through Apple. The app also requires Apple verification when Apple is linked and the check is available. If Apple verification is unavailable in the app, you may confirm through another sign-in method already linked to your account. If you use that option, remove PlanIt in your Apple Account settings after deletion. Records of the deletion and its acceptance, security logs, refund cases and other exceptions are described in the Privacy Policy. Cancel Orbit separately with the seller."
           },
           {
             "type": "paragraph",
-            "text": "We may restrict or suspend access when reasonably necessary to address a material breach, security threat, unlawful activity, provider or legal requirement, risk to other users, or serious operational harm. Where appropriate, we will provide notice and an opportunity to correct the issue. We may terminate an account for an uncured material breach or when continued service would be unlawful or unsafe."
+            "text": "We may restrict or suspend access when this is reasonably necessary because of a material breach, a security threat, unlawful activity, a requirement of a provider or the law, a risk to other users or serious operational harm. Where appropriate, we tell you about the problem and give you an opportunity to fix it. You can ask us to explain the decision, to review it and to give you a copy of your content. We may close an account because of a material breach that has not been fixed or if continuing to provide the Service would be unlawful or unsafe. Restricting or closing an account does not cancel Orbit. If you do not want to keep paying, cancel renewal with the seller. You keep your legal rights to money for a paid period you could not use."
           },
           {
             "type": "paragraph",
-            "text": "On termination, your license to use the Service ends. Provisions that by their nature should survive—such as ownership, lawful content licenses for residual copies, disclaimers, liability limits, dispute terms, and accrued rights—will survive."
+            "text": "Where applicable law gives you this right after termination, you may ask us to provide the content you supplied or created when using the Service, other than personal data. Where required by law, we stop using such content, subject to the exceptions the law allows. Unless a statutory exception applies, we provide the content you request free of charge, within a reasonable time and in a commonly used, machine-readable format. To avoid losing content, request a copy before deleting your account. Section 13 of the Privacy Policy covers access to personal data."
+          },
+          {
+            "type": "paragraph",
+            "text": "When the agreement ends, your license to use the Service ends too. Provisions that by their nature should continue stay in force. These include provisions on ownership, lawful licenses for remaining copies of content, disclaimers, limits of liability, disputes and rights that have already arisen."
           }
         ]
       },
@@ -1059,11 +1347,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "To the maximum extent permitted by law, the Service is provided “as is” and “as available.” We do not warrant that it will be uninterrupted, error-free, secure against every threat, compatible with every device, or that data will never be lost. We do not warrant the accuracy of user-entered or third-party content."
+            "text": "To the maximum extent permitted by law, the Service is provided “as is” and “as available”. We do not guarantee that it will work without interruptions or errors, be protected against every threat, be compatible with every device or never lose data. We cannot guarantee the accuracy of user content, third-party information or AI results. AI can make mistakes, so check its drafts before you rely on them."
           },
           {
             "type": "paragraph",
-            "text": "Some jurisdictions do not permit certain warranty exclusions. Nothing in these Terms excludes an express warranty or statutory consumer guarantee that cannot lawfully be excluded."
+            "text": "You retain all express warranties and statutory consumer guarantees that the law in your jurisdiction protects against exclusion."
           }
         ]
       },
@@ -1073,15 +1361,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "To the maximum extent permitted by law, PlanIt will not be liable for indirect, incidental, special, exemplary, punitive, or consequential loss; lost profits, opportunity, goodwill, or data; missed classes, appointments, meetings, or deadlines; or harm caused by user content, recipient actions, connectivity, synchronization conflicts, device failure, third-party services, or events beyond reasonable control."
+            "text": "The following exclusions apply only to the extent permitted by law. PlanIt is not liable for indirect, incidental, special, exemplary, punitive or consequential damages, loss of profits, opportunities, goodwill or data, or missed classes, appointments, meetings or deadlines. The same applies to harm caused by user content, actions of recipients, connection problems, sync conflicts, device faults, third-party services or events beyond our reasonable control, such as war, power cuts or network outages."
           },
           {
             "type": "paragraph",
-            "text": "Where liability may lawfully be limited, PlanIt's aggregate liability arising from the Service will not exceed the amount you paid directly for the Service during the 12 months before the event giving rise to the claim or any higher minimum amount that applicable law requires. This limitation does not apply to liability that law does not allow us to limit or exclude, including where applicable liability for fraud, willful misconduct, gross negligence, death or personal injury caused by negligence, or violation of non-waivable consumer or data-protection rights."
+            "text": "Where the law permits a limit, PlanIt’s total liability in connection with the Service is capped at the amount you paid for Orbit in the 12 months before the event giving rise to your claim. Payments through Paddle, Apple and Google all count. If the law sets a higher minimum, that amount applies."
           },
           {
             "type": "paragraph",
-            "text": "You are responsible, to the extent permitted by law, for losses and reasonable costs resulting from your unlawful content, willful misuse of the Service, or material violation of another person's rights. This does not require a consumer to indemnify PlanIt for PlanIt's own wrongdoing or for matters that cannot lawfully be shifted to the user."
+            "text": "These exclusions and limits do not apply to liability that the law prohibits us from excluding or limiting. Depending on the law that applies, this includes liability for fraud, willful misconduct, gross negligence, death or personal injury caused by negligence, and violations of consumer or data protection rights that cannot be waived."
+          },
+          {
+            "type": "paragraph",
+            "text": "If the Service is missing, faulty or differs from its description, you retain your legal rights as a consumer to have it corrected, pay a lower price or get your money back. This also applies to free features where the law grants you those rights."
+          },
+          {
+            "type": "paragraph",
+            "text": "Within the limits of the law, you are responsible for losses and reasonable costs caused by your unlawful content, deliberate misuse of the Service or a material violation of another person’s rights. This does not require a consumer to compensate PlanIt for losses caused by PlanIt’s own wrongdoing, or to take on liability that the law does not allow to be shifted to the user."
           }
         ]
       },
@@ -1091,15 +1387,15 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "These Terms are governed by the laws of Ukraine, without regard to conflict-of-law rules. This choice does not deprive a consumer of mandatory protections or access to courts provided by the law of the consumer's habitual residence."
+            "text": "These Terms are governed by the law of Ukraine, without regard to its conflict-of-law rules. This choice does not deprive a consumer of the mandatory protection or access to courts provided by the law of the place where they usually live."
           },
           {
             "type": "paragraph",
-            "text": "You may send a complaint to planit.app.support@gmail.com describing the problem and the remedy you seek. For a payment issue, identify the seller, purchase date and transaction reference. Do not send a password or full card details. Contacting us is optional and does not limit your right to withdraw from a contract, obtain performance, correction, a price reduction or a refund, or seek help from a consumer authority or court where the law provides those remedies."
+            "text": "You can send a complaint to planit.app.support@gmail.com. Describe the problem and state what you want. If it concerns a payment, name the seller, the purchase date and the transaction number. Do not send your password or full card details. Writing to us first is voluntary. It does not limit your legal rights to withdraw from the contract, to demand that the service be provided or faults corrected, to ask for a lower price or a refund, or to turn to a consumer protection authority or a court."
           },
           {
             "type": "paragraph",
-            "text": "If any provision is unenforceable, it will be limited to the minimum extent necessary, and the remaining provisions remain effective. Failure to enforce a provision is not a waiver. You may not transfer these Terms without our consent; we may transfer them as part of a legitimate business reorganization if your rights are not materially reduced."
+            "text": "If a provision cannot be enforced, it is limited only as far as necessary, and the other provisions stay in force. If we do not enforce a provision, this does not mean that we give up the right to enforce it. You may not transfer your rights and obligations under these Terms without our consent. We may transfer them as part of a lawful business reorganization if your rights are not reduced. We tell you about the transfer in advance."
           }
         ]
       },
@@ -1109,7 +1405,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "We may revise these Terms to reflect changes to the Service, law, providers, security, or business operations. We will update the date above and provide additional notice for material changes. Where law requires, we will request renewed acceptance. Changes apply prospectively; continued use after valid notice constitutes acceptance only to the extent permitted by law."
+            "text": "We may revise these Terms when the Service, the law, our providers, security needs or our business changes. We publish the new version here with a new date and version number. We announce material changes before they take effect in at least one more way: on the website, by email or in the Service. We say when they start to apply. If you do not agree, you can end the agreement before that date. Where the law requires it, we ask you to accept the Terms again. Changes apply to the future. Going on using the Service after proper notice counts as acceptance only as far as the law allows."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you do not agree with a change, you can stop using the Service, cancel the renewal of Orbit and delete your account. This does not limit your legal rights to a refund."
           }
         ]
       },
@@ -1119,11 +1419,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Service provider — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk."
+            "text": "The Service Provider is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk."
           },
           {
             "type": "paragraph",
-            "text": "Registered address — 2 Hirska Street, Brodetske, Khmilnytskyi District (formerly Koziatynskyi District), Vinnytsia Region, 22115, Ukraine."
+            "text": "Registered address: 2 Hirska Street, Brodetske, Khmilnytskyi District (formerly Koziatynskyi District), Vinnytsia Region, 22115, Ukraine."
           },
           {
             "type": "link",
@@ -1132,11 +1432,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "For support, complaints and legal notices, email planit.app.support@gmail.com. Website: planitflow.com (https://planitflow.com)."
+            "text": "For support, complaints and legal notices, write to planit.app.support@gmail.com. Website: planitflow.com (https://planitflow.com)."
           },
           {
             "type": "paragraph",
-            "text": "If a translated version is provided, the English version controls to the extent permitted by law unless the translated version expressly states otherwise. Mandatory local-language and consumer rules remain unaffected."
+            "text": "These Terms are available in English and Ukrainian. If the versions differ, the English one takes precedence where the law allows it, but a consumer can always rely on the version that is more favorable to them. Mandatory rules on language and consumer rights stay in force."
           }
         ]
       }
@@ -1148,11 +1448,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Cookie Policy",
     "summary": "Your choices at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "December 25, 2026",
-    "version": "1.8",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "December 26, 2026",
+    "version": "1.10",
     "type": "cookies",
-    "effectiveDateLine": "Effective and last updated: December 25, 2026",
+    "effectiveDateLine": "Effective and last updated: December 26, 2026",
     "sourceFile": "content/legal/cookies.mdx",
     "sections": [
       {
@@ -1161,27 +1461,27 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "PlanIt uses strictly necessary browser storage to keep you signed in, remember settings, save requested local schedules, protect the Service, and cache attachments you choose to use."
+            "text": "PlanIt uses browser storage to keep you signed in, protect the Service and save your settings, local schedules and files. It also caches attachments you use."
           },
           {
             "type": "bullet",
-            "text": "Firebase Analytics on the PlanIt web app is optional. It is not initialized unless you select Accept analytics."
+            "text": "Firebase Analytics is optional in the PlanIt web app. It starts only after you select Accept analytics."
           },
           {
             "type": "bullet",
-            "text": "Selecting Reject analytics does not prevent access to PlanIt's core features. Accept and reject controls are presented together without a preselected analytics choice."
+            "text": "If you select Reject analytics, you can still use all of PlanIt’s main features. Both buttons appear together. Neither is preselected."
           },
           {
             "type": "bullet",
-            "text": "Your analytics choice is stored without a unique consent identifier for up to 365 days. You can change it at any time through the persistent Cookie settings control in the web app."
+            "text": "Your choice is valid for up to 365 days. It has no unique consent ID. You can change it under Cookie settings in the web app (section 3). Withdrawing consent stops further analytics collection there. Cookies that Google Analytics has already set for the shared domain may remain until they expire or you delete them."
           },
           {
             "type": "bullet",
-            "text": "The PlanIt website at planitflow.com asks separately. Its Firebase Analytics runs only on the English and Ukrainian home pages after you select Accept analytics there, and you can change that choice through Cookie preferences in the website footer."
+            "text": "The website at planitflow.com asks for separate consent. It uses Firebase Analytics only on the English and Ukrainian home pages and only after you select Accept analytics on the website. To change your choice, select Cookie preferences in the website footer."
           },
           {
             "type": "bullet",
-            "text": "PlanIt does not enable Analytics on its legal pages. The account deletion form uses Firebase and temporary browser storage to verify your identity and check whether your request was accepted."
+            "text": "PlanIt does not run analytics on the website’s legal pages. The account deletion form uses Firebase and temporary browser storage to verify your identity and check whether PlanIt accepted your request."
           }
         ]
       },
@@ -1191,19 +1491,19 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "This Policy explains how the PlanIt web application and PlanIt-hosted pages use cookies and related technologies that store information on, or access information from, a browser or device. Related technologies include local storage, session storage, IndexedDB, browser cache, SDK identifiers, and temporary authentication state."
+            "text": "This Policy explains how the PlanIt web app and pages hosted by PlanIt store and access information in your browser or on your device. It covers cookies, local storage, session storage, IndexedDB, the browser cache, SDK identifiers and temporary sign-in data."
           },
           {
             "type": "paragraph",
-            "text": "The website at planitflow.com and the web app at app.planitflow.com keep separate choices in local storage. Cookies set for the parent domain may also be available on its subdomains. A choice on one site does not enable analytics on the other."
+            "text": "The website at planitflow.com and the web app at app.planitflow.com save your choices separately in local storage. Consent given on one applies only there. By default, Google Analytics sets cookies for the shared domain planitflow.com. If you allow analytics in both places, both can use the same cookies."
           },
           {
             "type": "paragraph",
-            "text": "The controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact planit.app.support@gmail.com."
+            "text": "The controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Write to planit.app.support@gmail.com."
           },
           {
             "type": "paragraph",
-            "text": "This Policy supplements the Privacy Policy. The Privacy Policy explains the personal data processed through PlanIt, purposes and legal bases, recipients, international transfers, retention, security, and your rights. Server-side databases, hosting logs, and files stored in Firebase are not browser cookies, although related requests may involve identifiers described here."
+            "text": "This Policy supplements the Privacy Policy, which explains what personal data PlanIt processes and why, the legal bases for processing, who receives the data, international transfers, retention periods, security and your rights. Server databases, hosting logs and files stored in Firebase are separate from browser cookies. Requests to those services may include the identifiers described here."
           }
         ]
       },
@@ -1213,31 +1513,31 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Cookies are small text values associated with a website and stored by a browser. First-party cookies belong to the website you visit; third-party cookies belong to another domain."
+            "text": "Cookies are short pieces of text a browser stores for a website. First-party cookies belong to the site you visit. Third-party cookies belong to another domain."
           },
           {
             "type": "bullet",
-            "text": "Local storage stores key/value data for an origin and normally remains after the browser is closed until the website or user removes it."
+            "text": "Local storage holds keys and their corresponding values separately for each origin (protocol, domain and port). They generally remain after you close the browser until you or the site delete them."
           },
           {
             "type": "bullet",
-            "text": "Session storage is normally limited to the current browser tab or session."
+            "text": "Session storage usually lasts until you close the tab or end the browser session."
           },
           {
             "type": "bullet",
-            "text": "IndexedDB is a browser database used for larger or structured records such as cached files and certain Firebase SDK state."
+            "text": "IndexedDB is a browser database for larger or structured records, including cached files and some Firebase SDK data."
           },
           {
             "type": "bullet",
-            "text": "Browser cache can retain static application files to improve performance. Cache behavior and expiry may be controlled by the browser and hosting response headers."
+            "text": "The browser cache can store static app files so that the app loads faster. The browser and the hosting service’s response headers determine which files stay in the cache and for how long."
           },
           {
             "type": "bullet",
-            "text": "SDK or installation identifiers are values generated by a software provider to distinguish an app installation or browser instance. They can perform a cookie-like function even when they are not stored in a cookie."
+            "text": "SDK or installation identifiers let software providers distinguish between installations or browsers. These identifiers can serve the same purpose as cookies even when stored elsewhere."
           },
           {
             "type": "paragraph",
-            "text": "Privacy rules can apply to all of these technologies, not only files literally named “cookies.”"
+            "text": "Privacy rules may apply to any of these technologies, whatever the storage method."
           }
         ]
       },
@@ -1247,43 +1547,43 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "When the PlanIt web app has no current choice for your browser, optional Firebase Analytics remains off and a notice offers Reject analytics and Accept analytics at the same level. Merely scrolling, closing a browser tab, or continuing to use PlanIt is not treated as analytics consent. There is no preselected analytics option."
+            "text": "If your browser has no valid choice saved for the web app, Firebase Analytics stays off. The notice presents Reject analytics and Accept analytics on equal terms. Neither is preselected. Scrolling, closing the tab or continuing to use PlanIt does not count as consent."
           },
           {
             "type": "paragraph",
-            "text": "If you accept, PlanIt enables Firebase Analytics and analytics storage. Advertising storage, advertising user data and ad personalization remain disabled in the web consent settings. If you decline at first use, PlanIt does not initialize Analytics. If you withdraw consent later, PlanIt disables collection for that site. Storage needed for the features you request continues to work."
+            "text": "If you accept, PlanIt enables Firebase Analytics and storage for analytics. The settings for ad storage, use of your data for advertising and ad personalization remain off. If you reject analytics at the outset, PlanIt does not start it. If you later withdraw consent, PlanIt stops collecting analytics data where you withdrew it. Storage for the features you use continues to work."
           },
           {
             "type": "paragraph",
-            "text": "Where EU ePrivacy rules or the UK Privacy and Electronic Communications Regulations apply, PlanIt relies on consent before using or accessing optional Analytics technologies. Where Analytics also processes personal data under the GDPR or UK GDPR, the corresponding legal basis is consent. Strictly necessary storage does not rely on cookie consent; related personal-data processing may instead be necessary to provide the requested Service, protect the Service and users, or meet legal obligations, as described in the Privacy Policy. Accepting PlanIt's Terms, creating an account, or choosing Guest Mode is not Analytics consent."
+            "text": "Where the EU ePrivacy rules or the UK Privacy and Electronic Communications Regulations apply, PlanIt asks for consent before it stores or reads information for optional analytics. Consent is also the legal basis for processing personal data for analytics under the GDPR or UK GDPR. Strictly necessary storage does not require cookie consent. As the Privacy Policy explains, we may need to process the associated personal data to provide the Service you requested, protect the Service and its users or meet legal obligations. Accepting the Terms, creating an account or using Guest Mode does not give PlanIt consent to analytics."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt stores the choice in planit_cookie_consent_v1 for up to 365 days. The record contains only the record format version, whether analytics was accepted or rejected, the time of the choice, and its expiry; it does not contain an account ID, email address, random consent ID, or advertising identifier. If browser storage is unavailable, the choice may apply only to the current page and may need to be made again."
+            "text": "In the web app, your choice is valid for up to 365 days. The planit_cookie_consent_v1 record contains only the format version, your decision to accept or reject analytics and the time of your decision and its expiry. It contains no account ID, email address, random consent ID or advertising ID. If the browser cannot save your choice, it may apply only to the current page. You may need to choose again on your next visit."
           },
           {
             "type": "paragraph",
-            "text": "You can withdraw or grant analytics consent at any time through Settings → Cookie Settings in the web app. Withdrawal disables future PlanIt Analytics collection and attempts to remove first-party Google Analytics cookies accessible to the current origin. It does not retroactively erase lawfully collected records already held by Google; see the Privacy Policy for deletion and objection rights."
+            "text": "To give or withdraw consent in the web app, sign in or continue as a guest. In Settings, select Cookie settings (Cookies on wide screens). You can also withdraw consent without signing in or entering Guest Mode. First export any local schedules and save the files you need, as clearing site data can delete them. Then clear the site data for app.planitflow.com and reload the page. When the web app has no valid consent or you withdraw it, the app checks the names of accessible cookies and tries to delete analytics cookies for app.planitflow.com. Cookies set for the shared domain planitflow.com, including _ga and _ga_*, can remain until they expire or you delete them (section 7). Withdrawal does not erase data Google lawfully collected earlier. The Privacy Policy explains your right to erasure and your right to object to processing."
           },
           {
             "type": "paragraph",
-            "text": "The PlanIt website shows a similar notice on its English and Ukrainian home pages, with Reject analytics and Accept analytics at the same level and no preselected option. It stores the choice in planit-cookie-consent for up to 365 days; the record contains only whether analytics was accepted or rejected, a format version, and the time of the choice. You can change it at any time through Cookie preferences in the website footer. Withdrawal disables future website Analytics collection; it does not retroactively erase records already held by Google."
+            "text": "On the website’s English and Ukrainian home pages, the notice offers Reject analytics and Accept analytics on equal terms. Neither option is preselected. The website saves your choice in planit-cookie-consent. It is valid for up to 365 days. The record contains only your choice, the format version and the time of your decision. To change it, select Cookie preferences in the website footer. Withdrawing consent stops analytics collection on the website. The website does not delete existing Google Analytics cookies or records Google already holds."
           }
         ]
       },
       {
-        "title": "4. Strictly necessary and requested-function storage",
+        "title": "4. Strictly necessary storage and storage for requested features",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The following technologies support security, authentication, remembering your privacy choice, or features you explicitly request. Blocking them may sign you out, remove local schedules or preferences, prevent attachment caching, or make parts of the Service unavailable."
+            "text": "The technologies listed below protect the Service, keep you signed in, remember your privacy choices or support features you request. Blocking them can sign you out, erase local schedules and settings, prevent attachment caching or make some features unavailable."
           },
           {
             "type": "tableRow",
             "cells": [
               "Technology or key",
-              "Type / party",
+              "Type and owner",
               "Purpose",
               "Typical duration"
             ]
@@ -1292,36 +1592,45 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "planit_cookie_consent_v1",
-              "Local storage; first party",
-              "Remembers acceptance or rejection so PlanIt respects the choice and does not repeatedly ask.",
-              "Up to 365 days, or until changed or browser site data is cleared."
+              "Local storage; web app",
+              "Saves your analytics choice so the web app can apply it without asking again.",
+              "Valid for up to 365 days unless you change your choice or clear site data sooner."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "firebase:authUser:*, firebaseLocalStorageDb / firebaseLocalStorage, and related Firebase Auth state",
-              "Local storage and IndexedDB; Google Firebase acting for PlanIt",
-              "Keeps a user securely signed in across tabs and browser restarts and refreshes authentication tokens. The key suffix depends on the Firebase project and app instance.",
-              "Until explicit sign-out, account deletion, SDK invalidation, or clearing browser site data."
+              "firebase:authUser:*, firebaseLocalStorageDb / firebaseLocalStorage and related Firebase Auth state",
+              "Local storage and IndexedDB; Google Firebase on behalf of PlanIt",
+              "Keeps you signed in across tabs and browser restarts and lets Firebase renew your sign-in tokens. The key suffix depends on the Firebase project and app instance.",
+              "Until you sign out, delete your account or clear site data, or the SDK ends the session."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "guest_schedule, user_schedule_<uid>, app_device_settings, planit.appIcon",
-              "Local storage, web app",
-              "Schedules, pending edits, recovery copies, recognition history, language, theme and icon.",
-              "Until replaced, removed by the relevant cleanup or cleared in browser settings. Signing out can leave local copies."
+              "guest_schedule, user_schedule_<uid>",
+              "Local storage; web app",
+              "Local schedules, unsaved changes, recognition history and recovery copies. Related keys use suffixes such as.mirror,.backup,.pending,.recovery,.recognition and.chunks.*.",
+              "Until replaced or removed during cleanup, or until you clear site data. Signing out can leave local copies on the device. Account cleanup leaves Guest Mode data intact."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "app_device_settings, planit.appIcon",
+              "Local storage; web app",
+              "Your language, theme, other device settings and choice of app icon.",
+              "Until you change these settings or clear site data. When you delete your account in the web app, PlanIt tries to clear the device settings. Your choice of app icon remains."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_attachment_cache_v1 / attachments",
-              "IndexedDB; first party",
-              "Caches attachment blobs that a user accesses so previews and repeat access can work efficiently.",
-              "Until the cache entry is replaced or deleted, current-device account cleanup runs, or browser site data is cleared."
+              "IndexedDB; web app",
+              "Files saved only on this device and copies of opened attachments. PlanIt also caches files you select for the assistant before you send a message. PlanIt has no cloud copy of a file you keep only on this device.",
+              "Until deleted, replaced or cleared with site data. PlanIt tries to remove cached assistant attachments once they are no longer needed. During account cleanup, it tries to remove files it can link to the account. Copies used only in the assistant can remain in the cache even after account cleanup."
             ]
           },
           {
@@ -1329,119 +1638,218 @@ export const LEGAL_DOCUMENTS = {
             "cells": [
               "firebase-heartbeat-database / firebase-heartbeat-store",
               "IndexedDB; Google Firebase SDK",
-              "Stores limited Firebase SDK/platform and daily heartbeat information used in service request headers for compatibility and operational reliability.",
-              "At most 30 daily entries are queued; entries are cleared as headers are transmitted or when site data is cleared."
+              "The SDK adds limited platform and Firebase SDK information and daily service signals to request headers for compatibility and reliability. To test IndexedDB, the SDK briefly creates and then deletes an empty database named validate-browser-context-for-indexeddb-analytics-module. This check does not enable analytics.",
+              "The queue holds up to 30 daily entries. The SDK removes them after sending them in request headers. Clearing site data also removes them."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "Temporary OAuth popup state and provider session technologies",
-              "Local/session storage or provider cookies; Firebase, Google, or Apple",
-              "Prevents request forgery, correlates a sign-in/linking attempt, and completes Google or Apple authentication that the user actively starts.",
-              "PlanIt/Firebase temporary state normally lasts for the authentication flow. Provider cookies follow the provider's own settings and policy."
+              "firebase-app-check-database / firebase-app-check-store",
+              "IndexedDB; Google Firebase SDK",
+              "A short-lived token helps verify that requests for database access, file storage and sign-in come from the PlanIt web app. Recognition, the assistant and the admin panel use separate single-use tokens that the web app does not save.",
+              "The SDK creates the database when verification starts. A stored token is valid for up to seven days. The database remains until you clear site data."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "_GRECAPTCHA, rc::a, rc::c, _grecaptcha",
+              "Cookie, local storage and session storage of google.com; _grecaptcha is in the local storage of the web app; Google reCAPTCHA Enterprise",
+              "Google assesses how likely a request is to come from a person or from automated traffic. This security check runs independently of your analytics choice.",
+              "The cookie usually lasts about 180 days. rc::a may remain until you clear site data for google.com. rc::c normally lasts for the tab session. _grecaptcha may remain until you clear site data for app.planitflow.com."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "Temporary OAuth window data and the provider’s session technologies",
+              "Local or session storage or provider cookies; Firebase, Google or Apple",
+              "Protects against forged requests and links Google’s or Apple’s response to your request to sign in or link an account, so authentication can finish.",
+              "PlanIt and Firebase usually keep temporary data only during sign-in. The provider’s settings and policy govern its cookies."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit-cookie-consent",
-              "Local storage; first party (website)",
-              "Remembers the website analytics choice so the website respects it and does not repeatedly ask.",
-              "Up to 365 days, or until changed or browser site data is cleared."
+              "Local storage; website",
+              "Saves your analytics choice so the website can apply it without asking again.",
+              "Valid for up to 365 days unless you change your choice or clear site data sooner."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "theme, planit:locale, and the NEXT_LOCALE cookie",
-              "Local storage and first-party cookie (website)",
-              "Remember the website colour theme and language you choose.",
-              "Until changed or browser site data is cleared; NEXT_LOCALE lasts up to 365 days."
+              "theme, planit:locale and the NEXT_LOCALE cookie",
+              "Local storage and a first-party cookie; website",
+              "Remember the color theme and language you choose on the website.",
+              "Until you change them or clear site data. NEXT_LOCALE lasts up to 365 days."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_installation_id_v1",
-              "Local storage, web app",
-              "A random identifier for device registration and session security.",
-              "Until app storage is cleared or the identifier is replaced. It can survive sign-out."
+              "Local storage; web app",
+              "A random identifier used to register the device and protect sessions.",
+              "Until site data is cleared or the identifier is replaced. It can remain after you sign out or delete your account."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_recognition_installation",
+              "Local storage; web app",
+              "A separate random identifier used to limit the number of cloud recognition requests.",
+              "Until site data is cleared. It can remain after you delete your account."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_legal_acceptance_v1:*",
-              "Local storage, web app",
-              "Versions of the Terms and Privacy Policy, language and acknowledgement time.",
-              "An entry receipt is valid for 24 hours. Account and guest records can remain until replaced or cleared."
+              "Local storage; web app",
+              "Records which version of the Terms you accepted and which version of the Privacy Policy you confirmed reading, along with the language and time of confirmation.",
+              "The initial confirmation is valid for 24 hours. Records for an account and for Guest Mode can remain until replaced or cleared."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_ai_adult_v1:*",
+              "Local storage; web app",
+              "Dates and times when you confirmed you were at least 18 or withdrew your confirmation.",
+              "Until account data is cleaned up on this device or site data is cleared."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "task_assistant:*",
+              "Local storage; web app",
+              "Chat messages and replies, unsent text (including dictation), drafts, queued requests, file details and excerpts, subject abbreviations, settings and information for undoing changes. Each account and schedule has its own records.",
+              "Until the relevant entry is removed or replaced, account data is cleared on this device or you clear site data. Canceling a queued request stops further attempts to send it. The message remains in the chat history."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "weekly_plan:*",
+              "Local storage; web app",
+              "Weekly plans for your account or Guest Mode, including available and busy hours and the time set aside for tasks.",
+              "Until replaced or removed during cleanup, or until you clear site data. Account cleanup leaves Guest Mode data intact."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_local_notifications_v1, planit_notification_feed_v1",
+              "Local storage; web app",
+              "The notification center shows upcoming items and up to 200 items from the past seven days. PlanIt can also store the time of the last reminder update. The web app itself does not send reminders.",
+              "Updated when PlanIt recalculates reminders. Cleared when you sign out, switch accounts, clear site data or complete account cleanup on this device."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "task_view_preferences:*, schedule_export_preferences:*",
+              "Local storage; web app",
+              "Schedules selected in Tasks, task filters and sort order, and schedule export options.",
+              "Until you change or reset these options, clear site data or complete account cleanup on this device. Guest Mode preferences can remain until you clear site data."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_background:*",
+              "Local storage; web app",
+              "Background photos you choose, reduced to about 1.5 MB or less.",
+              "Until you remove the photo, account data is cleaned up on this device or site data is cleared."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_premium_until:*, planit_purchase_pending:*, planit_premium_notice:*",
+              "Local storage; web app",
+              "Proof of Orbit access for offline use, the deadline for a pending purchase check and a record of the last Orbit notice you saw.",
+              "The offline access record and pending purchase check are valid for up to 24 hours. The records may remain longer, until replaced or cleared."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_pending_account_cleanup:*",
+              "Local storage; web app",
+              "A random receipt number or a confirmation that the server accepted your deletion request. This lets the web app resume local cleanup if interrupted.",
+              "Until the cleanup is finished or site data is cleared."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_shared_schedule_import_v1",
-              "Local storage, web app",
-              "Share code, import stage and choices needed to resume import after sign-in.",
-              "Valid for 24 hours. Removed on completion, cancellation, detection of expiry or cleanup."
+              "Local storage; web app",
+              "The share code, copy ID, creation time, import stage and options for resuming the import. Once a destination is selected, the record also contains the account ID or a Guest Mode flag.",
+              "Valid for 24 hours. PlanIt removes the record on completion or cancellation, when it detects expiry or during cleanup."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit-web-auth-redirect, planit.ownerSession",
-              "Session storage, web app",
-              "Resume a sign-in redirect or track the account and sign-in time for administrator access.",
-              "Until cleared by the flow or the tab session ends."
+              "Session storage; web app",
+              "For a Google or Apple redirect, the provider, time and action (sign-in, account linking or identity verification). For an administrator, the account ID and sign-in time.",
+              "The redirect record is valid for 10 minutes. Both records can remain until the app removes them or the tab session ends."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit-delete-redirect, planit-delete-receipt",
-              "Session storage, website",
-              "Return time marker and random receipt to check a deletion request. The deletion form keeps the Firebase sign-in session in memory.",
-              "The redirect is valid for 10 minutes. A pending receipt may remain until resolved, cleared or the tab session ends."
+              "Session storage; website",
+              "The redirect time and a random receipt number for checking the status of a deletion request. The form keeps the Firebase session in memory.",
+              "The redirect record is valid for 10 minutes. The receipt number may remain until the status is confirmed, the number is deleted or the tab session ends."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_orbit_refund_return",
-              "Session storage, web app",
-              "An expiry time to reopen the refund form after a visit to Paddle.",
-              "Valid for 30 minutes. Removed when read or when the tab session ends."
+              "Session storage; web app",
+              "The deadline for reopening the refund form when you return from Paddle.",
+              "Valid for 30 minutes. Removed once read or when the tab session ends."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "Static asset and network cache",
-              "Browser cache; first party / Firebase Hosting",
-              "Loads application code, styles, fonts, and images efficiently and supports normal web delivery.",
-              "Controlled by response headers, browser cache policy, storage pressure, or manual clearing."
+              "Cache of static files and network data",
+              "Browser cache; PlanIt and Firebase Hosting",
+              "Speeds up page loading by caching code, styles, fonts and images.",
+              "Depends on response headers, browser cache settings, available space and when you clear the cache."
             ]
           },
           {
             "type": "paragraph",
-            "text": "PlanIt configures Cloud Firestore with an in-memory cache on the web; it does not enable Firestore's persistent offline cache. Separate PlanIt schedule and attachment storage is described in the table above."
+            "text": "A key ending in:* may include your account ID. The web app keeps the Cloud Firestore cache in memory only. PlanIt leaves Firestore’s persistent offline cache disabled and uses the storage listed above for schedules and attachments."
           },
           {
             "type": "paragraph",
-            "text": "For cloud recognition and the assistant, the device records when you confirm you are at least 18 and when you withdraw that confirmation. You can review this history and withdraw confirmation in account settings. History is separate for each account and stays until local cleanup. For guests, the age choice lasts for the session. Request records on the server have separate retention periods. Withdrawing age confirmation does not recall content already sent."
+            "text": "For recognition and the assistant, your device keeps a separate history for each account with the dates and times you confirmed you were at least 18 or withdrew that confirmation. You can view the history and withdraw your confirmation in account settings. The history remains until local data is cleared. In Guest Mode, confirmation lasts for the session. Server records of requests have separate retention periods. Withdrawal does not undo earlier transfers of data."
           },
           {
             "type": "paragraph",
-            "text": "Local storage also holds weekly plans (weekly_plan:*), assistant messages, drafts and queued requests (task_assistant:*), age history (planit_ai_adult_v1:*), background photos, export preferences and pending account cleanup receipts (planit_pending_account_cleanup:*). These can remain until the relevant cleanup, replacement or manual removal. Offline Orbit access and pending purchase checks can be valid for up to 24 hours. Expiry does not necessarily erase the value."
+            "text": "An expired record can remain in the browser until it is replaced, removed during cleanup or deleted manually."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt automatically keeps the last 10 cloud recognition results on this device, separately for each account and Guest Mode. History excludes source files. You can delete individual results in the recognition screen. Older results are replaced as new ones arrive."
+            "text": "PlanIt automatically saves up to 10 recent cloud recognition results on this device, separately for each account and for Guest Mode. The history excludes source files. You can delete individual results in the recognition window. Once the history is full, new results replace the oldest ones."
           },
           {
             "type": "paragraph",
-            "text": "Cloud recognition uses a separate random installation ID (planit_recognition_installation) for request limits. It can persist until you clear site data. Firebase App Check uses Google reCAPTCHA Enterprise in the browser to verify recognition, assistant and administrative requests. Checking a quota can initiate verification before you submit content. Google may use browser signals and security cookies independently of your analytics choice."
+            "text": "Firebase App Check uses Google reCAPTCHA Enterprise in the browser to protect the PlanIt web app. It verifies requests for recognition, the assistant and the admin panel. Checking your remaining quota can trigger verification before you send any content. Google may use technical browser data and security cookies for this check regardless of your analytics choice. Since the browser loads reCAPTCHA from www.google.com, it may also send other Google cookies already stored. Google processes this data on our behalf to prevent fraud and abuse."
           }
         ]
       },
@@ -1451,17 +1859,21 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "After consent the web app sends screen names to Firebase Analytics. PlanIt disables the automatic initial page view, sets the reported page address to the web app’s base address and leaves the referrer blank. Screen events do not include schedule text, share codes, files, passwords or authentication tokens. Google can also process session and engagement data, browser and device information, timestamps, identifiers and approximate location derived from the IP address."
+            "text": "With your consent, the web app sends screen names to Firebase Analytics. PlanIt disables automatic recording of the initial page view, sets the page address to the web app’s main address and leaves the referring address blank. PlanIt’s screen view events contain no schedule text, share codes, files, passwords or sign-in tokens. Google may also process session and activity data, browser and device details, timestamps, identifiers and an approximate location based on your IP address."
           },
           {
             "type": "paragraph",
-            "text": "On the website, Analytics runs only on the English and Ukrainian home pages with website consent. Automatic page views can include the page URL, query parameters and referrer. Three custom events record the destination and placement of a web, Android or iOS button (cta_click), the demo used (demo_interaction) and the FAQ item opened (faq_open). Only preset values are permitted in these events. They exclude text entered into a demo. PlanIt does not enable Analytics on website legal or account action pages."
+            "text": "The website uses analytics only on the English and Ukrainian home pages, with separate consent. Automatic page views may send Google the page address, query parameters and referring address. Three additional events record the destination and placement of a button for the web, Android or iOS app (cta_click), which demo you used (demo_interaction) and which question you opened (faq_open). These three events accept only predefined values and exclude the text you enter in a demo. As in the web app, Google may also process session and activity data, browser and device details, timestamps, identifiers and an approximate location based on your IP address. PlanIt does not enable analytics on the website’s legal or account pages."
+          },
+          {
+            "type": "paragraph",
+            "text": "The lifetimes in the table below apply to data in your browser. In Google Analytics, the retention period is 2 months for ordinary event data and 14 months for user-level data and any events marked as key events. Each new event restarts the 14-month period for the user identifier only. These periods do not apply to standard aggregated reports."
           },
           {
             "type": "tableRow",
             "cells": [
               "Technology or key",
-              "Type / party",
+              "Type and owner",
               "Purpose",
               "Typical duration"
             ]
@@ -1470,18 +1882,18 @@ export const LEGAL_DOCUMENTS = {
             "type": "tableRow",
             "cells": [
               "_ga",
-              "First-party cookie; Google Analytics for Firebase",
-              "Distinguishes browser users for analytics measurement.",
-              "Google's default is up to 2 years; browser limits may shorten this."
+              "First-party cookie for the domain planitflow.com; Google Analytics for Firebase",
+              "Distinguishes browser users for analytics.",
+              "By default, 2 years. A new visit with consent can renew the period. Browsers can shorten it, for example to 400 days in Chrome. Cookies for the shared domain may remain after withdrawal until they expire or you delete them."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "_ga_<container-id>",
-              "First-party cookie; Google Analytics for Firebase",
-              "Persists Analytics session state for the configured measurement container.",
-              "Google's default is up to 2 years; browser limits may shorten this."
+              "First-party cookie for the domain planitflow.com; Google Analytics for Firebase",
+              "Stores the analytics session state for the relevant measurement container.",
+              "The same as for _ga, including possible renewal and retention after withdrawal."
             ]
           },
           {
@@ -1489,27 +1901,27 @@ export const LEGAL_DOCUMENTS = {
             "cells": [
               "firebase-installations-database / firebase-installations-store",
               "IndexedDB; Google Firebase",
-              "Stores a Firebase installation identifier and token state used by the Analytics SDK.",
-              "Persistent until the Firebase lifecycle removes or refreshes it, the user clears site data, or the browser removes it under storage pressure."
+              "Stores the Firebase installation ID, its authentication and refresh tokens and their status for the Analytics SDK.",
+              "Withdrawal alone does not clear this record. It remains until Firebase deletes or refreshes it, you clear site data or the browser removes it to free up space."
             ]
           },
           {
             "type": "paragraph",
-            "text": "Google or the browser may change a cookie's technical name or cap its lifetime. PlanIt will review this inventory when its SDK configuration changes. PlanIt does not intentionally load web AdMob or a Google Ads tag, and its web Analytics consent configuration keeps ad_storage, ad_user_data, and ad_personalization denied."
+            "text": "Google may change cookie names, and Google or the browser may limit their lifespan. We review this list when we change the SDK configuration. PlanIt does not load AdMob or a Google Ads tag on the web. The web analytics consent settings keep ad_storage, ad_user_data and ad_personalization set to denied."
           }
         ]
       },
       {
-        "title": "6. Provider-controlled technologies and third-party pages",
+        "title": "6. Provider technologies and third-party pages",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "To show an Orbit price, the website can request a price preview from Paddle without sending cookies or a referrer. Paddle sees the IP address, price identifier and quantity. The website can reuse the price in memory for five minutes. The web app uses RevenueCat for offers and checkout. It disables RevenueCat analytics events and automatic collection of campaign tags. Paddle may use its own cookies for payment and portal security. These functions operate independently of optional Analytics. See the Paddle Privacy Policy (https://www.paddle.com/legal/privacy)."
+            "text": "To display the Orbit price, the website may contact Paddle without sending cookies or disclosing the page you are viewing. Paddle receives your IP address, technical request data, the price ID and the quantity. The website may reuse the price held in memory for five minutes. The web app uses RevenueCat to display offers and process subscriptions. RevenueCat analytics events and automatic collection of campaign tags are disabled. Paddle may use its own cookies for payment and portal security. On its own pages, Paddle may also use analytics, marketing or other cookies and asks for consent where required by law. These services operate independently of your PlanIt analytics choice. For details, see the Paddle Privacy Policy (https://www.paddle.com/legal/privacy)."
           },
           {
             "type": "paragraph",
-            "text": "When you actively open Google or Apple sign-in, the provider's domain may read or set its own cookies or similar technologies to authenticate you, prevent fraud, remember provider-level settings, and secure the session. PlanIt cannot list or control every cookie already present in your Google or Apple account session, and those technologies follow the provider's policy:"
+            "text": "In mobile browsers and Safari, the web app loads a Google sign-in script from apis.google.com when you open it, before you choose how to sign in. In those browsers the website can also load the script when you open the page to verify or change your email address or reset your password. Google receives your IP address and technical browser data. Your browser may also send existing Google cookies. If you sign in with Google or Apple, the provider’s domain may read or set its own cookies or use similar technologies to verify your identity, prevent fraud, remember preferences and protect your session. PlanIt cannot list or control every cookie already in your Google or Apple session. The providers’ own policies apply to these cookies."
           },
           {
             "type": "bullet",
@@ -1521,19 +1933,23 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "Apple Privacy Policy (https://www.apple.com/legal/privacy/);"
+            "text": "Apple Privacy Policy (https://www.apple.com/legal/privacy/en-ww/);"
           },
           {
             "type": "bullet",
-            "text": "Privacy and Security in Firebase (https://firebase.google.com/support/privacy); and"
+            "text": "Privacy and Security in Firebase (https://firebase.google.com/support/privacy);"
           },
           {
             "type": "bullet",
-            "text": "Google Analytics cookie usage (https://support.google.com/analytics/answer/11397207)."
+            "text": "Google Analytics cookie usage (https://support.google.com/analytics/answer/11397207);"
+          },
+          {
+            "type": "bullet",
+            "text": "How Google uses information from sites and apps that use its services (https://policies.google.com/technologies/partner-sites)."
           },
           {
             "type": "paragraph",
-            "text": "A user-created schedule link can open an unrelated third-party website. That destination may use its own cookies and is not controlled by PlanIt. Check the destination before continuing."
+            "text": "Links added to schedules can take you to other websites. Those sites may set their own cookies, which PlanIt does not control. Check the destination before opening a link."
           }
         ]
       },
@@ -1543,23 +1959,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "subheading",
-            "text": "Change PlanIt's analytics choice"
+            "text": "Change your analytics choice in the web app"
           },
           {
             "type": "bullet",
-            "text": "Open the PlanIt web app."
+            "text": "Open the PlanIt web app and sign in or continue as a guest."
           },
           {
             "type": "bullet",
-            "text": "Open Settings → Cookie Settings."
+            "text": "Open Settings and select Cookie settings. On a wide screen, this item is called Cookies."
           },
           {
             "type": "bullet",
-            "text": "Select Accept analytics or Reject analytics. The new choice applies to future collection from that browser profile."
+            "text": "Select Accept analytics or Reject analytics. Your choice applies to future analytics collection in the web app in this browser profile."
           },
           {
             "type": "subheading",
-            "text": "Change the website's analytics choice"
+            "text": "Change your analytics choice on the website"
           },
           {
             "type": "bullet",
@@ -1567,31 +1983,39 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "Select Cookie preferences in the footer."
+            "text": "Select Cookie preferences at the bottom of the page."
           },
           {
             "type": "bullet",
-            "text": "Select Accept analytics or Reject analytics. The new choice applies to future website collection from that browser profile."
+            "text": "Select Accept analytics or Reject analytics. Your choice applies to future analytics collection on the website in this browser profile."
           },
           {
             "type": "subheading",
-            "text": "Use browser controls"
+            "text": "Delete saved Google Analytics cookies"
           },
           {
             "type": "paragraph",
-            "text": "Most browsers allow you to view, block, or delete cookies and site data for a particular origin. Clearing PlanIt site data can remove the consent record, Firebase sign-in persistence, local or Guest Mode schedules, preferences, and cached attachments. Export anything you need and sign out before clearing data on a shared device."
-          },
-          {
-            "type": "paragraph",
-            "text": "Private browsing, tracking protection, storage partitioning, extensions, or disabled cookies/IndexedDB may reduce Analytics but can also interfere with Google/Apple sign-in, persistent sessions, attachment previews, or local schedules. Browser controls operate separately for each browser profile and device."
+            "text": "Withdrawing consent may leave shared cookies in place. To stop analytics in both places, reject it separately in the web app and on the website. To remove the cookies, find planitflow.com in your browser’s cookie and site data settings and delete cookies with names beginning with _ga. If your browser only lets you clear all site data at once, first export the schedules and save the files you need. Clearing site data can erase local and Guest Mode schedules and files stored only on this device. To remove the local copies of Firebase installation identifiers too, clear site data for app.planitflow.com and planitflow.com separately. This also clears your saved choices. PlanIt does not set new analytics cookies while analytics is off in both places."
           },
           {
             "type": "subheading",
-            "text": "Deleting cookies is not account deletion."
+            "text": "Browser controls"
           },
           {
             "type": "paragraph",
-            "text": "Clearing browser storage does not remove a PlanIt cloud account or cloud data. Use the Account & Data Deletion page for account deletion."
+            "text": "Most browsers let you view, block or delete cookies and other data for a particular site. Clearing PlanIt site data can remove your saved consent choice, Firebase sign-in, local and Guest Mode schedules, settings, cached attachments and files kept only on this device. On a shared device, export what you need and sign out before clearing data."
+          },
+          {
+            "type": "paragraph",
+            "text": "Private browsing, tracking protection, storage partitioning, browser extensions and disabling cookies or IndexedDB can restrict analytics. They can also affect sign-in with Google or Apple, your ability to stay signed in, access to attachments and use of local schedules. Browser settings apply separately to each profile and device."
+          },
+          {
+            "type": "subheading",
+            "text": "Deleting cookies does not delete your account."
+          },
+          {
+            "type": "paragraph",
+            "text": "Your PlanIt account and cloud data remain after you clear browser storage. To delete them, visit the Account & Data Deletion page."
           }
         ]
       },
@@ -1601,15 +2025,15 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Native PlanIt apps do not use browser cookies in the same way as the web app. They use app storage, secure authentication state, Firebase app-instance or installation identifiers, local notification data, cached attachments, and—where applicable—mobile advertising identifiers or provider SDK storage. In builds with Settings → About PlanIt → App analytics, analytics is off until you turn it on. PlanIt stores your permission on this device under planit_mobile_analytics_v1. Firebase also remembers its collection setting. Turning the switch off removes the permission and stops future analytics collection. Older builds without this switch may collect analytics automatically."
+            "text": "The native PlanIt apps use app storage, saved sign-in data, Firebase app instance or installation identifiers, local notification data and cached attachments. They may also use mobile advertising identifiers or storage provided by third-party SDKs. Browser cookies play a different role in these apps than in the web app. Firebase Analytics stays off until you enable it under Settings → About PlanIt → App analytics. PlanIt stores consent on the device under planit_mobile_analytics_v1. Firebase also remembers the collection setting. When you turn analytics off, PlanIt deletes the consent record and stops collecting analytics data."
           },
           {
             "type": "paragraph",
-            "text": "Both apps may request non-personalized AdMob banners outside Expo Go. Before an ad request, Google's User Messaging Platform refreshes applicable privacy requirements and presents a Google-rendered message when required; the app does not request a banner unless the platform permits it. The Privacy Policy describes that processing and the available native advertising privacy options."
+            "text": "The Android and iOS apps can request non-personalized AdMob banners. When the app starts with ads enabled, it asks Google’s User Messaging Platform to update your consent status. Whether Google shows a form depends on your app, region and previous choices. If the update fails, the platform may rely on a decision from an earlier session. The app requests banners only if the platform allows it. Section 8 of the Privacy Policy explains where the form is available, how ad data is processed and how to change your choices."
           },
           {
             "type": "paragraph",
-            "text": "The web cookie preference controls only web Firebase Analytics for the browser profile where the choice is made. It does not automatically change native app settings or Google/Apple account-level preferences."
+            "text": "Your web app cookie choice controls only Firebase Analytics in that app and browser profile. It does not change settings in the native apps or in your Google or Apple account."
           }
         ]
       },
@@ -1619,11 +2043,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "We will review this inventory when we add or remove browser storage, change providers, alter purposes, or receive material legal or technical guidance. We will update the date and version above. If a change adds a new optional purpose or third party that requires consent, PlanIt will request a fresh choice before enabling it."
+            "text": "We review this list whenever we add or remove a form of browser storage or change providers or purposes. We publish each new version on this page with its date and version number. Before material changes take effect, we announce them and their effective date through at least one additional channel, on the website, by email or in the Service. Before introducing a new optional purpose or involving a new third party that requires consent, PlanIt asks you to choose again."
           },
           {
             "type": "paragraph",
-            "text": "Technical names and provider retention periods can change independently. If an observed cookie materially differs from this inventory, contact us so it can be investigated and the Policy corrected."
+            "text": "Providers can change technical names and retention periods independently of PlanIt. If you notice a significant difference between a cookie and its description here, let us know so we can investigate and correct this Policy."
           }
         ]
       },
@@ -1633,15 +2057,20 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Controller — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact planit.app.support@gmail.com. See registration details."
+            "text": "The controller is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Write to planit.app.support@gmail.com."
+          },
+          {
+            "type": "link",
+            "documentType": "provider",
+            "text": "Service provider details"
           },
           {
             "type": "paragraph",
-            "text": "You may ask about the technologies used, withdraw consent, object where applicable, or exercise the rights described in the Privacy Policy. You may also complain to the competent data-protection authority. Contacting us is not a prerequisite to using the Cookie settings control or browser deletion tools."
+            "text": "You may ask about the technologies we use, withdraw consent, object to processing where this right applies and exercise the other rights described in the Privacy Policy. You can also lodge a complaint with the competent data protection authority. You can use “Cookie settings” and your browser’s deletion tools without contacting us."
           },
           {
             "type": "paragraph",
-            "text": "If a translated version is provided, the English version controls to the extent permitted by law unless the translated version expressly states otherwise. Mandatory local-language and data-protection rules remain unaffected."
+            "text": "This Policy is available in English and Ukrainian. If the versions differ, the English version prevails where the law permits. You may always rely on the version that gives you greater protection. Mandatory language and data protection rules continue to apply."
           }
         ]
       }
@@ -1653,11 +2082,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Account Deletion",
     "summary": "Choose the path that matches your situation",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "December 25, 2026",
-    "version": "2.7",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "December 26, 2026",
+    "version": "2.9",
     "type": "delete",
-    "effectiveDateLine": "Effective and last updated: December 25, 2026",
+    "effectiveDateLine": "Effective and last updated: December 26, 2026",
     "sourceFile": "content/legal/delete.mdx",
     "sections": [
       {
@@ -1666,19 +2095,19 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Deleting your PlanIt account does not cancel Orbit billing. To stop charges for a web subscription, cancel renewal in the Paddle portal. Open it from PlanIt Orbit before deleting your account. You can still reach the portal through your Paddle subscription confirmation email after deletion. If you subscribed through the App Store or Google Play, cancel in that store."
+            "text": "Deleting your PlanIt account does not cancel your Orbit subscription. If you subscribed on the web, cancel renewal in the Paddle portal to stop future charges. Before deletion, open the portal from “PlanIt Orbit” in the web app. Afterwards, use the link in your subscription confirmation email from Paddle. For an App Store or Google Play subscription, cancel renewal in the store where you subscribed."
           },
           {
             "type": "bullet",
-            "text": "On the website, open planitflow.com/delete, sign in and confirm permanent deletion. If Apple is linked, the website requires Apple verification. If that option is unavailable, use the app or contact support."
+            "text": "On the website, go to planitflow.com/delete, sign in and confirm permanent deletion. If you linked your Apple Account, the website requires you to verify your identity with Apple. If that option is unavailable, use the app or contact support."
           },
           {
             "type": "bullet",
-            "text": "Inside the PlanIt app: open Settings, Account Settings, and Delete Account while signed in, verify with your linked sign-in method, and confirm permanent deletion."
+            "text": "In the PlanIt app, sign in and go to “Settings” → “Account settings” → “Delete account”. Verify your identity using the sign-in method shown, then confirm permanent deletion."
           },
           {
             "type": "bullet",
-            "text": "Guest Mode only: there is no cloud account to delete. Clear PlanIt data from every device/browser where you used it."
+            "text": "If you only used Guest Mode, you have no PlanIt cloud account to delete. Clear PlanIt’s data on each device and in each browser you used."
           }
         ]
       },
@@ -1688,7 +2117,11 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "After an account is deleted, you may lose schedules, tasks, settings, files, shares, device history, and account access. This generally cannot be undone. Save any information you need before continuing."
+            "text": "Save anything you need before you continue. Once the server accepts your request, you lose access to the account, including its schedules, tasks, settings, files, shares and list of devices. You lose the right to use Orbit through that account and access to the refund form in PlanIt. If you paid through Paddle and want to use that form, submit your request before deleting the account. If you also choose to cancel renewal, confirm the cancellation in Paddle. You can still contact the seller directly afterwards."
+          },
+          {
+            "type": "paragraph",
+            "text": "Local data may remain on another device. While offline, some Orbit features can still work there for up to 24 hours after the last successful check, unless access expires sooner."
           }
         ]
       },
@@ -1698,23 +2131,27 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Open the PlanIt deletion form (https://planitflow.com/delete) in a browser with JavaScript enabled. You do not need the app."
+            "text": "Open PlanIt’s account deletion form (https://planitflow.com/delete) in a browser with JavaScript enabled. You can use the form without installing the app."
           },
           {
             "type": "bullet",
-            "text": "Sign in to the account you want to delete with your email and password, Google account, or Apple account. If you forgot your password, use the password reset option on the sign-in form first."
+            "text": "Sign in to the account you want to delete. Use your email address and password, Google or, if available, Apple. If you forgot your password, reset it in the sign-in form first."
           },
           {
             "type": "bullet",
-            "text": "If Apple is linked, verify with Apple when prompted. If verification has expired, sign in again."
+            "text": "If you linked your Apple Account, verify your identity with Apple when prompted. If your verification expires, sign in again."
           },
           {
             "type": "bullet",
-            "text": "Review the warning, check the confirmation box, and select Delete account permanently."
+            "text": "Read the warning, check the confirmation box and select Delete account permanently."
           },
           {
             "type": "paragraph",
-            "text": "Website deletion uses the same server-side deletion pipeline as the app and requires recent Firebase authentication within the last five minutes. If Apple is linked to your account, Apple verification is required even when you signed in with email or Google so PlanIt can revoke the Apple access token before deleting your data."
+            "text": "The website and the app use the same deletion process on the server. The website requires a Firebase sign-in within the past five minutes. If Apple is linked, you must verify your identity with Apple even if you signed in by email or with Google. This allows PlanIt to revoke the Apple access token before submitting the deletion request."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you use Google or Apple on this form without an existing PlanIt account for that sign-in, Firebase may create an empty account. The form tries to delete that new account immediately. This does not delete any existing PlanIt account."
           }
         ]
       },
@@ -1724,7 +2161,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Open PlanIt while signed in to the account you want to delete."
+            "text": "Open PlanIt and check that you are signed in to the account you want to delete."
           },
           {
             "type": "bullet",
@@ -1732,35 +2169,55 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "Select Account Settings."
+            "text": "Select Account settings."
           },
           {
             "type": "bullet",
-            "text": "Select Delete Account."
+            "text": "Select Delete account."
           },
           {
             "type": "bullet",
-            "text": "Verify with your linked password, Google account, or Apple account."
+            "text": "Verify your identity with your password, Google or Apple, as prompted."
           },
           {
             "type": "bullet",
-            "text": "Review the final warning and confirm permanent deletion."
+            "text": "Read the final warning and confirm permanent deletion."
           },
           {
             "type": "paragraph",
-            "text": "The app uses recent Firebase reauthentication to protect against unauthorized deletion. A successful verification remains usable for five minutes. Google and Apple verification opens the applicable provider flow. When Apple is linked and verification through Apple is available, PlanIt uses it to revoke the authorization. If Apple verification is unavailable on your device, you can verify with a linked password or Google account. After deletion, remove PlanIt under Sign in with Apple in your Apple Account settings."
+            "text": "To prevent someone else from deleting your account, the app asks you to verify your identity again through Firebase. This verification lasts five minutes. Google and Apple use their own sign-in screens."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you linked your Apple Account and this device supports verification through Apple, the app requires that method. Otherwise, use a password or Google if you previously linked that method. If you have no other way to sign in, try a device that supports Apple verification or contact support. If Apple was linked but you deleted the account without verifying through Apple, remove PlanIt from the “Sign in with Apple” list in your Apple Account settings."
           },
           {
             "type": "subheading",
-            "text": "How automatic server-side deletion works"
+            "text": "What happens after you confirm"
           },
           {
             "type": "paragraph",
-            "text": "After you verify your identity and confirm deletion, the server records the request and blocks normal account access. Acceptance is irreversible. The receipt confirms that the request was accepted. Cleanup continues after you close the app or website. The server revokes sessions and removes account records, schedules, owned shares, memberships, photos, cloud attachments and Android restore credentials before deleting the Firebase Authentication user. Failed operations can be retried automatically. Completion time can vary. Contact support if the status remains unclear. If the website cannot confirm receipt, select Check request status before trying again. For help, email planit.app.support@gmail.com."
+            "text": "Once the server records your request, it blocks normal access to your account. You can no longer withdraw the request. A receipt confirms that the server accepted it. Cleanup may still be in progress."
           },
           {
             "type": "paragraph",
-            "text": "When deletion starts in the app, PlanIt also tries to clear the current account’s local schedules, attachment cache, recognition history, assistant chats, queued requests, weekly plans, settings, reminders and widget data on this device. If interrupted, cleanup can resume when the app starts and confirms the receipt. The website cannot clear app data. Guest schedules are separate."
+            "text": "The server continues deleting your data even if you close the app or website. It ends your sessions and removes account data, schedules, shares you created, records of your participation in other people’s schedules, photos, cloud attachments and Android restore key registrations. It then deletes your Firebase Authentication account. If a step fails, the server can retry it automatically, which may delay completion."
+          },
+          {
+            "type": "paragraph",
+            "text": "If the website shows Check request status, select it in the same tab before closing the tab or trying again. If you are unsure whether the server received your request from the app or website, contact support at planit.app.support@gmail.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "If you start deletion in the app, PlanIt also tries to clear the account’s local data on that device. This includes schedules, cached attachments, files stored only in the app, recognition history, assistant chats and queued requests, weekly plans, settings, background photos, reminders and widget data. If interrupted, the app can resume cleanup on the next launch once it confirms that the server accepted the request. The website cannot clear the app’s storage."
+          },
+          {
+            "type": "paragraph",
+            "text": "Guest Mode data and files you saved or exported separately remain on the device. If you selected files for an assistant chat but did not save them to the file library, copies may remain in the cache."
+          },
+          {
+            "type": "paragraph",
+            "text": "Other items may remain too, including random installation IDs, cached profile photos, technical records from Firebase, reCAPTCHA and the RevenueCat purchase SDK, your choice of app icon, your preferences for analytics, cookies and ad privacy, and your choice of download folder on Android. If you allowed analytics in a browser, Google Analytics cookies can remain there. Section 5 explains how to clear local data."
           },
           {
             "type": "subheading",
@@ -1768,7 +2225,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "On the website and in the web app, PlanIt asks Firebase to revoke the Apple access token obtained during sign-in or reauthentication before deletion starts. Native iOS returns an authorization code whose secure exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure revocation endpoint. If automatic revocation fails, retry Apple verification. Removing PlanIt from your Apple Account settings revokes Apple's authorization for the app. To delete your PlanIt account, also confirm deletion in the app or on the website."
+            "text": "When you verify your identity with Apple on the website or in the web app, PlanIt asks Firebase to revoke the Apple access token before submitting the deletion request. On iOS, PlanIt sends the authorization code from Apple to its server, which exchanges the code for a token and revokes the authorization. If the app or website cannot revoke Apple authorization, it does not send the deletion request. Verify your identity with Apple again and confirm deletion."
+          },
+          {
+            "type": "paragraph",
+            "text": "Removing PlanIt from the “Sign in with Apple” list also revokes the authorization. Revocation alone does not delete your PlanIt account or confirm that the server received a deletion request. To delete your account, confirm deletion in the app or on the website."
           }
         ]
       },
@@ -1778,107 +2239,131 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Subject to applicable legal exceptions, account deletion removes:"
+            "text": "Subject to the exceptions allowed by law, PlanIt deletes the following data with your account."
           },
           {
             "type": "bullet",
-            "text": "the Firebase Authentication account, email, display name, and provider links;"
+            "text": "Your Firebase Authentication account, email address, display name and links to sign-in providers."
           },
           {
             "type": "bullet",
-            "text": "cloud schedules, tasks embedded in schedule data, settings, themes, reminders, and synchronization records stored in PlanIt's Firestore account paths;"
+            "text": "Cloud schedules and their tasks, settings, themes, reminders and sync records stored under your PlanIt account in Firestore."
           },
           {
             "type": "bullet",
-            "text": "registered-device records, public-IP login history, push tokens, and stored account notifications;"
+            "text": "Records of registered devices and sessions, including public IP addresses and delivery tokens, and the notifications saved in your account."
           },
           {
             "type": "bullet",
-            "text": "cloud attachments, profile photos, associated file metadata, Android restore keys, widget sessions and private subscription settings, and"
+            "text": "Cloud attachments, profile photos and related metadata, Android restore key registrations, widget sessions and the account’s private subscription record."
           },
           {
             "type": "bullet",
-            "text": "shared copies still linked to your account, live schedule links, membership and access request records associated with your account."
+            "text": "Shared copies still linked to your account, links to your live schedules, records of schedules you follow and your requests for access."
           },
           {
             "type": "paragraph",
-            "text": "The deletion record contains the Firebase user ID, request time, server-processing flag, random receipt ID if issued and completion time once recorded. It contains no email, profile, schedules or files. It has no scheduled expiry and prevents old sessions from restoring deleted data. A separate receipt confirms acceptance. The server sets the receipt to expire 400 days after cleanup finishes. Firestore removes expired receipts automatically. Removal may take additional time. The public ID remains reserved without an active account link."
+            "text": "When you delete your account, followers lose access to your live schedules, including their own tasks, links and completion marks in those schedules. Let followers know in advance so they can save anything they need separately. Copies they have already saved remain available to them."
           },
           {
             "type": "paragraph",
-            "text": "Administrator audit logs survive deletion for security investigations. Separate refund files, support messages, store and payment records can also remain. Deletion does not remove reports stored with someone else’s profile photo, notifications already delivered to others, or short-lived abuse prevention and AI request records. See section 9 of the Privacy Policy for retention periods."
+            "text": "We keep a deletion record to prevent old sessions from restoring deleted data. It contains your Firebase user ID, the time of the request, a flag indicating that the server handles deletion, the random receipt number if issued and, once deletion is complete, the time it finished. It contains no email address, profile, schedules or files. There is no automatic deletion date for this record. Your public ID stays reserved without a link to an active account."
           },
           {
             "type": "paragraph",
-            "text": "We may retain the minimum information needed to comply with law, resolve or defend legal claims, prevent fraud or repeated abuse, and document compliance with applicable privacy laws. Such retained data will not be used to continue the deleted account."
+            "text": "Anyone with the random receipt number can check the separate receipt without signing in. It shows only that the server accepted the request and, once cleanup is complete, the date set for deleting the receipt. That date is 400 days after the server finishes cleanup. Firestore deletes the receipt automatically, sometimes with a delay. It remains available by number until Firestore removes it."
+          },
+          {
+            "type": "paragraph",
+            "text": "We keep the administrator activity log to investigate incidents. Refund cases, correspondence with support and records held by stores and payment services may also remain. Deleting your account does not erase records of reports you made about someone else’s photo or temporary records used to prevent abuse and count AI requests. See section 9 of the Privacy Policy for retention periods."
+          },
+          {
+            "type": "paragraph",
+            "text": "Deleting your account does not remove notifications from other people’s accounts. A notification about your request for access to a schedule may include your name, public ID, a link to your photo and your comment. It expires after 90 days or when the shared copy expires, whichever comes first."
+          },
+          {
+            "type": "paragraph",
+            "text": "We may retain the minimum information necessary to comply with the law, settle or defend legal claims, prevent fraud or repeated abuse and demonstrate compliance with data protection laws. We do not use this information to keep the deleted account active."
           }
         ]
       },
       {
-        "title": "4. What cannot be erased remotely",
+        "title": "4. What account deletion cannot erase remotely",
         "kind": "section",
         "blocks": [
           {
             "type": "bullet",
-            "text": "Local data outside the current cleanup: Guest Mode schedules, downloaded files, operating-system or browser backups, provider-managed authentication storage, and data on another device/browser."
+            "text": "Local data can include Guest Mode data, the identifiers and preferences listed in section 2, saved files, operating system or browser backups, sign-in data stored by providers and data on other devices or in other browsers."
           },
           {
             "type": "bullet",
-            "text": "Recipient-controlled copies: schedules another person imported, copied, screenshotted, downloaded, or received through a share code or system share sheet."
+            "text": "Recipients keep their own copies of schedules they imported, copied, captured in screenshots, saved to a device or received through a share code or the system share menu."
           },
           {
             "type": "bullet",
-            "text": "Downloaded/exported files: copies in device downloads, photo libraries, document folders, backups, cloud drives, email, or other apps."
+            "text": "Saved and exported files may be in your downloads, photo library, document folders, backups, cloud drives, email or other apps. Events you added to a calendar remain there too."
           },
           {
             "type": "bullet",
-            "text": "Provider residuals: encrypted backups, immutable security logs, fraud-prevention records, and provider-controlled analytics or diagnostics until their retention cycles expire."
+            "text": "Providers may keep encrypted backups, unalterable security logs, fraud prevention records, analytics and diagnostics for their own retention periods. PlanIt does not automatically ask Firebase to delete installation IDs when you delete your account. These IDs can remain until the developer requests deletion. Firebase may also change or delete them, for example after prolonged inactivity."
           },
           {
             "type": "bullet",
-            "text": "De-identified or aggregated statistics: information that can no longer reasonably be linked to you may be retained."
+            "text": "We may keep de-identified or aggregated statistics if they can no longer reasonably be linked to you."
           },
           {
             "type": "paragraph",
-            "text": "When a shared link expires, access ends. Firestore then removes the owner’s sharing record and the separate copy displayed through the link. These deletions can finish at different times. The stored copy may remain after the account is deleted until automatic cleanup finishes. This process cannot erase copies that recipients saved elsewhere."
+            "text": "A link to a shared copy stops working as soon as it expires. Firestore automatically deletes the owner’s sharing record and the copy behind the link separately. If the owner’s record disappears first, the copy may remain in storage for a time, even after account deletion. Recipients keep any copies they saved elsewhere."
           },
           {
             "type": "paragraph",
-            "text": "Under our current settings, Firestore keeps previous record versions for seven days and each scheduled backup for seven days from its creation. Files and photos deleted from Cloud Storage remain recoverable at the storage level for seven days after removal. These copies support disaster recovery. You cannot use them to restore a deleted account through the app."
+            "text": "Under the current settings, Firestore keeps previous versions of records for seven days. It also makes a daily backup and keeps each backup for seven days from its creation. Cloud Storage allows recovery of deleted files and photos for seven days after deletion. These copies are for system recovery after a failure. You cannot use them to restore a deleted account through the app."
           },
           {
             "type": "paragraph",
-            "text": "Firebase states that Crashlytics crash traces and associated identifiers are retained for 90 days before removal begins. Google Analytics user/event-level retention follows the configured property setting, while aggregated reports may remain longer. Account deletion does not automatically identify every Analytics installation record unless the necessary app-instance identifier is available."
+            "text": "According to Firebase, Firebase Authentication keeps logged IP addresses for a few weeks and removes other authentication data from live and backup systems within 180 days of account deletion. Crashlytics keeps crash traces and related identifiers for 90 days before it starts deleting them."
+          },
+          {
+            "type": "paragraph",
+            "text": "In Google Analytics, the retention period is 2 months for ordinary event data and 14 months for user-level data and any events marked as key events. Each new event restarts the 14-month period for the user identifier only. Google removes expired data once a month. Standard aggregated reports may remain available longer. Without the app instance ID, we may be unable to find every Analytics record for that installation automatically when you delete your account."
           }
         ]
       },
       {
-        "title": "5. Clear local or Guest Mode data",
+        "title": "5. Clear local data, including Guest Mode data",
         "kind": "section",
         "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Save anything you need first. Clearing PlanIt’s storage removes local copies for all accounts and guests on this device or in this browser profile. It does not delete your cloud account."
+          },
           {
             "type": "subheading",
             "text": "Android or iOS"
           },
           {
             "type": "bullet",
-            "text": "Delete any files you downloaded or exported from PlanIt."
+            "text": "Delete files you saved or exported from PlanIt and any events you added to your calendar from PlanIt."
           },
           {
             "type": "bullet",
-            "text": "Use PlanIt's reset/cleanup controls where available."
+            "text": "To clear only local data, sign out and skip the schedule deletion commands. In Guest Mode, “Delete all schedules” under “Settings” → “Manage data” moves schedules to “Deleted schedules”. When signed in, “Delete account schedules” moves your own schedules to “Deleted schedules” across devices and stops you following other people’s schedules. “Wipe all schedules” does both and permanently erases guest schedules and guest recognition history on this device. These commands do not clear all local files and chats."
           },
           {
             "type": "bullet",
-            "text": "In the device's application settings, clear PlanIt storage/data if the platform offers that option."
+            "text": "Sign out if you are still signed in. In your device settings, clear PlanIt’s storage or app data if the device offers that option. This removes the installation IDs and preferences held in that storage."
           },
           {
             "type": "bullet",
-            "text": "Uninstall PlanIt from every device. Review device or cloud backups if you need those copies removed too."
+            "text": "Uninstall PlanIt from each device. On iPhone and iPad, some technical identifiers may remain in Keychain even after you uninstall the app. Check your device and cloud backups if you want to remove those copies too."
           },
           {
             "type": "subheading",
             "text": "Web"
+          },
+          {
+            "type": "paragraph",
+            "text": "If you only want to change your consent to optional web analytics, open “Cookie settings” in PlanIt (“Cookies” on a wide screen) or “Cookie preferences” at the bottom of the website. See the Cookie & Similar Technologies Policy."
           },
           {
             "type": "bullet",
@@ -1886,15 +2371,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "Clear site data separately for app.planitflow.com and planitflow.com, including local storage, IndexedDB, cookies and cache. Repeat this in each browser profile you used."
+            "text": "In each browser profile you used, clear site data for app.planitflow.com and planitflow.com separately. Include local storage, IndexedDB, cookies and the cache. This clears local installation IDs and Google Analytics cookies for those sites. Data that reCAPTCHA stores on google.com is separate."
           },
           {
             "type": "bullet",
-            "text": "Review the Cookie & Similar Technologies Policy and use PlanIt's Cookie settings control if you only want to change optional web Analytics consent."
-          },
-          {
-            "type": "bullet",
-            "text": "Delete downloaded or exported files separately."
+            "text": "Separately delete any files and calendar events you saved or exported from PlanIt."
           },
           {
             "type": "subheading",
@@ -1902,7 +2383,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Guest Mode does not create a PlanIt cloud account, so PlanIt cannot remotely identify or erase the guest schedule stored on your device. Clearing app/browser data and uninstalling are the deletion method for that content. Technical data already held by advertising, analytics, crash, hosting, update, or network providers follows the rules described in the Privacy Policy."
+            "text": "Guest Mode creates no PlanIt cloud account. We cannot remotely find or erase guest schedules on your device. To remove them, clear PlanIt’s app or site data as described above. If you installed the app, uninstall it. Clearing local storage does not erase records of cloud recognition requests or technical data already held by providers of advertising, analytics, crash reporting, hosting, updates or network services. The Privacy Policy explains how these records are handled."
           }
         ]
       },
@@ -1912,7 +2393,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The deleted account cannot be restored. You may later create a new account with the same email if Firebase and the sign-in provider permit it, but the new account will have a different user identity and deleted data will not automatically return. A recipient's imported schedule remains in that recipient's account unless they delete it."
+            "text": "You cannot restore a deleted account. If Firebase and your sign-in provider allow it, you can later create a new account with the same email address. It will have a different user ID. Your deleted data will not return automatically. Anyone who imported a schedule into their own account keeps that copy until they delete it."
           }
         ]
       },
@@ -1922,15 +2403,15 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Privacy contact: planit.app.support@gmail.com"
+            "text": "Privacy contact planit.app.support@gmail.com"
           },
           {
             "type": "paragraph",
-            "text": "Use this contact for privacy inquiries or data-protection complaints. You may also lodge a complaint with the data-protection authority where you live or work. EEA authorities are listed by the European Data Protection Board (https://www.edpb.europa.eu/about-edpb/our-members_en); in Ukraine, the relevant supervisory body is the Ukrainian Parliament Commissioner for Human Rights (https://ombudsman.gov.ua/)."
+            "text": "Use this address for privacy questions or complaints about how we process your data. You may also complain to a data protection authority. In the EEA, you can contact the authority where you normally live, where you work or where the alleged infringement occurred. The European Data Protection Board (https://www.edpb.europa.eu/about-edpb/our-members_en) lists the EEA authorities. In Ukraine, contact the Ukrainian Parliament Commissioner for Human Rights (https://ombudsman.gov.ua/). In the UK, contact the ICO (https://ico.org.uk/make-a-complaint/)."
           },
           {
             "type": "paragraph",
-            "text": "For more detail about data categories, providers, retention, international transfers, and rights, read the PlanIt Privacy Policy."
+            "text": "The PlanIt Privacy Policy describes the categories of data we process, our providers, retention periods, international transfers and your rights."
           }
         ]
       }
@@ -1942,11 +2423,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Third-Party Notices",
     "summary": "Third-party software notices at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "December 25, 2026",
-    "version": "1.6",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "December 26, 2026",
+    "version": "1.8",
     "type": "licenses",
-    "effectiveDateLine": "Effective and last updated: December 25, 2026",
+    "effectiveDateLine": "Effective and last updated: December 26, 2026",
     "sourceFile": "content/legal/licenses.mdx",
     "sections": [
       {
@@ -1955,19 +2436,23 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "PlanIt incorporates third-party software components. Copyright and other rights in those components remain with their respective authors, contributors, and other rightsholders."
+            "text": "PlanIt includes third-party software. Its authors, contributors and other rightsholders retain their copyright and other rights."
           },
           {
             "type": "bullet",
-            "text": "This inventory covers all 70 packages listed under dependencies in PlanIt’s root package.json. Versions correspond to package-lock.json for PlanIt 0.3.9."
+            "text": "The table covers all 70 packages listed under dependencies in PlanIt’s root package.json. The versions are those in package-lock.json for PlanIt 0.3.9."
           },
           {
             "type": "bullet",
-            "text": "Each component remains governed by its own license. Nothing in this notice transfers ownership of a third-party component to PlanIt or changes the terms of its applicable license."
+            "text": "Sections 4 and 5 give copyright notices and license terms for direct dependencies, identified indirect dependencies and components delivered to browsers by the website."
           },
           {
             "type": "bullet",
-            "text": "Development-only and transitive dependencies are outside this direct-dependency inventory. The scope and exclusions are explained below."
+            "text": "Listing a component here does not transfer ownership to PlanIt or change its license."
+          },
+          {
+            "type": "bullet",
+            "text": "The table excludes packages listed only in devDependencies. The native Android and iOS library list is incomplete. Section 6 explains the scope of the inventory."
           }
         ]
       },
@@ -1977,23 +2462,27 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "This notice identifies the direct JavaScript production dependencies used by the PlanIt mobile and web applications. Package names come from the root package.json; versions come from the direct package records in package-lock.json; and license identifiers were checked against the corresponding installed package metadata."
+            "text": "The table lists the direct npm dependencies of the PlanIt mobile and web apps. Names come from the root package.json and versions from package-lock.json. The license identifiers match the installed packages."
           },
           {
             "type": "paragraph",
-            "text": "The descriptions below summarize each component's current technical role in PlanIt. They do not imply sponsorship, endorsement, affiliation, or ownership. The applicable package license—not this summary—sets the permissions, conditions, and limitations for use of each component."
+            "text": "Section 4 also covers indirect dependencies identified in the JavaScript for PlanIt 0.3.9 on the web, Android and iOS, and components of the planitflow.com (https://planitflow.com) website."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt's proprietary, closed-source software, branding, and content remain separately protected as described in the Terms & Conditions. Third-party components retain all notices and rights granted or reserved by their respective rightsholders."
+            "text": "The descriptions explain how PlanIt uses each package. They imply no affiliation, ownership, sponsorship or endorsement by the authors. Each package’s license determines the permitted uses, conditions and restrictions."
           },
           {
             "type": "paragraph",
-            "text": "The Phosphor icon library is covered by its own license. Brand names and logos identify services, stores and destinations. The rights to each mark belong to its owner. Use of a mark does not imply endorsement."
+            "text": "PlanIt’s own software is proprietary and its source code is closed. The Terms & Conditions describe the separate protection of PlanIt’s software, branding and content. All notices, permissions and reservations of rights for third-party components remain in effect."
           },
           {
             "type": "paragraph",
-            "text": "Nothing in this notice grants access to PlanIt's original source code or permission to copy, modify, redistribute, or create derivative works from PlanIt's original software."
+            "text": "The Phosphor icons are licensed under MIT. PlanIt also uses them as drawings in subject patterns. Brand names and logos show which service, store or destination is meant. Each mark belongs to its owner, and using it does not mean that the owner endorses PlanIt. Some of the marks follow the outlines of Simple Icons, which are published under CC0 1.0."
+          },
+          {
+            "type": "paragraph",
+            "text": "Temporary public access to a repository for documentation does not place PlanIt’s original code under an open-source license. These notices grant no right to copy, modify or redistribute that code or to create derivative works. Rights under mandatory law, separate licenses and the hosting platform’s terms for use on that platform remain unaffected."
           }
         ]
       },
@@ -2003,7 +2492,7 @@ export const LEGAL_DOCUMENTS = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The table records the exact dependency resolution used for this review. Package links lead to the corresponding npm record, where repository, homepage, source, and published package information are available."
+            "text": "Each package name links to its npm page, which lists the version history and any repository, website or other information the publisher provides."
           },
           {
             "type": "tableRow",
@@ -2020,7 +2509,7 @@ export const LEGAL_DOCUMENTS = {
               "@bacons/apple-targets (https://www.npmjs.com/package/@bacons/apple-targets)",
               "5.0.0",
               "MIT",
-              "Configures iOS widget targets."
+              "Adds the widgets to iOS builds and passes data to them."
             ]
           },
           {
@@ -2029,7 +2518,7 @@ export const LEGAL_DOCUMENTS = {
               "@expo/metro-runtime (https://www.npmjs.com/package/@expo/metro-runtime)",
               "58.0.19",
               "MIT",
-              "Provides Expo runtime support for Metro-bundled application code, including web runtime features."
+              "Connects the Expo runtime with the Metro bundler in development builds."
             ]
           },
           {
@@ -2038,7 +2527,7 @@ export const LEGAL_DOCUMENTS = {
               "@expo/ui (https://www.npmjs.com/package/@expo/ui)",
               "58.2.1",
               "MIT",
-              "Provides native interface controls."
+              "Shows native SwiftUI controls on iOS."
             ]
           },
           {
@@ -2047,7 +2536,7 @@ export const LEGAL_DOCUMENTS = {
               "@gorhom/bottom-sheet (https://www.npmjs.com/package/@gorhom/bottom-sheet)",
               "5.2.14",
               "MIT",
-              "Provides interactive bottom-sheet interfaces used for schedule import and other modal controls."
+              "Runs the sheets that slide up from the bottom, such as the one for importing a schedule."
             ]
           },
           {
@@ -2056,7 +2545,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-async-storage/async-storage (https://www.npmjs.com/package/@react-native-async-storage/async-storage)",
               "2.2.0",
               "MIT",
-              "Stores schedules, preferences, notification state, widget data, and attachment-cache records locally."
+              "Stores schedules, settings, notification state, widget data and attachment cache records on the device."
             ]
           },
           {
@@ -2065,7 +2554,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-community/datetimepicker (https://www.npmjs.com/package/@react-native-community/datetimepicker)",
               "9.2.1",
               "MIT",
-              "Supplies native date and time controls for schedule editing and onboarding."
+              "Opens the system date and time pickers when you set up or edit a schedule."
             ]
           },
           {
@@ -2074,7 +2563,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-community/netinfo (https://www.npmjs.com/package/@react-native-community/netinfo)",
               "12.0.1",
               "MIT",
-              "Detects network availability so synchronization can respond to connectivity changes."
+              "Detects network changes so that PlanIt can resume sync."
             ]
           },
           {
@@ -2083,7 +2572,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-firebase/analytics (https://www.npmjs.com/package/@react-native-firebase/analytics)",
               "24.1.1",
               "Apache-2.0",
-              "Connects native builds to Google Analytics for Firebase."
+              "Links the Android and iOS apps to Google Analytics for Firebase."
             ]
           },
           {
@@ -2092,7 +2581,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-firebase/app (https://www.npmjs.com/package/@react-native-firebase/app)",
               "24.1.1",
               "Apache-2.0",
-              "Provides the core native Firebase application integration required by Firebase modules."
+              "The core Firebase module that the other native Firebase modules rely on."
             ]
           },
           {
@@ -2101,7 +2590,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-firebase/app-check (https://www.npmjs.com/package/@react-native-firebase/app-check)",
               "24.1.1",
               "Apache-2.0",
-              "Verifies app requests for recognition, the assistant and administrator access."
+              "Confirms that requests for recognition, the assistant and administrator access come from the app."
             ]
           },
           {
@@ -2110,7 +2599,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-firebase/crashlytics (https://www.npmjs.com/package/@react-native-firebase/crashlytics)",
               "24.1.1",
               "Apache-2.0",
-              "Reports native crashes and selected non-fatal diagnostic events through Firebase Crashlytics."
+              "Sends reports of native crashes and some non-fatal errors through Firebase Crashlytics."
             ]
           },
           {
@@ -2119,7 +2608,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-native-google-signin/google-signin (https://www.npmjs.com/package/@react-native-google-signin/google-signin)",
               "16.1.5",
               "MIT",
-              "Supports Google account authentication and account linking in native builds."
+              "Handles signing in with Google and linking Google accounts in the native apps."
             ]
           },
           {
@@ -2128,7 +2617,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-navigation/bottom-tabs (https://www.npmjs.com/package/@react-navigation/bottom-tabs)",
               "7.22.1",
               "MIT",
-              "Implements the application's bottom-tab navigation structure."
+              "Runs the tab bar at the bottom of the app."
             ]
           },
           {
@@ -2137,7 +2626,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-navigation/native (https://www.npmjs.com/package/@react-navigation/native)",
               "7.5.3",
               "MIT",
-              "Provides the navigation container, routing state, and navigation hooks."
+              "Manages navigation state and provides navigation hooks for screens."
             ]
           },
           {
@@ -2146,7 +2635,7 @@ export const LEGAL_DOCUMENTS = {
               "@react-navigation/native-stack (https://www.npmjs.com/package/@react-navigation/native-stack)",
               "7.21.2",
               "MIT",
-              "Provides native stack navigation for application and settings screens."
+              "Moves between app and settings screens with native transitions."
             ]
           },
           {
@@ -2155,7 +2644,7 @@ export const LEGAL_DOCUMENTS = {
               "@revenuecat/purchases-js (https://www.npmjs.com/package/@revenuecat/purchases-js)",
               "1.83.0",
               "MIT",
-              "Displays web subscription prices and opens Paddle checkout."
+              "Shows subscription prices on the web and opens Paddle checkout."
             ]
           },
           {
@@ -2164,7 +2653,7 @@ export const LEGAL_DOCUMENTS = {
               "docx (https://www.npmjs.com/package/docx)",
               "9.11.0",
               "MIT",
-              "Creates Word exports of schedules."
+              "Creates Word documents from schedules."
             ]
           },
           {
@@ -2173,7 +2662,7 @@ export const LEGAL_DOCUMENTS = {
               "expo (https://www.npmjs.com/package/expo)",
               "58.1.5",
               "MIT",
-              "Supplies the Expo application runtime, module system, and root-component registration."
+              "Provides the Expo runtime, module system and app startup functions."
             ]
           },
           {
@@ -2182,7 +2671,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-alternate-app-icons (https://www.npmjs.com/package/expo-alternate-app-icons)",
               "11.0.0",
               "MIT",
-              "Changes the app icon."
+              "Switches the app icon on Android."
             ]
           },
           {
@@ -2191,7 +2680,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-apple-authentication (https://www.npmjs.com/package/expo-apple-authentication)",
               "58.0.3",
               "MIT",
-              "Supports Sign in with Apple, account linking, reauthentication, and deletion authorization."
+              "Supports Sign in with Apple, account linking, reauthentication and obtaining the authorization code for revocation during account deletion."
             ]
           },
           {
@@ -2209,7 +2698,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-background-task (https://www.npmjs.com/package/expo-background-task)",
               "58.0.16",
               "MIT",
-              "Schedules background updates."
+              "Schedules background work, including widget updates and delivery of queued assistant requests."
             ]
           },
           {
@@ -2218,7 +2707,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-blur (https://www.npmjs.com/package/expo-blur)",
               "58.0.7",
               "MIT",
-              "Renders blurred interface surfaces where the platform supports them."
+              "Blurs parts of the interface on platforms that support it."
             ]
           },
           {
@@ -2227,7 +2716,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-build-properties (https://www.npmjs.com/package/expo-build-properties)",
               "58.0.12",
               "MIT",
-              "Configures native builds."
+              "Sets options for native builds."
             ]
           },
           {
@@ -2236,7 +2725,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-clipboard (https://www.npmjs.com/package/expo-clipboard)",
               "58.0.4",
               "MIT",
-              "Copies shared-schedule information and other user-requested values to the clipboard."
+              "Copies schedule links and other data to the clipboard when you ask for it."
             ]
           },
           {
@@ -2245,7 +2734,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-constants (https://www.npmjs.com/package/expo-constants)",
               "58.0.16",
               "MIT",
-              "Exposes application, build, ownership, and runtime configuration metadata."
+              "Provides app configuration, build information and runtime details."
             ]
           },
           {
@@ -2254,7 +2743,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-crypto (https://www.npmjs.com/package/expo-crypto)",
               "58.0.9",
               "MIT",
-              "Generates cryptographically strong identifiers and random values for local and account features."
+              "Creates secure identifiers and random values for local data and the account."
             ]
           },
           {
@@ -2263,7 +2752,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-dev-client (https://www.npmjs.com/package/expo-dev-client)",
               "58.0.23",
               "MIT",
-              "Supports custom Expo development builds; it is included because it is declared as a direct production dependency, although its current role is development-oriented."
+              "Needed for the builds we use to develop PlanIt. It is in the table because it is listed under dependencies."
             ]
           },
           {
@@ -2272,7 +2761,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-device (https://www.npmjs.com/package/expo-device)",
               "58.0.5",
               "MIT",
-              "Provides device characteristics used for device registration and account-security records."
+              "Reads the model, brand and system of the device for the device list and account protection, and its memory size to simplify effects on weaker devices."
             ]
           },
           {
@@ -2281,7 +2770,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-document-picker (https://www.npmjs.com/package/expo-document-picker)",
               "58.0.5",
               "MIT",
-              "Opens the system document picker when a user selects an attachment."
+              "Opens the system file picker for attachments, schedule import and recognition."
             ]
           },
           {
@@ -2290,7 +2779,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-file-system (https://www.npmjs.com/package/expo-file-system)",
               "58.0.18",
               "MIT",
-              "Manages local attachment files, downloads, and the native attachment cache."
+              "Manages attachments, saved files, exports and the file cache on the device."
             ]
           },
           {
@@ -2299,7 +2788,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-glass-effect (https://www.npmjs.com/package/expo-glass-effect)",
               "58.0.6",
               "MIT",
-              "Displays system glass effects."
+              "Shows the system glass effect on iOS."
             ]
           },
           {
@@ -2308,7 +2797,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-haptics (https://www.npmjs.com/package/expo-haptics)",
               "58.0.8",
               "MIT",
-              "Provides tactile feedback for supported user interactions."
+              "Adds a vibration response on devices that support it."
             ]
           },
           {
@@ -2317,7 +2806,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-image (https://www.npmjs.com/package/expo-image)",
               "58.0.19",
               "MIT",
-              "Displays images."
+              "Shows pictures."
             ]
           },
           {
@@ -2326,7 +2815,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-image-manipulator (https://www.npmjs.com/package/expo-image-manipulator)",
               "58.0.16",
               "MIT",
-              "Resizes, compresses, and re-encodes selected image attachments."
+              "Changes the size of the pictures you choose, compresses and converts them."
             ]
           },
           {
@@ -2335,7 +2824,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-image-picker (https://www.npmjs.com/package/expo-image-picker)",
               "58.0.10",
               "MIT",
-              "Lets users select attachment images or capture a photo with the device camera."
+              "Lets you pick photos and videos or take a picture with the camera."
             ]
           },
           {
@@ -2344,7 +2833,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-intent-launcher (https://www.npmjs.com/package/expo-intent-launcher)",
               "58.0.3",
               "MIT",
-              "Opens Android system screens."
+              "Opens attachments in other Android apps and starts a new event in the calendar app."
             ]
           },
           {
@@ -2353,7 +2842,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-linear-gradient (https://www.npmjs.com/package/expo-linear-gradient)",
               "58.0.4",
               "MIT",
-              "Renders gradient themes, backgrounds, and schedule-color controls."
+              "Draws gradients in themes, backgrounds and color settings."
             ]
           },
           {
@@ -2362,7 +2851,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-linking (https://www.npmjs.com/package/expo-linking)",
               "58.0.18",
               "MIT",
-              "Creates and handles deep links, shared links, and widget navigation targets."
+              "Creates and opens links to schedules and app screens, including those from widgets."
             ]
           },
           {
@@ -2371,7 +2860,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-localization (https://www.npmjs.com/package/expo-localization)",
               "58.0.5",
               "MIT",
-              "Reads device locale information for PlanIt's language selection."
+              "Reads the device language to select the default app language."
             ]
           },
           {
@@ -2380,7 +2869,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-navigation-bar (https://www.npmjs.com/package/expo-navigation-bar)",
               "58.0.4",
               "MIT",
-              "Configures the Android navigation bar."
+              "Sets up the navigation bar on Android."
             ]
           },
           {
@@ -2389,7 +2878,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-notifications (https://www.npmjs.com/package/expo-notifications)",
               "58.1.12",
               "MIT",
-              "Schedules local reminders and handles enabled push-notification features."
+              "Plans reminders on the device and handles push notifications if they are on."
             ]
           },
           {
@@ -2398,7 +2887,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-print (https://www.npmjs.com/package/expo-print)",
               "58.0.9",
               "MIT",
-              "Renders printable schedules."
+              "Creates PDF files with a schedule on phones and tablets."
             ]
           },
           {
@@ -2407,7 +2896,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-sharing (https://www.npmjs.com/package/expo-sharing)",
               "58.0.25",
               "MIT",
-              "Opens the operating system's share interface for user-selected files."
+              "Opens the system menu for sharing the files you choose."
             ]
           },
           {
@@ -2416,7 +2905,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-splash-screen (https://www.npmjs.com/package/expo-splash-screen)",
               "58.0.16",
               "MIT",
-              "Controls the native splash screen while application startup completes."
+              "Shows the start screen until the app is ready."
             ]
           },
           {
@@ -2425,7 +2914,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-status-bar (https://www.npmjs.com/package/expo-status-bar)",
               "58.0.6",
               "MIT",
-              "Coordinates status-bar appearance with the active PlanIt theme and layout."
+              "Matches the status bar to the theme and the screen layout."
             ]
           },
           {
@@ -2434,7 +2923,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-system-ui (https://www.npmjs.com/package/expo-system-ui)",
               "58.0.7",
               "MIT",
-              "Controls system interface appearance."
+              "Sets the background color of the system interface."
             ]
           },
           {
@@ -2443,7 +2932,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-task-manager (https://www.npmjs.com/package/expo-task-manager)",
               "58.0.17",
               "MIT",
-              "Registers background tasks."
+              "Registers the tasks that run in the background."
             ]
           },
           {
@@ -2452,7 +2941,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-updates (https://www.npmjs.com/package/expo-updates)",
               "58.0.25",
               "MIT",
-              "Fetches and manages EAS-hosted application updates and related assets."
+              "Looks for PlanIt updates on Expo’s servers (EAS) and installs them with their files."
             ]
           },
           {
@@ -2461,7 +2950,7 @@ export const LEGAL_DOCUMENTS = {
               "expo-video-thumbnails (https://www.npmjs.com/package/expo-video-thumbnails)",
               "58.0.3",
               "MIT",
-              "Extracts a video frame for local text recognition in the assistant."
+              "Extracts a video frame for on-device text recognition by the assistant."
             ]
           },
           {
@@ -2470,7 +2959,7 @@ export const LEGAL_DOCUMENTS = {
               "firebase (https://www.npmjs.com/package/firebase)",
               "11.10.0",
               "Apache-2.0",
-              "Provides web and JavaScript access to Firebase Authentication, Firestore, Storage, and Analytics."
+              "Links PlanIt to Firebase Authentication, Firestore and Storage and, on the web, also to Analytics and App Check."
             ]
           },
           {
@@ -2479,7 +2968,7 @@ export const LEGAL_DOCUMENTS = {
               "jszip (https://www.npmjs.com/package/jszip)",
               "3.10.1",
               "(MIT OR GPL-3.0-or-later)",
-              "Packages schedule spreadsheets."
+              "Packages the contents of an exported schedule as a spreadsheet."
             ]
           },
           {
@@ -2488,7 +2977,7 @@ export const LEGAL_DOCUMENTS = {
               "pdfmake (https://www.npmjs.com/package/pdfmake)",
               "0.3.11",
               "MIT",
-              "Creates PDF schedules on the web."
+              "Makes PDF files with a schedule in the web app."
             ]
           },
           {
@@ -2497,7 +2986,7 @@ export const LEGAL_DOCUMENTS = {
               "phosphor-react-native (https://www.npmjs.com/package/phosphor-react-native)",
               "3.0.6",
               "MIT",
-              "Provides the interface icon set used throughout PlanIt screens and controls."
+              "Provides icons for screens and controls."
             ]
           },
           {
@@ -2506,7 +2995,7 @@ export const LEGAL_DOCUMENTS = {
               "react (https://www.npmjs.com/package/react)",
               "19.3.0",
               "MIT",
-              "Provides the component and state model used to build the user interface."
+              "Builds the interface from components and tracks their state."
             ]
           },
           {
@@ -2515,7 +3004,7 @@ export const LEGAL_DOCUMENTS = {
               "react-dom (https://www.npmjs.com/package/react-dom)",
               "19.3.0",
               "MIT",
-              "Renders React components in the browser as part of the PlanIt web build."
+              "Shows React components in the browser."
             ]
           },
           {
@@ -2524,7 +3013,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native (https://www.npmjs.com/package/react-native)",
               "0.88.2",
               "MIT",
-              "Provides the cross-platform native component, styling, and platform APIs used by PlanIt."
+              "Provides native components, styles and access to platform features."
             ]
           },
           {
@@ -2533,7 +3022,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-android-widget (https://www.npmjs.com/package/react-native-android-widget)",
               "0.20.3",
               "MIT",
-              "Implements PlanIt's Android home-screen schedule widget."
+              "Draws the PlanIt schedule widget on the Android home screen."
             ]
           },
           {
@@ -2542,7 +3031,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-gesture-handler (https://www.npmjs.com/package/react-native-gesture-handler)",
               "3.3.0",
               "MIT",
-              "Provides native gesture handling for sheets, navigation, and attachment previews."
+              "Recognizes gestures on sheets, in navigation and in attachment previews."
             ]
           },
           {
@@ -2551,7 +3040,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-google-mobile-ads (https://www.npmjs.com/package/react-native-google-mobile-ads)",
               "16.5.0",
               "Apache-2.0",
-              "Integrates Google Mobile Ads and displays configured native banner advertising."
+              "Links PlanIt to Google Mobile Ads and shows banner ads in the native apps."
             ]
           },
           {
@@ -2560,7 +3049,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-pager-view (https://www.npmjs.com/package/react-native-pager-view)",
               "9.0.7",
               "MIT",
-              "Provides paged native views used by the Android attachment-preview interface."
+              "Turns the pages of attachment previews on Android."
             ]
           },
           {
@@ -2569,7 +3058,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-passkey (https://www.npmjs.com/package/react-native-passkey)",
               "3.7.1",
               "MIT",
-              "Uses the system passkey prompt to confirm administrative actions on iOS and Android."
+              "Opens the system passkey prompt with which an administrator confirms actions on iOS and Android."
             ]
           },
           {
@@ -2578,7 +3067,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-purchases (https://www.npmjs.com/package/react-native-purchases)",
               "11.1.1",
               "MIT",
-              "Verifies and restores mobile store subscriptions."
+              "Handles Orbit purchases in mobile stores, checks subscriptions and restores them."
             ]
           },
           {
@@ -2587,7 +3076,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-reanimated (https://www.npmjs.com/package/react-native-reanimated)",
               "4.7.1",
               "MIT",
-              "Runs interface animations and transitions used by sheets, settings, and schedule controls."
+              "Plays animations and transitions in the interface."
             ]
           },
           {
@@ -2596,7 +3085,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-safe-area-context (https://www.npmjs.com/package/react-native-safe-area-context)",
               "5.11.1",
               "MIT",
-              "Positions screens and controls around device notches, status areas, and other safe-area insets."
+              "Places screens and controls so that the camera cutout, status bar and other system areas do not cover them."
             ]
           },
           {
@@ -2605,7 +3094,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-screens (https://www.npmjs.com/package/react-native-screens)",
               "4.31.0",
               "MIT",
-              "Supplies native screen primitives used by the React Navigation stack."
+              "Provides native screens for React Navigation."
             ]
           },
           {
@@ -2614,7 +3103,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-svg (https://www.npmjs.com/package/react-native-svg)",
               "15.16.0",
               "MIT",
-              "Renders scalable vector graphics used by PlanIt's animated loading interface."
+              "Renders vector graphics for class cards, Orbit illustrations, app icon previews, the assistant symbol, brand marks and the loading indicator."
             ]
           },
           {
@@ -2623,7 +3112,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-web (https://www.npmjs.com/package/react-native-web)",
               "0.21.4",
               "MIT",
-              "Maps React Native components and APIs to the browser for the PlanIt web build."
+              "Lets React Native components and functions work in the browser."
             ]
           },
           {
@@ -2632,7 +3121,7 @@ export const LEGAL_DOCUMENTS = {
               "react-native-worklets (https://www.npmjs.com/package/react-native-worklets)",
               "0.13.3",
               "MIT",
-              "Provides the worklet runtime and build integration used by React Native Reanimated."
+              "Runs the animation code of React Native Reanimated outside the main JavaScript thread."
             ]
           },
           {
@@ -2641,70 +3130,1559 @@ export const LEGAL_DOCUMENTS = {
               "tinycolor2 (https://www.npmjs.com/package/tinycolor2)",
               "1.6.0",
               "MIT",
-              "Parses and transforms colors for themes, gradients, schedules, and task styling."
+              "Reads and changes colors in themes, gradients, schedules and tasks."
             ]
           }
         ]
       },
       {
-        "title": "3. License Notes",
+        "title": "3. License notes",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Of the 70 packages, 63 list MIT and six list Apache-2.0. JSZip offers the license choice described below."
+            "text": "Of the 70 direct dependencies, 63 use MIT and six use Apache-2.0. The remaining package, JSZip, offers a choice of MIT or GPL-3.0-or-later. PlanIt uses JSZip under MIT."
           },
           {
             "type": "paragraph",
-            "text": "The on-device schedule reader bundles PDFium through @hyzyla/pdfium, Tesseract.js, tesseract.js-core, English and Ukrainian language data, fflate, saxes and xmlchars. The licenses directory in recognition.zip includes package notices and the PDFium third-party notices. The native reader uses Expo Asset and Expo DOM WebView."
+            "text": "The list of indirect dependencies covers 80 packages. Two appear in two versions each. Their licenses are MIT, Apache-2.0, ISC, BSD-3-Clause and 0BSD."
           },
           {
             "type": "paragraph",
-            "text": "JSZip offers a choice of MIT or GPL-3.0-or-later. Its published metadata lists both options."
+            "text": "Schedule recognition on the device works with PDFium (through @hyzyla/pdfium), Tesseract.js, tesseract.js-core, English and Ukrainian language data, fflate, saxes and xmlchars. The licenses folder of the recognition.zip archive that ships with the app holds license files of most of these packages and PDFium’s own list of third-party components. The other notices are in section 4. On phones and tablets, recognition also uses Expo Asset and Expo DOM WebView."
+          },
+          {
+            "type": "paragraph",
+            "text": "PDF schedules made in the web app are set in Roboto, a typeface that comes with pdfmake. It is published under the SIL Open Font License 1.1, and its notice is in section 4."
           },
           {
             "type": "subheading",
-            "text": "Package and platform boundaries."
+            "text": "Packages and platforms."
           },
           {
             "type": "paragraph",
-            "text": "The identifiers in this inventory describe the npm packages themselves. A package may connect PlanIt to a separately supplied native SDK, hosted service, operating system, or app-store platform governed by additional license notices or service terms. Those external terms are not replaced or exhaustively listed here."
+            "text": "The license names on this page describe the npm packages themselves. A package can connect PlanIt to a separate native SDK, a hosted service, an operating system or an app store with license notices or terms of its own. This page does not replace those terms and does not list them all."
           },
           {
             "type": "paragraph",
-            "text": "Full license texts, copyright notices, attribution files, and any applicable NOTICE materials distributed with a package or published in its linked source record remain controlling. A party otherwise authorized to redistribute a third-party component or a copy of PlanIt that includes it must preserve and reproduce those materials where the applicable license requires it."
+            "text": "If this page differs from a license text, copyright notice, attribution file or NOTICE file that comes with a package or is published in its repository, the original applies. PlanIt distributes these components itself, as part of the app and the website, so it gives their notices below. Anyone else who is allowed to pass such a component on must also keep the materials that its license requires."
           }
         ]
       },
       {
-        "title": "4. Exclusions and maintenance",
+        "title": "4. Copyright notices",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "The table follows the root manifest. It excludes devDependencies, including build tools and packages used to prepare the recognition bundle described above. The list includes expo-dev-client because it is declared in dependencies. The inventory does not cover the separate website and Firebase Functions packages."
+            "text": "In the lists grouped by license, unversioned package names refer to the direct dependencies in section 2. A version next to the name identifies an indirect dependency. Separate lists cover bundled libraries, fonts, language data, native code and website components."
+          },
+          {
+            "type": "subheading",
+            "text": "Under the MIT License"
+          },
+          {
+            "type": "bullet",
+            "text": "abort-controller 3.0.0: Copyright (c) 2017 Toru Nagashima"
+          },
+          {
+            "type": "bullet",
+            "text": "@babel/runtime 7.29.7: Copyright (c) 2014-present Sebastian McKenzie and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@bacons/apple-targets: Copyright (c) 2025 Evan Bacon"
+          },
+          {
+            "type": "bullet",
+            "text": "badgin 1.2.3: Copyright (c) 2019 Julian Hundeloh"
+          },
+          {
+            "type": "bullet",
+            "text": "base64-js 1.5.1: Copyright (c) 2014 Jameson Little"
+          },
+          {
+            "type": "bullet",
+            "text": "color 4.2.3: Copyright (c) 2012 Heather Arthur"
+          },
+          {
+            "type": "bullet",
+            "text": "color-convert 2.0.1: Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "color-name 1.1.4: Copyright (c) 2015 Dmitry Ivanov"
+          },
+          {
+            "type": "bullet",
+            "text": "color-string 1.9.1: Copyright (c) 2011 Heather Arthur <fayearthur@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "css-in-js-utils 3.1.0: Copyright (c) 2017 Robin Frischmann"
+          },
+          {
+            "type": "bullet",
+            "text": "dequal 2.0.3: Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "docx: Copyright (c) 2016 Dolan"
+          },
+          {
+            "type": "bullet",
+            "text": "error-stack-parser 2.1.4, stack-generator 2.0.10, stackframe 1.3.4, stacktrace-gps 3.1.2, stacktrace-js 2.0.2: Copyright (c) 2017 Eric Wendelin and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "escape-string-regexp 4.0.0: Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "event-target-shim 5.0.1: Copyright (c) 2015 Toru Nagashima"
+          },
+          {
+            "type": "bullet",
+            "text": "expo-alternate-app-icons: Copyright (c) 2023 Petr Chalupa"
+          },
+          {
+            "type": "bullet",
+            "text": "@expo/metro-runtime, @expo/ui, expo, expo-apple-authentication, expo-application, expo-background-task, expo-blur, expo-build-properties, expo-clipboard, expo-constants, expo-crypto, expo-dev-client, expo-device, expo-document-picker, expo-file-system, expo-glass-effect, expo-haptics, expo-image, expo-image-manipulator, expo-image-picker, expo-intent-launcher, expo-linear-gradient, expo-linking, expo-localization, expo-navigation-bar, expo-notifications, expo-print, expo-sharing, expo-splash-screen, expo-status-bar, expo-system-ui, expo-task-manager, expo-updates, expo-video-thumbnails, @expo/cli 58.1.27, @expo/dom-webview 58.0.2, expo-asset 58.0.21, expo-modules-core 58.2.4: Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
+          },
+          {
+            "type": "bullet",
+            "text": "fast-deep-equal 3.1.3: Copyright (c) 2017 Evgeny Poberezkin"
+          },
+          {
+            "type": "bullet",
+            "text": "fbjs 3.0.5, invariant 2.2.4: Copyright (c) 2013-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "fflate 0.8.4: Copyright (c) 2026 Arjun Barrett"
+          },
+          {
+            "type": "bullet",
+            "text": "flow-enums-runtime 0.0.6: Copyright (c) Facebook, Inc. and its affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "@gorhom/bottom-sheet, @gorhom/portal 1.0.14: Copyright (c) 2020 Mo Gorhom"
+          },
+          {
+            "type": "bullet",
+            "text": "inline-style-prefixer 7.0.1: Copyright (c) 2015 Robin Frischmann"
+          },
+          {
+            "type": "bullet",
+            "text": "is-arrayish 0.3.4: Copyright (c) 2015 JD Ballard"
+          },
+          {
+            "type": "bullet",
+            "text": "is-plain-obj 2.1.0: Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "jszip: Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso"
+          },
+          {
+            "type": "bullet",
+            "text": "memoize-one 5.2.1, memoize-one 6.0.0: Copyright (c) 2019 Alexander Reardon"
+          },
+          {
+            "type": "bullet",
+            "text": "merge-options 3.0.4: Copyright (c) Michael Mayer <michael@schnittstabil.de>"
+          },
+          {
+            "type": "bullet",
+            "text": "nanoid 3.3.20: Copyright 2017 Andrey Sitnik <andrey@sitnik.ru>"
+          },
+          {
+            "type": "bullet",
+            "text": "nullthrows 1.1.1: Copyright (c) 2016 Andres Suarez"
+          },
+          {
+            "type": "bullet",
+            "text": "pdfmake: Copyright (c) 2014-2015 bpampuch"
+          },
+          {
+            "type": "bullet",
+            "text": "phosphor-react-native: Copyright (c) 2020 Dustin Do"
+          },
+          {
+            "type": "bullet",
+            "text": "Phosphor Icons: Copyright (c) 2023 Phosphor Icons"
+          },
+          {
+            "type": "bullet",
+            "text": "postcss-value-parser 4.2.0: Copyright (c) Bogdan Chadkin <trysound@yandex.ru>"
+          },
+          {
+            "type": "bullet",
+            "text": "promise 8.3.0: Copyright (c) 2014 Forbes Lindesay"
+          },
+          {
+            "type": "bullet",
+            "text": "react, react-dom, react-native, @react-native/asset-utils 0.88.2, @react-native/js-polyfills 0.88.2, @react-native/normalize-colors 0.74.89, @react-native/normalize-colors 0.88.2, @react-native/virtualized-lists 0.88.2, metro-runtime 0.88.2, react-is 19.3.1, scheduler 0.28.0, use-sync-external-store 1.7.0: Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "react-freeze 1.0.4: Copyright (c) 2021 Software Mansion"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-android-widget: Copyright (c) 2022 Stefan Aleksovski"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-async-storage/async-storage, @react-native-community/netinfo: Copyright (c) 2015-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-community/datetimepicker: Copyright (c) 2019 React Native Community"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-gesture-handler, react-native-reanimated: Copyright (c) 2016 Software Mansion <swmansion.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-google-signin/google-signin: Copyright (c) 2015 Apptailor"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-is-edge-to-edge 1.3.1: Copyright (c) 2024 Mathieu Acthernoene"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-pager-view: Copyright (c) 2021 Callstack"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-passkey: Copyright (c) 2022 mtrx0"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-safe-area-context: Copyright (c) 2019 Th3rd Wave"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-screens: Copyright (c) 2018 Software Mansion <swmansion.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-svg: Copyright (c) [2015-2016] [Horcrux]"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-web: Copyright (c) Nicolas Gallagher. Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-worklets: Copyright (c) 2024 nobody"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-navigation/bottom-tabs, @react-navigation/native, @react-navigation/native-stack, @react-navigation/core 7.25.1, @react-navigation/elements 2.9.47, @react-navigation/routers 7.6.6: Copyright (c) 2017 React Navigation Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "regenerator-runtime 0.13.11: Copyright (c) 2014-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "@revenuecat/purchases-js, react-native-purchases: Copyright (c) 2023 RevenueCat"
+          },
+          {
+            "type": "bullet",
+            "text": "@revenuecat/purchases-js-hybrid-mappings 20.16.0, @revenuecat/purchases-typescript-internal 20.16.0: Copyright (c) 2019 RevenueCat, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "simple-swizzle 0.2.4: Copyright (c) 2015 Josh Junon"
+          },
+          {
+            "type": "bullet",
+            "text": "stacktrace-parser 0.1.11: Copyright (c) 2014-2019 Georg Tavonius"
+          },
+          {
+            "type": "bullet",
+            "text": "styleq 0.1.3: Copyright (c) Nicolas Gallagher"
+          },
+          {
+            "type": "bullet",
+            "text": "superstruct 2.0.2: Copyright © 2017, Ian Storm Taylor"
+          },
+          {
+            "type": "bullet",
+            "text": "tinycolor2: Copyright (c), Brian Grinstead, http://briangrinstead.com"
+          },
+          {
+            "type": "bullet",
+            "text": "ua-parser-js 0.7.41: Copyright (c) 2012-2025 Faisal Salman <<f@faisalman.com>>"
+          },
+          {
+            "type": "bullet",
+            "text": "use-deep-compare-effect 1.8.1: Copyright (c) 2020 Kent C. Dodds"
+          },
+          {
+            "type": "bullet",
+            "text": "use-latest-callback 0.2.6: Copyright (c) 2023 Satyajit Sahoo"
+          },
+          {
+            "type": "bullet",
+            "text": "warn-once 0.1.1: Copyright (c) 2022 Satyajit Sahoo"
+          },
+          {
+            "type": "bullet",
+            "text": "whatwg-fetch 3.6.20: Copyright (c) 2014-2023 GitHub, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "whatwg-url-minimum 0.2.0: Copyright (c) Phil Pluckthun. Copyright (c) 650 Industries, Inc. (aka Expo). Copyright (c) Sebastian Mayr"
+          },
+          {
+            "type": "subheading",
+            "text": "Under the Apache License 2.0"
+          },
+          {
+            "type": "bullet",
+            "text": "firebase, @firebase/analytics 0.10.17, @firebase/app 0.13.2, @firebase/app-check 0.10.1, @firebase/auth 1.10.8, @firebase/component 0.6.18, @firebase/firestore 4.8.0, @firebase/installations 0.6.18, @firebase/logger 0.4.4, @firebase/storage 0.13.14, @firebase/util 1.12.1: Copyright 2017-2025 Google LLC"
+          },
+          {
+            "type": "bullet",
+            "text": "@firebase/webchannel-wrapper 1.0.3: Copyright The Closure Library Authors."
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-firebase/analytics, @react-native-firebase/app-check, @react-native-firebase/crashlytics: Copyright (c) 2016-present Invertase Limited <oss@invertase.io> & Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-firebase/app: Copyright (c) 2016-present Invertase Limited <oss@invertase.io>"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-google-mobile-ads: Copyright (c) 2021-present Invertase Limited <oss@invertase.io>. Copyright (c) 2016-present Invertase Limited <oss@invertase.io>"
+          },
+          {
+            "type": "subheading",
+            "text": "Under the ISC License"
+          },
+          {
+            "type": "bullet",
+            "text": "idb 7.1.1: Copyright (c) 2016, Jake Archibald <jaffathecake@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "semver 7.8.6: Copyright (c) Isaac Z. Schlueter and Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@ungap/structured-clone 1.4.0: Copyright (c) 2021, Andrea Giammarchi, @WebReflection"
+          },
+          {
+            "type": "subheading",
+            "text": "Under the BSD 3-Clause License"
+          },
+          {
+            "type": "bullet",
+            "text": "hyphenate-style-name 1.1.0: Copyright (c) 2015, Espen Hovlandsdal All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "source-map 0.5.6: Copyright (c) 2009-2011, Mozilla Foundation and contributors All rights reserved."
+          },
+          {
+            "type": "subheading",
+            "text": "Under the 0BSD license"
+          },
+          {
+            "type": "bullet",
+            "text": "tslib 2.8.1: Copyright (c) Microsoft Corporation."
+          },
+          {
+            "type": "subheading",
+            "text": "Libraries inside other packages"
           },
           {
             "type": "paragraph",
-            "text": "Transitive npm dependencies, generated native dependency trees such as Gradle or CocoaPods components, operating-system libraries, hosted services, and app-store software are outside this document's stated scope. Their exclusion does not mean that they lack license or notice obligations."
+            "text": "Some packages are published with other people’s code already built in, for example docx, JSZip, pdfmake, Tesseract.js, tesseract.js-core, @revenuecat/purchases-js, expo, expo-updates, react-native, react-native-reanimated, react-native-worklets and source-map. We identified this code from the files of these packages and added the libraries of the recognition module. Packages do not always name the code they contain, and RevenueCat names only part of it, so this list may be incomplete."
+          },
+          {
+            "type": "bullet",
+            "text": "ASN1Decoder (MIT): Copyright © 2017-2020 Filippo Maguolo. Copyright © 2020 Alexander Heinrich & Filippo Maguolo."
+          },
+          {
+            "type": "bullet",
+            "text": "assert, events, util (MIT): Copyright Joyent, Inc. and other Node contributors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "available-typed-arrays (MIT): Copyright (c) 2020 Inspect JS"
+          },
+          {
+            "type": "bullet",
+            "text": "base64-arraybuffer (MIT): Copyright (c) 2012 Niklas von Hertzen"
+          },
+          {
+            "type": "bullet",
+            "text": "base64-js (MIT): Copyright (c) 2014 Jameson Little"
+          },
+          {
+            "type": "bullet",
+            "text": "Base 64 VLQ, Closure Compiler (BSD-3-Clause): Copyright 2011 The Closure Compiler Authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "BezierEasing (MIT): Copyright 2014-2015 Gaëtan Renaudeau"
+          },
+          {
+            "type": "bullet",
+            "text": "Code credited in @expo/cli/LICENSE-third-party (MIT): Copyright (c) 2018 Drifty Co"
+          },
+          {
+            "type": "bullet",
+            "text": "Bézier subdivision in react-native-svg (BSD-3-Clause): (c) 2004 Alastair J. Houghton. All Rights Reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "BlurHash (MIT): Copyright (c) 2018 Wolt Enterprises"
+          },
+          {
+            "type": "bullet",
+            "text": "bmp-js (MIT): Copyright (c) 2014 @丝刀口"
+          },
+          {
+            "type": "bullet",
+            "text": "brotli (MIT, Apache-2.0): Copyright 2013 Google Inc. All Rights Reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "bspatch (BSD-2-Clause): Copyright 2003-2005 Colin Percival. All rights reserved"
+          },
+          {
+            "type": "bullet",
+            "text": "browserify-zlib (MIT): Copyright (c) 2014-2015 Devon Govett <devongovett@gmail.com>. Copyright Node.js contributors. Copyright Joyent, Inc. and other Node contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "buffer (MIT): Copyright (c) Feross Aboukhadijeh, and other contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "bzip2 (bzip2 license): copyright (C) 1996-2019 Julian R Seward. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "call-bind, get-intrinsic (MIT): Copyright (c) 2020 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "call-bind-apply-helpers, call-bound, es-define-property, es-errors, es-object-atoms, possible-typed-array-names (MIT): Copyright (c) 2024 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "clone (MIT): Copyright © 2011-2015 Paul Vorbach <paul@vorba.ch>"
+          },
+          {
+            "type": "bullet",
+            "text": "CompressionInterceptor (Apache-2.0): Copyright (C) 2025 Square, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "core-js (MIT): Copyright (c) 2013-2025 Denis Pushkarev (zloirock.ru). Copyright (c) 2025-2026 CoreJS Company (core-js.io)"
+          },
+          {
+            "type": "bullet",
+            "text": "culori (MIT): Copyright (c) 2018 Dan Burzo"
+          },
+          {
+            "type": "bullet",
+            "text": "define-data-property (MIT): Copyright (c) 2023 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "define-properties, is-callable, is-typed-array, which-typed-array (MIT): Copyright (c) 2015 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "dijkstrajs (MIT): Copyright (C) 2008 Wyatt Baldwin <self@wyattbaldwin.com>. All rights reserved"
+          },
+          {
+            "type": "bullet",
+            "text": "dunder-proto, math-intrinsics (MIT): Copyright (c) 2024 ECMAScript Shims"
+          },
+          {
+            "type": "bullet",
+            "text": "EaselJS (MIT): Copyright (c) 2010 gskinner.com, inc."
+          },
+          {
+            "type": "bullet",
+            "text": "expose-loader (MIT): Copyright JS Foundation and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "fast-deep-equal (MIT): Copyright (c) 2017 Evgeny Poberezkin"
+          },
+          {
+            "type": "bullet",
+            "text": "fflate (MIT): Copyright (c) 2026 Arjun Barrett"
+          },
+          {
+            "type": "bullet",
+            "text": "file-saver (MIT): Copyright © 2016 Eli Grey"
+          },
+          {
+            "type": "bullet",
+            "text": "Flutter (BSD-3-Clause): Copyright 2014 The Flutter Authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "fontkit, linebreak (MIT): Copyright (c) 2014-present Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "for-each (MIT): Copyright (c) 2012 Raynos."
+          },
+          {
+            "type": "bullet",
+            "text": "function-bind (MIT): Copyright (c) 2013 Raynos."
+          },
+          {
+            "type": "bullet",
+            "text": "generator-function (MIT): Copyright (c) 2015 Tiancheng “Timothy” Gu"
+          },
+          {
+            "type": "bullet",
+            "text": "get-proto (MIT): Copyright (c) 2025 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "gopd, safe-regex-test (MIT): Copyright (c) 2022 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "has-property-descriptors (MIT): Copyright (c) 2022 Inspect JS"
+          },
+          {
+            "type": "bullet",
+            "text": "has-symbols (MIT): Copyright (c) 2016 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "has-tostringtag (MIT): Copyright (c) 2021 Inspect JS"
+          },
+          {
+            "type": "bullet",
+            "text": "hash.js (MIT): Copyright Fedor Indutny, 2014."
+          },
+          {
+            "type": "bullet",
+            "text": "hasown, set-function-length (MIT): Copyright (c) Jordan Harband and contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "HeadlessJsTaskWorker (MIT): Copyright (c) 2022 Jay Kim"
+          },
+          {
+            "type": "bullet",
+            "text": "@hyzyla/pdfium (MIT): Copyright (c) 2023 Yevhenii Hyzyla"
+          },
+          {
+            "type": "bullet",
+            "text": "idb-keyval (Apache-2.0): Copyright 2016, Jake Archibald"
+          },
+          {
+            "type": "bullet",
+            "text": "ieee754 (BSD-3-Clause): Copyright 2008 Fair Oaks Labs, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "immediate (MIT): Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier"
+          },
+          {
+            "type": "bullet",
+            "text": "inherits (ISC): Copyright (c) Isaac Z. Schlueter"
+          },
+          {
+            "type": "bullet",
+            "text": "is-arguments, is-generator-function, is-nan, is-regex, object-is, object.assign (MIT): Copyright (c) 2014 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "js-md5 (MIT): Copyright 2014-2023 Chen, Yi-Cyuan"
+          },
+          {
+            "type": "bullet",
+            "text": "lie (MIT): Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "minimalistic-assert (ISC): Copyright 2015 Calvin Metcalf"
+          },
+          {
+            "type": "bullet",
+            "text": "murmurhash-js (MIT): Copyright (c) 2011 Gary Court"
+          },
+          {
+            "type": "bullet",
+            "text": "nanoid (MIT): Copyright 2017 Andrey Sitnik <andrey@sitnik.es>"
+          },
+          {
+            "type": "bullet",
+            "text": "narwhal.js (MIT): Copyright (c) 2009 Thomas Robinson <280north.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "@noble/ciphers (MIT): Copyright (c) 2022 Paul Miller (https://paulmillr.com). Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>"
+          },
+          {
+            "type": "bullet",
+            "text": "@noble/hashes (MIT): Copyright (c) 2022 Paul Miller (https://paulmillr.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "object-keys (MIT): Copyright (C) 2013 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "@oxc-project/runtime (MIT): Copyright (c) 2014-present Sebastian McKenzie and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "pako (MIT, Zlib): Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn. (C) 1995-2013 Jean-loup Gailly and Mark Adler"
+          },
+          {
+            "type": "bullet",
+            "text": "@parcel/node-resolver-core (MIT): Copyright (c) 2017-present Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "@payrails/web-sdk (MIT): Copyright (c) 2023 Payrails (https://www.payrails.com/)"
+          },
+          {
+            "type": "bullet",
+            "text": "pdfkit (MIT): Copyright (c) 2014 Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "PerformanceBezier (CC BY 3.0 US, http://creativecommons.org/licenses/by/3.0/us/): Adam Wulf for Loose Leaf app, https://getlooseleaf.com/opensource/, https://github.com/adamwulf/PerformanceBezier"
+          },
+          {
+            "type": "bullet",
+            "text": "png-js (MIT): Copyright (c) 2017 Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "process (MIT): Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "qrcode (MIT): Copyright (c) 2012 Ryan Day"
+          },
+          {
+            "type": "bullet",
+            "text": "readable-stream, string_decoder (MIT): Copyright Node.js contributors. All rights reserved. Copyright Joyent, Inc. and other Node contributors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "regenerator-runtime (MIT): Copyright (c) 2014-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "regex-weburl.js (MIT): Copyright (c) 2010-2018 Diego Perini (http://www.iport.it)"
+          },
+          {
+            "type": "bullet",
+            "text": "restructure, tiny-inflate (MIT): Copyright (c) 2015-present Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "@revenuecat/purchases-ui-js (MIT): Copyright (c) 2024 RevenueCat"
+          },
+          {
+            "type": "bullet",
+            "text": "safe-buffer (MIT): Copyright (c) Feross Aboukhadijeh"
+          },
+          {
+            "type": "bullet",
+            "text": "sax inside docx (ISC, MIT): Copyright (c) Isaac Z. Schlueter and Contributors. Copyright Mathias Bynens <https://mathiasbynens.be/>"
+          },
+          {
+            "type": "bullet",
+            "text": "saxes (ISC): Copyright (c) Contributors. Copyright (c) Isaac Z. Schlueter and Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "ScaleGestureDetector (Apache-2.0): Copyright (C) 2010 The Android Open Source Project"
+          },
+          {
+            "type": "bullet",
+            "text": "setimmediate (MIT): Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, and Domenic Denicola"
+          },
+          {
+            "type": "bullet",
+            "text": "stream-browserify (MIT): Copyright (c) James Halliday"
+          },
+          {
+            "type": "bullet",
+            "text": "@stripe/stripe-js (MIT): Copyright (c) 2017 Stripe"
+          },
+          {
+            "type": "bullet",
+            "text": "svelte (MIT): Copyright (c) 2016-2026 Svelte Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "svg-parser (MIT): Copyright (c) 2016 Rich Harris"
+          },
+          {
+            "type": "bullet",
+            "text": "svg-to-pdfkit (MIT): Copyright (c) 2019 SVG-to-PDFKit contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@swc/helpers (Apache-2.0): Copyright 2024 SWC contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "ThreadSafeQueue (BSD-2-Clause): Copyright (c) 2013 Juan Palacios juan.palacios.puyana@gmail.com"
+          },
+          {
+            "type": "bullet",
+            "text": "ThumbHash (MIT): Copyright (c) 2023 Evan Wallace"
+          },
+          {
+            "type": "bullet",
+            "text": "tslib (0BSD): Copyright (c) Microsoft Corporation."
+          },
+          {
+            "type": "bullet",
+            "text": "unicode-properties, unicode-trie (MIT): Copyright 2018"
+          },
+          {
+            "type": "bullet",
+            "text": "util-deprecate (MIT): Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>"
+          },
+          {
+            "type": "bullet",
+            "text": "vite-plugin-node-polyfills (MIT): Copyright (c) 2022 David R. Myers"
+          },
+          {
+            "type": "bullet",
+            "text": "wasm-feature-detect (Apache-2.0): Copyright 2017 Google Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "web-streams-polyfill 4.1.0 (MIT): Copyright 2024 Mattias Buelens, Diwank Singh Tomer and other contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "xml (MIT): Copyright (c) 2011-2016 Dylan Greene <dylang@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "xml-js (MIT): Copyright (c) 2016-2017 Yousuf Almarzooqi"
+          },
+          {
+            "type": "bullet",
+            "text": "xmlchars (MIT): Copyright Louis-Dominique Dubeau and contributors to xmlchars"
+          },
+          {
+            "type": "bullet",
+            "text": "xmldoc (MIT): Copyright 2012 Nick Farina."
+          },
+          {
+            "type": "bullet",
+            "text": "xxHash code in react-native (MIT): Copyright (c) 2015 Daniel Kirchner"
+          },
+          {
+            "type": "bullet",
+            "text": "zlibjs (MIT): Copyright (c) 2012 imaya"
+          },
+          {
+            "type": "subheading",
+            "text": "Libraries inside tesseract.js-core"
           },
           {
             "type": "paragraph",
-            "text": "This inventory is a snapshot. It should be regenerated and reviewed when PlanIt changes dependencies, updates resolved versions, changes its native build, or prepares a distribution whose contents differ from the dependency records reviewed above."
+            "text": "This software is based in part on the work of the Independent JPEG Group."
+          },
+          {
+            "type": "bullet",
+            "text": "GIFLIB (MIT): Copyright (c) 1997 Eric S. Raymond"
+          },
+          {
+            "type": "bullet",
+            "text": "Leptonica (BSD-2-Clause): Copyright (C) 2001-2020 Leptonica. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libjpeg (IJG license): This software is copyright (C) 1991-2014, Thomas G. Lane, Guido Vollbeding."
+          },
+          {
+            "type": "bullet",
+            "text": "libpng (libpng license): Copyright (c) 1995-2020 The PNG Reference Library Authors. Copyright (c) 2018-2020 Cosmin Truta. Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson. Copyright (c) 1996-1997 Andreas Dilger. Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "LibTIFF (libtiff license): Copyright (c) 1988-1997 Sam Leffler. Copyright (c) 1991-1997 Silicon Graphics, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "libwebp (BSD-3-Clause): Copyright (c) 2010, Google Inc. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "OpenLibm (MIT, ISC, BSD-2-Clause, FDLIBM): Copyright (c) 2011-14 The Julia Project. Copyright (c) 2008 Stephen L. Moshier <steve@moshier.net>. Copyright 1992-2011 The FreeBSD Project. All rights reserved. Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved."
+          },
+          {
+            "type": "bullet",
+            "text": "Tesseract OCR (Apache-2.0): (C) Copyright 2006, Google Inc. Ray Smith and other authors, https://github.com/tesseract-ocr/tesseract"
+          },
+          {
+            "type": "bullet",
+            "text": "zlib (Zlib): Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler"
+          },
+          {
+            "type": "subheading",
+            "text": "Without a copyright line"
+          },
+          {
+            "type": "paragraph",
+            "text": "These packages were published without a copyright line, so we name the author or project given in the package. Tesseract.js and tesseract.js-core come from the recognition module."
+          },
+          {
+            "type": "bullet",
+            "text": "@iabtcf/core 1.5.6 (Apache-2.0): Chris Paterson, InteractiveAdvertisingBureau/iabtcf-es"
+          },
+          {
+            "type": "bullet",
+            "text": "@paddle/paddle-js (Apache-2.0): Paddle.com Market Ltd."
+          },
+          {
+            "type": "bullet",
+            "text": "dfa (MIT): Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "http-status-codes (MIT): Bryce Neal"
+          },
+          {
+            "type": "bullet",
+            "text": "is-url (MIT): segmentio/is-url"
+          },
+          {
+            "type": "bullet",
+            "text": "sax inside pdfmake (BlueOak-1.0.0): Isaac Z. Schlueter"
+          },
+          {
+            "type": "bullet",
+            "text": "tesseract.js 7.0.0 (Apache-2.0): jeromewu, naptha/tesseract.js"
+          },
+          {
+            "type": "bullet",
+            "text": "tesseract.js-core 7.0.0 (Apache-2.0): antimatter15, jeromewu"
+          },
+          {
+            "type": "subheading",
+            "text": "Typeface and language data"
+          },
+          {
+            "type": "bullet",
+            "text": "Roboto (SIL Open Font License 1.1): Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). Roboto is a trademark of Google."
+          },
+          {
+            "type": "bullet",
+            "text": "The English and Ukrainian language data for Tesseract.js is an integer version of the tessdata_best set by the Tesseract OCR project, published under Apache-2.0. The npm packages with this data, @tesseract.js-data/eng and @tesseract.js-data/ukr, name the MIT License."
+          },
+          {
+            "type": "subheading",
+            "text": "Native libraries in the Android and iOS apps"
+          },
+          {
+            "type": "paragraph",
+            "text": "Gradle and CocoaPods add native libraries to the apps. Below are those we have checked against their original notices. The list is not complete. GIFLIB, libpng and libwebp are part of the native code too, and their notices are given above."
+          },
+          {
+            "type": "bullet",
+            "text": "dav1d (BSD-2-Clause): Copyright © 2018-2019, VideoLAN and dav1d authors"
+          },
+          {
+            "type": "bullet",
+            "text": "double-conversion (BSD-3-Clause): Copyright 2006-2011, the V8 project authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "fast_float (MIT): Copyright (c) 2021 The fast_float authors"
+          },
+          {
+            "type": "bullet",
+            "text": "{fmt} (MIT): Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "Folly (Apache-2.0): Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "Fresco, Hermes (MIT): Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "Glide 5.0.5 (BSD-2-Clause): Copyright 2014 Google, Inc. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "Glide, third_party/disklrucache (Apache-2.0): Copyright 2012 Jake Wharton. Copyright 2011 The Android Open Source Project"
+          },
+          {
+            "type": "bullet",
+            "text": "Glide, third_party/gif_decoder (MIT): Copyright (c) 2013 Xcellent Creations, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "glog (BSD-3-Clause): Copyright (c) 2008, Google Inc. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libavif (BSD-2-Clause): Copyright 2019 Joe Drago. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libjpeg-turbo (IJG, BSD-3-Clause): Copyright (C)2009-2023 D. R. Commander. All Rights Reserved. Copyright (C)2015 Viktor Szathmáry. All Rights Reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libyuv (BSD-3-Clause): Copyright 2011 The LibYuv Project Authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImage (MIT): Copyright (c) 2009-2020 Olivier Poitrey rs@dailymotion.com"
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImageAVIFCoder (MIT): Copyright (c) 2019 lizhuoli1126@126.com <lizhuoli1126@126.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImageSVGCoder (MIT): Copyright (c) 2018 lizhuoli1126@126.com <lizhuoli1126@126.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImageWebPCoder (MIT): Copyright (c) 2018 Bogdan Poplauschi"
+          },
+          {
+            "type": "bullet",
+            "text": "Zstandard (BSD-3-Clause): Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved."
+          },
+          {
+            "type": "subheading",
+            "text": "Website planitflow.com"
+          },
+          {
+            "type": "paragraph",
+            "text": "The website sends these packages to your browser. The ones without a version come inside Next.js itself. The Google mark on the website is taken from Flat Color Icons by Icons8 (MIT). The Apple mark on the website follows, with a small change, the outline from Font Awesome Free by Fonticons, Inc. (https://fontawesome.com), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)."
+          },
+          {
+            "type": "bullet",
+            "text": "clsx 2.1.1 (MIT): Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "core-js 3.38.1 (MIT): Copyright (c) 2014-2024 Denis Pushkarev (zloirock.ru)"
+          },
+          {
+            "type": "bullet",
+            "text": "@edge-runtime/cookies 6.0.0 (MIT): Copyright (c) 2024 Vercel, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "firebase 12.15.0, @firebase/analytics 0.10.22, @firebase/app 0.15.0, @firebase/auth 1.13.3, @firebase/component 0.7.3, @firebase/firestore 4.16.0, @firebase/installations 0.6.22, @firebase/logger 0.5.1, @firebase/util 1.15.1 (Apache-2.0): Copyright 2017-2025 Google LLC"
+          },
+          {
+            "type": "bullet",
+            "text": "@firebase/webchannel-wrapper 1.0.6 (Apache-2.0): Copyright The Closure Library Authors."
+          },
+          {
+            "type": "bullet",
+            "text": "@formatjs/fast-memoize 3.1.6, @formatjs/icu-messageformat-parser 3.5.11, @formatjs/icu-skeleton-parser 2.1.10 (MIT): Copyright (c) 2023 FormatJS"
+          },
+          {
+            "type": "bullet",
+            "text": "framer-motion 12.40.0 (MIT): Copyright (c) 2018 Framer B.V."
+          },
+          {
+            "type": "bullet",
+            "text": "idb 7.1.1 (ISC): Copyright (c) 2016, Jake Archibald <jaffathecake@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "intl-messageformat 11.2.8 (BSD-3-Clause): Copyright (c) 2023, Oath Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "motion-dom 12.40.0, motion-utils 12.39.0 (MIT): Copyright (c) 2024 Motion (https://motion.dev) B.V."
+          },
+          {
+            "type": "bullet",
+            "text": "next 16.2.9 (MIT): Copyright (c) 2025 Vercel, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "next-intl 4.13.0, use-intl 4.13.0 (MIT): Copyright (c) 2024 Jan Amann"
+          },
+          {
+            "type": "bullet",
+            "text": "@phosphor-icons/react 2.1.10 (MIT): Copyright (c) 2020 Phosphor Icons"
+          },
+          {
+            "type": "bullet",
+            "text": "process (MIT): Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "react, react-dom, react-server-dom-turbopack, scheduler (MIT): Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "react-icons 5.6.0 (MIT): Copyright 2018 kamijin_fanta <kamijin@live.jp>"
+          },
+          {
+            "type": "bullet",
+            "text": "@swc/helpers 0.5.15 (Apache-2.0): Copyright 2024 SWC contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "tailwind-merge 3.6.0 (MIT): Copyright (c) 2021 Dany Castillo"
+          },
+          {
+            "type": "bullet",
+            "text": "tailwindcss 4.3.1 (MIT): Copyright (c) Tailwind Labs, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "Unicode CLDR (Unicode License V3, https://www.unicode.org/license.txt): Copyright © 2015-2024 Unicode, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "whatwg-fetch (MIT): Copyright (c) 2014-2023 GitHub, Inc."
           }
         ]
       },
       {
-        "title": "5. Contact",
+        "title": "5. License texts",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Service provider — Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Contact planit.app.support@gmail.com. See registration details."
+            "text": "Each text applies together with the copyright notices that section 4 gives for the same license."
+          },
+          {
+            "type": "subheading",
+            "text": "MIT License"
           },
           {
             "type": "paragraph",
-            "text": "This notice is provided for attribution and transparency. It does not modify any third-party license or limit any non-waivable right or obligation under applicable law."
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "Apache License 2.0"
+          },
+          {
+            "type": "paragraph",
+            "text": "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/"
+          },
+          {
+            "type": "paragraph",
+            "text": "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Definitions."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"License\" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Licensor\" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Legal Entity\" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, \"control\" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"You\" (or \"Your\") shall mean an individual or Legal Entity exercising permissions granted by this License."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Source\" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Object\" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Work\" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below)."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Derivative Works\" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Contribution\" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, \"submitted\" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as \"Not a Contribution.\""
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Contributor\" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form."
+          },
+          {
+            "type": "paragraph",
+            "text": "3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed."
+          },
+          {
+            "type": "paragraph",
+            "text": "4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "(a) You must give any other recipients of the Work or Derivative Works a copy of this License; and"
+          },
+          {
+            "type": "paragraph",
+            "text": "(b) You must cause any modified files to carry prominent notices stating that You changed the files; and"
+          },
+          {
+            "type": "paragraph",
+            "text": "(c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and"
+          },
+          {
+            "type": "paragraph",
+            "text": "(d) If the Work includes a \"NOTICE\" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License."
+          },
+          {
+            "type": "paragraph",
+            "text": "You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License."
+          },
+          {
+            "type": "paragraph",
+            "text": "5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions."
+          },
+          {
+            "type": "paragraph",
+            "text": "6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file."
+          },
+          {
+            "type": "paragraph",
+            "text": "7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License."
+          },
+          {
+            "type": "paragraph",
+            "text": "8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages."
+          },
+          {
+            "type": "paragraph",
+            "text": "9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability."
+          },
+          {
+            "type": "paragraph",
+            "text": "END OF TERMS AND CONDITIONS"
+          },
+          {
+            "type": "paragraph",
+            "text": "APPENDIX: How to apply the Apache License to your work."
+          },
+          {
+            "type": "paragraph",
+            "text": "To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets \"[]\" replaced with your own identifying information. (Don't include the brackets!) The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same \"printed page\" as the copyright notice for easier identification within third-party archives."
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright [yyyy] [name of copyright owner]"
+          },
+          {
+            "type": "paragraph",
+            "text": "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at"
+          },
+          {
+            "type": "paragraph",
+            "text": "http://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "type": "paragraph",
+            "text": "Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License."
+          },
+          {
+            "type": "subheading",
+            "text": "ISC License"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "BSD 3-Clause License"
+          },
+          {
+            "type": "paragraph",
+            "text": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."
+          },
+          {
+            "type": "paragraph",
+            "text": "3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission."
+          },
+          {
+            "type": "paragraph",
+            "text": "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+          },
+          {
+            "type": "paragraph",
+            "text": "In the licenses of source-map, Base 64 VLQ, Flutter, glog, libwebp and intl-messageformat, the third condition names the Mozilla Foundation, Google Inc., Google Inc., Google Inc., Google and Oath Inc. respectively."
+          },
+          {
+            "type": "subheading",
+            "text": "BSD 2-Clause License"
+          },
+          {
+            "type": "paragraph",
+            "text": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."
+          },
+          {
+            "type": "paragraph",
+            "text": "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+          },
+          {
+            "type": "paragraph",
+            "text": "In the FreeBSD part of OpenLibm, the disclaimer names the FreeBSD Project instead of the copyright holders."
+          },
+          {
+            "type": "subheading",
+            "text": "Glide 5.0.5"
+          },
+          {
+            "type": "paragraph",
+            "text": "License for everything not in third_party and not otherwise marked:"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright 2014 Google, Inc. All rights reserved."
+          },
+          {
+            "type": "paragraph",
+            "text": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."
+          },
+          {
+            "type": "paragraph",
+            "text": "THIS SOFTWARE IS PROVIDED BY GOOGLE, INC. ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL GOOGLE, INC. OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+          },
+          {
+            "type": "paragraph",
+            "text": "The views and conclusions contained in the software and documentation are those of the authors and should not be interpreted as representing official policies, either expressed or implied, of Google, Inc."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/disklrucache:"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright 2012 Jake Wharton Copyright 2011 The Android Open Source Project"
+          },
+          {
+            "type": "paragraph",
+            "text": "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at"
+          },
+          {
+            "type": "paragraph",
+            "text": "http://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "type": "paragraph",
+            "text": "Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/gif_decoder:"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright (c) 2013 Xcellent Creations, Inc."
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/gif_encoder/AnimatedGifEncoder.java and third_party/gif_encoder/LZWEncoder.java:"
+          },
+          {
+            "type": "paragraph",
+            "text": "No copyright asserted on the source code of this class. May be used for any purpose, however, refer to the Unisys LZW patent for restrictions on use of the associated LZWEncoder class. Please forward any corrections to kweiner@fmsware.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/gif_encoder/NeuQuant.java"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright (c) 1994 Anthony Dekker"
+          },
+          {
+            "type": "paragraph",
+            "text": "NEUQUANT Neural-Net quantization algorithm by Anthony Dekker, 1994. See \"Kohonen neural networks for optimal colour quantization\" in \"Network: Computation in Neural Systems\" Vol. 5 (1994) pp 351-367. for a discussion of the algorithm."
+          },
+          {
+            "type": "paragraph",
+            "text": "Any party obtaining a copy of these files from the author, directly or indirectly, is granted, free of charge, a full and unrestricted irrevocable, world-wide, paid up, royalty-free, nonexclusive right and license to deal in this software and documentation files (the \"Software\"), including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons who receive copies from any such party to do so, with the only requirement being that this copyright notice remain intact."
+          },
+          {
+            "type": "subheading",
+            "text": "LibTIFF license"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission to use, copy, modify, distribute, and sell this software and its documentation for any purpose is hereby granted without fee, provided that (i) the above copyright notices and this permission notice appear in all copies of the software and related documentation, and (ii) the names of Sam Leffler and Silicon Graphics may not be used in any advertising or publicity relating to the software without the specific, prior written permission of Sam Leffler and Silicon Graphics."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS-IS\" AND WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE."
+          },
+          {
+            "type": "paragraph",
+            "text": "IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "BSD Zero Clause License (0BSD)"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"
+          },
+          {
+            "type": "paragraph",
+            "text": "PREAMBLE"
+          },
+          {
+            "type": "paragraph",
+            "text": "The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others."
+          },
+          {
+            "type": "paragraph",
+            "text": "The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives."
+          },
+          {
+            "type": "paragraph",
+            "text": "DEFINITIONS"
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Font Software\" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Reserved Font Name\" refers to any names specified as such after the copyright statement(s)."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Original Version\" refers to the collection of Font Software components as distributed by the Copyright Holder(s)."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Modified Version\" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Author\" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "PERMISSION & CONDITIONS"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself."
+          },
+          {
+            "type": "paragraph",
+            "text": "2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user."
+          },
+          {
+            "type": "paragraph",
+            "text": "3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users."
+          },
+          {
+            "type": "paragraph",
+            "text": "4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission."
+          },
+          {
+            "type": "paragraph",
+            "text": "5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "TERMINATION"
+          },
+          {
+            "type": "paragraph",
+            "text": "This license becomes null and void if any of the above conditions are not met."
+          },
+          {
+            "type": "paragraph",
+            "text": "DISCLAIMER"
+          },
+          {
+            "type": "paragraph",
+            "text": "THE FONT SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "UNICODE LICENSE V3"
+          },
+          {
+            "type": "paragraph",
+            "text": "COPYRIGHT AND PERMISSION NOTICE"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright © 2015-2024 Unicode, Inc."
+          },
+          {
+            "type": "paragraph",
+            "text": "NOTICE TO USER: Carefully read the following legal agreement. BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE."
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of data files and any associated documentation (the \"Data Files\") or software and any associated documentation (the \"Software\") to deal in the Data Files or Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, and/or sell copies of the Data Files or Software, and to permit persons to whom the Data Files or Software are furnished to do so, provided that either (a) this copyright and permission notice appear with all copies of the Data Files or Software, or (b) this copyright and permission notice appear in associated Documentation."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE DATA FILES AND SOFTWARE ARE PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS."
+          },
+          {
+            "type": "paragraph",
+            "text": "IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA FILES OR SOFTWARE."
+          },
+          {
+            "type": "paragraph",
+            "text": "Except as contained in this notice, the name of a copyright holder shall not be used in advertising or otherwise to promote the sale, use or other dealings in these Data Files or Software without prior written authorization of the copyright holder."
+          },
+          {
+            "type": "paragraph",
+            "text": "SPDX-License-Identifier: Unicode-3.0"
+          },
+          {
+            "type": "subheading",
+            "text": "Other licenses"
+          },
+          {
+            "type": "paragraph",
+            "text": "You can read the Blue Oak Model License 1.0.0, which covers the copy of sax inside pdfmake, at blueoakcouncil.org (https://blueoakcouncil.org/license/1.0.0) and the SIL Open Font License 1.1, which covers Roboto, at openfontlicense.org (https://openfontlicense.org). The SPDX website has the texts of the IJG (https://spdx.org/licenses/IJG.html), libpng (https://spdx.org/licenses/libpng-2.0.html), zlib (https://spdx.org/licenses/Zlib.html) and bzip2 (https://spdx.org/licenses/bzip2-1.0.6.html) licenses."
+          }
+        ]
+      },
+      {
+        "title": "6. Exclusions and updates",
+        "kind": "section",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Section 2 follows dependencies in the root package.json. It excludes packages listed only in devDependencies, such as build tools and packages used to prepare the recognition archive described in section 3. The table includes expo-dev-client because it is a direct dependency in dependencies, even though it serves development builds."
+          },
+          {
+            "type": "paragraph",
+            "text": "Gradle and CocoaPods include native libraries in the Android and iOS apps. Section 4 lists only some of the libraries distributed this way. The inventory excludes operating-system libraries, hosted services, app-store software and packages that run only in PlanIt’s server functions. License and notice requirements apply even if a component is missing from the list."
+          },
+          {
+            "type": "paragraph",
+            "text": "This inventory refers to PlanIt 0.3.9. Components may differ in other versions. If you notice an error or omission, contact us so we can correct it."
+          }
+        ]
+      },
+      {
+        "title": "7. Contact",
+        "kind": "section",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "The Service Provider is Artem Yaroslavovych Koval, a sole proprietor registered in Ukraine, trading as Artomk. Write to planit.app.support@gmail.com."
+          },
+          {
+            "type": "link",
+            "documentType": "provider",
+            "text": "Service provider details"
+          },
+          {
+            "type": "paragraph",
+            "text": "This page credits the authors and shows what PlanIt is built with. It does not change any third-party license and does not limit rights or obligations that cannot be waived under applicable law."
           }
         ]
       }
@@ -2719,12 +4697,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика конфіденційності",
     "summary": "Конфіденційність коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "25 грудня 2026 року",
-    "version": "2.17",
-    "translationSourceHash": "35228e7793c8b49ded25d542e085fb8efe94a808f104d95da835d4e58e23fbcb",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "26 грудня 2026 року",
+    "version": "2.19",
+    "translationSourceHash": "16bd03e5f66a46464065dc23589780826573200e5c988a4c96215befae976187",
     "type": "privacy",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 25 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
     "sections": [
       {
@@ -2733,23 +4711,23 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Гостьові розклади зберігаються на пристрої, доки ви самі не вирішите їх перенести чи поширити. Сервіси оновлень, діагностики й реклами можуть обробляти технічні дані й у гостьовому режимі. Аналітику налаштовують окремо в мобільному застосунку, вебверсії й на сайті. Відмінності між мобільними версіями описано в розділі 8."
+            "text": "У гостьовому режимі розклади залишаються на пристрої, доки ви не перенесете або не поширите їх. Ви також можете надіслати файли на хмарне розпізнавання. Для оновлень застосунку, звітів про збої та мобільної реклами ми й далі обробляємо технічні дані. Аналітику налаштовують окремо в мобільному застосунку, вебверсії та на вебсайті."
           },
           {
             "type": "bullet",
-            "text": "Якщо ви користуєтеся акаунтом, Firebase забезпечує вхід і синхронізує розклади, завдання, налаштування, пристрої, сповіщення та хмарні вкладення. Поширений розклад за відкритим посиланням може переглянути кожен, хто його отримав. Ви можете вимагати входу або схвалювати запити на доступ."
+            "text": "Firebase забезпечує вхід в акаунт. Після підтвердження електронної адреси Firebase синхронізує розклади, завдання, налаштування, записи про пристрої, сповіщення й файли в хмарі. Якщо доступ відкритий, переглянути розклад може кожен, хто має посилання. Ви можете вимагати входу або схвалювати кожен запит окремо."
           },
           {
             "type": "bullet",
-            "text": "На Android та iOS безоплатна версія PlanIt запитує неперсоналізовану рекламу після дозволу Google User Messaging Platform. Google може використовувати ідентифікатори пристрою чи рекламні ідентифікатори, зокрема для обмеження частоти показів, запобігання шахрайству й агрегованої звітності."
+            "text": "Безоплатна версія для Android та iOS запитує неперсоналізовану рекламу, коли це дозволяє Google User Messaging Platform. Google усе одно може використовувати ідентифікатори пристрою чи рекламні ідентифікатори, наприклад щоб обмежувати повтори реклами, запобігати шахрайству та готувати зведені звіти."
           },
           {
             "type": "bullet",
-            "text": "PlanIt не запитує доступу до GPS. IP-адреса й метадані файлів можуть вказувати на місцезнаходження. Хмарне розпізнавання розкладу та ШІ-помічник доступні з 18 років. Для кожного запиту ми окремо запитуємо згоду на передавання вмісту через Firebase до OpenAI. Коли ви завантажуєте фото профілю в хмару, ми також надсилаємо його до OpenAI для перевірки вмісту."
+            "text": "PlanIt не запитує доступу до GPS. Однак за IP-адресою чи метаданими файлу можна визначити місцеперебування. Розпізнавання розкладу й помічник доступні з 18 років. Хмарне розпізнавання й помічник передають вміст до OpenAI через Firebase. Для хмарного розпізнавання потрібна згода на кожне надсилання. Перед першим запитом із кожного розкладу помічник пояснює, які дані передає. Коли ви публікуєте фото профілю, OpenAI перевіряє його вміст незалежно від вашого віку."
           },
           {
             "type": "bullet",
-            "text": "Ви можете видалити акаунт у PlanIt або на сайті. Видалення не скасовує підписку Orbit і не стирає чужі копії. Деякі записи про безпеку й платежі та дані в постачальників залишаються. Строки зберігання наведено в розділі 9."
+            "text": "Ви можете видалити акаунт у PlanIt або на вебсайті. Видалення не скасовує підписки Orbit і не стирає копій, які зберігаються в інших людей. У розділі 9 зазначено, які записи про безпеку й платежі та які дані в постачальників послуг можуть залишитися."
           }
         ]
       },
@@ -2759,11 +4737,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ця Політика конфіденційності пояснює обробку персональних даних мобільними й вебзастосунками PlanIt, його сервісами акаунтів і синхронізації та сайтом PlanIt planitflow.com разом з його юридичними сторінками (разом — «Сервіс»)."
+            "text": "Ця Політика визначає, як ми обробляємо персональні дані в мобільних застосунках і вебверсії PlanIt, під час користування акаунтом і синхронізації даних, а також на вебсайті planitflow.com, зокрема на юридичних сторінках (далі разом — «Сервіс»)."
           },
           {
             "type": "paragraph",
-            "text": "Володільцем персональних даних (контролером) є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk (далі «PlanIt» або «ми»). Запити щодо обробки даних надсилайте на planit.app.support@gmail.com."
+            "text": "Володільцем персональних даних (контролером) є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk (далі «PlanIt» або «ми»). Запити щодо персональних даних надсилайте на planit.app.support@gmail.com."
           },
           {
             "type": "link",
@@ -2772,7 +4750,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Ця Політика не замінює політик конфіденційності Google, Apple, Expo, постачальника операційної системи, магазину застосунків або стороннього сайту, відкритого за створеним користувачем посиланням. Ці сторони можуть обробляти дані як незалежні контролери за власними умовами."
+            "text": "Ми працюємо з України й пропонуємо PlanIt користувачам у всьому світі. У ЄС і Великій Британії ми не маємо офісу й не призначали представника з питань захисту персональних даних. Незалежно від місця проживання ви можете звернутися безпосередньо до нас."
+          },
+          {
+            "type": "paragraph",
+            "text": "Google, Apple, Expo, постачальник операційної системи, магазин застосунків і вебсайти, які ви відвідуєте за посиланнями з розкладу, мають власні політики конфіденційності. Ця Політика їх не замінює. Ці постачальники можуть діяти як незалежні контролери й самостійно визначати, як використовувати отримані дані."
           }
         ]
       },
@@ -2782,67 +4764,67 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Обсяг обробки залежить від платформи, використаних функцій, наданих дозволів і того, чи користуєтеся ви гостьовим режимом або зареєстрованим акаунтом."
+            "text": "Обсяг даних залежить від платформи, вибраних функцій, наданих дозволів і того, чи ви ввійшли в акаунт, чи користуєтеся гостьовим режимом."
           },
           {
             "type": "definition",
-            "term": "Дані акаунта й автентифікації",
-            "text": "Ми обробляємо адресу електронної пошти, відображуване ім’я, ідентифікатор Firebase, публічний ID, статус підтвердження адреси, способи входу, ідентифікатори постачальників, токени сеансів і відомості про події безпеки. Форма входу передає пароль до Firebase Authentication. PlanIt не зберігає відкритого пароля в профілі. Google і Apple можуть передати ім’я й електронну адресу, зокрема адресу для пересилання пошти від Apple. Google також може передати посилання на фото профілю."
+            "term": "Акаунт і вхід",
+            "text": "Ми обробляємо вашу електронну адресу, ім’я в профілі, ідентифікатор користувача Firebase, публічний ID, стан підтвердження пошти, способи входу, ідентифікатори постачальників входу, токени сеансів і записи про події безпеки. Форма входу передає пароль до Firebase Authentication. PlanIt не зберігає пароля у відкритому вигляді в профілі. Google і Apple можуть передати нам ваше ім’я та електронну адресу, зокрема адресу Apple для пересилання пошти. Google також може передати посилання на фото профілю. Ми фіксуємо обмеження акаунта, надання доступу до Orbit і зміни лімітів ШІ, які встановлює адміністратор. Для тимчасових змін фіксуємо й строк дії. Адміністратор може переглянути ці налаштування за публічним ID. У списку акаунтів із чинним доступом до Orbit він бачить публічний ID, підставу й строк доступу, а для підписок також магазин."
           },
           {
             "type": "definition",
             "term": "Фото профілю та скарги",
-            "text": "Для попереднього перегляду фото з Google наш сервер отримує його від Google. Коли ви вирішуєте опублікувати фото, сервер перекодовує його без початкових метаданих і надсилає зображення до OpenAI для перевірки. Відхилене фото не публікується. Схвалене фото зберігається у Firebase Storage. Доки токен дійсний, фото може переглянути кожен, хто має посилання. Ми рахуємо зміни фото та скарги за добу. Разом із даними про фото зберігаємо псевдонімний ключ кожного, хто поскаржився. Власник фото не бачить, хто подав скаргу. Адміністратор може переглянути зменшене фото й кількість скарг. Після скарг від трьох різних акаунтів фото приховується до розгляду. Ми можемо відновити або видалити його чи заборонити подальші завантаження."
+            "text": "Для попереднього перегляду наш сервер отримує ваше фото від Google. Коли ви публікуєте фото, сервер перекодовує його без початкових метаданих і надсилає до OpenAI для перевірки на небезпечний вміст. Ми публікуємо лише фото, які пройшли перевірку, і зберігаємо їх у Firebase Storage. Посилання на фото містить ваш ідентифікатор користувача Firebase. Доки токен дійсний, відкрити фото може кожен, хто має посилання. Копії в кеші можуть залишитися й після того, як посилання перестане діяти. Ми підраховуємо кількість змін фото та скарг за добу. Для кожного, хто поскаржився на фото, зберігаємо псевдонімний ключ. Власник фото не бачить, хто подав скаргу. Адміністратор може переглянути зменшену копію й кількість скарг. Після скарг із трьох різних акаунтів ми приховуємо фото до завершення перевірки. Ми можемо відновити фото, видалити його або заборонити публікувати нові."
           },
           {
             "type": "definition",
             "term": "Розклади, завдання й налаштування",
-            "text": "Назви та структура розкладів; предмети; дати й час; аудиторії та корпуси; імена викладачів, електронні адреси, телефони, публічні імена користувачів, посилання на профілі й підписи контактів; посилання на матеріали та вибрані тип, іконка й колір; нотатки; завдання та строки; нагадування; теми, мова, навігація й інші налаштування; версії синхронізації, часові позначки та маркери видалення."
+            "text": "Назви та будова розкладів, предмети, дати й час, аудиторії та корпуси. Імена викладачів, їхні електронні адреси, телефони, публічні імена користувачів, посилання на профілі та підписи контактів. Посилання на матеріали з вибраними типом, іконкою та кольором. Нотатки, завдання, строки й нагадування. Тема, мова, навігація та інші налаштування. Версії синхронізації, час змін і позначки про видалення."
           },
           {
             "type": "definition",
             "term": "Файли та вкладення",
-            "text": "Вибрані вами фотографії, відео, аудіофайли й документи, їхній вміст, назви файлів, MIME-типи, розміри, шляхи зберігання, URL-адреси завантаження з токенами, часові позначки завантаження, відомості для попереднього перегляду, дані про стиснення й записи локального кешу. Деякі оброблені зображення перекодовуються та позначаються як очищені від метаданих, але це не гарантовано для кожного зображення чи документа. Оригінали можуть містити метадані EXIF, відомості про автора, історію документа або місцезнаходження. Для перевірки ліміту сховища ми тимчасово зберігаємо хеш шляху до файлу, його розмір і строк дії дозволу на запис. Дозвіл діє до десяти хвилин. Запис про нього видаляємо після завершення передавання або під час наступних запитів на запис."
+            "text": "Для вибраних фото, відео, аудіофайлів і документів ми обробляємо вміст, назви, MIME-типи, розміри, шляхи зберігання, час передавання в хмару, дані про попередній перегляд і стиснення та записи локального кешу. Деякі записи містять посилання з токенами доступу до файлів. Деякі зображення PlanIt перекодовує й позначає як очищені від метаданих, але це не гарантовано для кожного зображення чи документа. В оригіналах можуть бути дані EXIF, ім’я автора, історія редагування або місцезнаходження. Щоб перевірити ліміт сховища, ми зберігаємо хеш шляху до файлу, розмір файлу та строк дії дозволу на передавання. Дозвіл діє до десяти хвилин. Зазвичай ми видаляємо запис про дозвіл після завершення передавання. Інакше запис може залишитися до наступного запиту на передавання файлу або до видалення акаунта."
           },
           {
             "type": "definition",
-            "term": "Дані пристрою, сеансу та безпеки",
-            "text": "PlanIt надає встановленому застосунку або профілю браузера випадковий ідентифікатор. Під час входу ми пов’язуємо його з акаунтом. Запис про пристрій може містити модель, виробника, платформу, дані браузера, мову, публічну IP-адресу, час входу, активності й синхронізації, дозволи на сповіщення, токени доставки, стан сеансу та причину його припинення. Той самий ідентифікатор може з’являтися в кількох акаунтах."
+            "term": "Пристрої, сеанси й безпека",
+            "text": "PlanIt надає кожній інсталяції або профілю браузера випадковий ідентифікатор і після входу пов’язує його з акаунтом. Тому той самий ідентифікатор може бути в кількох акаунтах. У записі про пристрій можуть бути модель, виробник, платформа, дані браузера, мова, публічна IP-адреса, час входу, активності й синхронізації, дозвіл на сповіщення, токени доставки, ідентифікатори та версії розкладів, показаних на пристрої, стан сеансу та причина його завершення. Під час реєстрації пристрою PlanIt запитує вашу публічну IP-адресу в ipify. Це відбувається, коли ви входите в підтверджений акаунт, а також коли запускаєте застосунок чи відкриваєте вебверсію з активним сеансом цього акаунта. Якщо запит не вдався, адресу можуть позначити як невідому. Останній результат замінює попередній у записі про пристрій."
           },
           {
             "type": "definition",
             "term": "Відновлення входу на Android",
-            "text": "На підтримуваних пристроях Android може перенести ключ відновлення на новий пристрій, зокрема через хмарну резервну копію, якщо цю функцію ввімкнено. PlanIt може автоматично виконати вхід за цим ключем. Ми реєструємо відкритий ключ, ідентифікатори ключа, акаунта й пристрою, показник лічильника, час перевірки та строк дії. Відновлення сеансу вважається новим входом."
+            "text": "На підтримуваних пристроях Android може перенести ключ відновлення на новий пристрій, зокрема через хмарну резервну копію, якщо її ввімкнено. За цим ключем PlanIt може автоматично виконати вхід. Ми реєструємо відкритий ключ, ідентифікатори ключа, акаунта та інсталяції, лічильник, час перевірки й строк дії. Відновлення сеансу вважається новим входом."
           },
           {
             "type": "definition",
             "term": "Сповіщення",
-            "text": "Нагадування про заняття зазвичай плануються на пристрої. Ми обробляємо налаштування, ідентифікатори нагадувань і токени доставки. У Firestore можуть зберігатися повідомлення про вхід із даними пристрою, IP-адресою, часом і станом прочитання, а також запити на доступ до розкладу та рішення щодо них. Expo Push Services може доставляти сповіщення й команди фонової синхронізації. Для віджетів iOS ми використовуємо окремий сеанс, токен доставки та ідентифікатори розкладів. Apple Push Notification service отримує сигнали оновлення віджетів, а для Live Activities також відомості про заняття, зокрема назву, час і місце. Ці відомості можуть бачити інші люди на заблокованому екрані."
+            "text": "Нагадування про заняття зазвичай планує сам пристрій. Ми обробляємо налаштування сповіщень, ідентифікатори нагадувань і токени доставки. У Firestore можуть зберігатися сповіщення про вхід (пристрій, IP-адреса, час і чи прочитано сповіщення), а також запити на доступ до розкладу й рішення щодо них. Expo Push Service може доставляти сповіщення та сигнали для фонової синхронізації. У цих сигналах є ваш ідентифікатор користувача та ідентифікатори сповіщень, розкладів чи віджетів, але немає їхнього вмісту. Якщо Live Activities увімкнено, а iPhone сам не запланував нагадування про заняття, його надсилає наш сервер через Expo. У такому нагадуванні є заголовок і текст, наприклад назва, час і місце заняття, посилання на заняття та ваш ідентифікатор користувача. Віджети на iOS мають окремий сеанс із власним токеном доставки та ідентифікаторами розкладів. Apple Push Notification service отримує сигнали для оновлення віджетів, а для Live Activities ще й відомості про заняття, зокрема назву, час і місце. На заблокованому екрані їх можуть побачити інші люди."
           },
           {
             "type": "definition",
-            "term": "Дані поширених розкладів",
-            "text": "Ми зберігаємо код поширення, ідентифікатор власника, умови доступу, час створення, а для копії також її вміст і строк дії. Якщо власник дозволив показувати ім’я та фото, їх можна побачити ще до схвалення доступу. У копії відомості про автора відповідають даним на час створення, а в розкладі з оновленнями беруться з поточного профілю. Коли ви підписуєтеся на розклад або просите доступ, власник може бачити ваше ім’я, публічний ID, фото й коментар до запиту. Ми записуємо ідентифікатор акаунта, стан підписки або запиту, рішення щодо доступу та вибір щодо завдань."
+            "term": "Поширені розклади",
+            "text": "Ми зберігаємо код поширення, ідентифікатор власника, умови доступу й час створення. Для копії також зберігаємо її вміст і строк дії. У закритому записі копії є ім’я власника, лише якщо він дозволив його показувати. Інакше там записано умовне ім’я, наприклад «Анонім». Якщо власник дозволив показувати ім’я та фото, одержувачі можуть побачити їх ще до схвалення доступу. Інакше ми їх не показуємо. Копія показує дані автора на момент створення, а розклад з оновленнями бере їх із поточного профілю. Коли ви підписуєтеся на розклад або просите доступ, власник може бачити ваше ім’я, публічний ID, фото й коментар, якщо ви його додали. Ми записуємо ваш ідентифікатор акаунта, стан запиту чи підписки, рішення щодо доступу та те, чи вибрали ви отримувати завдання. Цей запис отримує застосунок власника."
           },
           {
             "type": "definition",
-            "term": "Дані використання, реклами й діагностики",
-            "text": "Ідентифікатори екземпляра та інсталяції застосунку, назви екранів, версія застосунку, відомості пристрою й операційної системи, мова та локаль, час сеансів і подій, рекламні запити та взаємодії, приблизне місцезнаходження за IP, трасування збоїв, повідомлення про винятки, відомості про швидкодію й пам’ять, пов’язані діагностичні ідентифікатори. У нативних сеансах із входом PlanIt установлює ідентифікатор користувача Firebase як ідентифікатор Crashlytics. PlanIt намагається приховувати електронні адреси, секрети й довгі рядки, схожі на токени, у явно записуваних помилках, але автоматичне приховування не є безпомилковим."
+            "term": "Використання, реклама й діагностика",
+            "text": "Ідентифікатори екземпляра та інсталяції застосунку, назви екранів, версія застосунку, відомості про пристрій та операційну систему, мова й регіон, час сеансів і подій, рекламні запити та взаємодія з рекламою, приблизне місцезнаходження за IP-адресою, дані про збої, тексти помилок, відомості про швидкодію й пам’ять та пов’язані з ними діагностичні ідентифікатори. Коли ви ввійшли в акаунт на Android чи iOS, PlanIt передає Crashlytics ваш ідентифікатор Firebase як ідентифікатор користувача. У помилках, які PlanIt записує сам, він намагається приховати електронні адреси, секрети й довгі рядки, схожі на токени, але автоматичний фільтр може щось пропустити."
           },
           {
             "type": "definition",
-            "term": "Підтримка та запити щодо прав",
-            "text": "Електронна адреса, листування, обґрунтовано необхідні відомості для перевірки, історія запитів і вжиті дії. Ніколи не надсилайте нам пароль."
+            "term": "Підтримка та запити щодо ваших даних",
+            "text": "Ваша електронна адреса, листування, відомості, обґрунтовано потрібні для підтвердження особи, історія запитів і наші дії у відповідь. Ніколи не надсилайте нам пароль."
           },
           {
             "type": "definition",
-            "term": "Дані юридичних сторінок і мережі",
-            "text": "Firebase Hosting і мережеві постачальники отримують IP-адресу, дані браузера, запитану URL-адресу й час для показу та захисту сторінок. На юридичних сторінках PlanIt не вмикає аналітику й не показує рекламу. Форма видалення також обробляє дані входу, підтвердження особи, за потреби відкликання дозволу Apple та випадковий номер запиту. Сторінки керування акаунтом обробляють коди з посилань у листах. Не передавайте ці посилання іншим."
+            "term": "Юридичні сторінки й мережа",
+            "text": "Щоб показувати й захищати сторінки, Firebase Hosting і мережеві постачальники отримують IP-адресу, дані браузера, адресу запитаної сторінки та час. На юридичних сторінках вебсайту немає аналітики PlanIt і реклами. Форма видалення акаунта також обробляє дані для входу, недавнє підтвердження особи, за потреби відкликання дозволу Apple та випадковий номер підтвердження. Сторінки дій з акаунтом обробляють коди з посилань у наших листах. Нікому не передавайте цих посилань."
           },
           {
             "type": "definition",
-            "term": "Дані сайту",
-            "text": "Сайт запам’ятовує мову, тему й вибір щодо cookie. За вашою згодою на українській або англійській головній сторінці Firebase Analytics реєструє перегляди сторінок, натискання кнопок переходу до застосунку чи магазинів, взаємодії з демоверсіями та відкриття запитань. Для цих трьох подій сайт надсилає лише заздалегідь визначені значення. Під час автоматичного обліку переглядів до Google можуть надходити адреси поточної та попередньої сторінок. Для показу ціни Orbit сайт може звертатися безпосередньо до Paddle навіть із вимкненою аналітикою. Paddle отримує ідентифікатор ціни, кількість, IP-адресу й технічні дані запиту. Браузер не додає до цього запиту cookie й адресу попередньої сторінки."
+            "term": "Вебсайт",
+            "text": "Вебсайт запам’ятовує мову, тему та вибір щодо cookie. Якщо ви дали згоду на українській або англійській головній сторінці, Firebase Analytics реєструє перегляди сторінок, натискання кнопок застосунку й магазинів, дії з демоверсіями та відкриття запитань. Для цих трьох видів взаємодії вебсайт надсилає лише заздалегідь визначені значення. Під час автоматичної реєстрації переглядів до Google можуть надходити адреса поточної сторінки з параметрами запиту та адреса попередньої сторінки. Щоб показати ціну Orbit, вебсайт може звертатися безпосередньо до Paddle, навіть якщо аналітику вимкнено. Paddle отримує ідентифікатор ціни, кількість, IP-адресу й технічні дані запиту. Cookie в цьому запиті немає, і в ньому не вказано, яку сторінку ви переглядаєте."
           },
           {
             "type": "subheading",
@@ -2850,47 +4832,83 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Під час локального розпізнавання застосунок читає файл на пристрої. Для хмарного розпізнавання користувачі від 18 років, зокрема гості, вибирають файли чи ділянку зображення й окремо дозволяють кожне надсилання. Вибраний вміст отримує Firebase. До OpenAI для перевірки й розпізнавання можуть надходити зображення сторінок, текст і структура таблиць. На зображеннях можуть залишатися імена, аудиторії, оцінки чи посилання, навіть якщо текстовий фільтр їх вилучив би. Заздалегідь приберіть чутливі дані й відомості, які ви не маєте права передавати. Перевірте чернетку перед збереженням. Розклад можна ввести вручну."
+            "text": "Для локального розпізнавання застосунок читає файл на пристрої. Ця функція також вимагає підтвердження, що вам виповнилося 18 років."
           },
           {
             "type": "paragraph",
-            "text": "У вікні розпізнавання можна повторно використати до трьох результатів із пам’яті. На пристрої також зберігаються останні 10 результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму, навіть якщо розклад не збережено. Історія містить чернетки без вихідних файлів. Окремі результати можна видалити у вікні розпізнавання. Нові результати замінюють найстаріші."
+            "text": "Для хмарного розпізнавання користувачі віком від 18 років, зокрема гості, вибирають файли або частину зображення й дають згоду на кожне надсилання. Вибрані матеріали отримує Firebase. Для перевірки вмісту й розпізнавання розкладу до OpenAI можуть надходити зображення сторінок, текст і структура таблиць. Перед надсиланням тексту DOCX до OpenAI фільтр замінює електронні адреси, номери телефонів і посилання. Розпізнані посилання на Google Meet, Zoom, Microsoft Teams і Google Classroom він залишає, але вилучає знак питання та все після нього. Фільтр може пропустити контакт або посилання, наприклад без https. На сторінки PDF, фото й ілюстрації в документах, які надходять до OpenAI як зображення, цей фільтр не діє. Імена, контакти, аудиторії, оцінки й посилання можуть залишитися видимими. Приберіть чутливі відомості й усе, що не маєте права передавати. Перед збереженням перевірте чернетку. Розклад можна ввести й вручну."
           },
           {
             "type": "paragraph",
-            "text": "Orbit і тижневі плани. Щоб надати один пробний період на акаунт для Android, iOS і вебверсії, ми зберігаємо час його початку й завершення в приватному записі акаунта PlanIt. Після завершення пробного періоду ці відомості зберігаються для перевірки повторних запитів. У цьому записі також є строки доступу, номер запиту на безоплатний план і дату наступної доступності, до 20 змін доступу й останню невирішену помилку перевірки платежу. Ми перевіряємо підписки через RevenueCat. Пристрій може зберігати підтвердження доступу протягом 24 годин. Для запобігання повторній оплаті ми фіксуємо випадковий номер оформлення покупки, магазин, продукт і результат та резервуємо покупку на 24 години. Після спливу цього строку резервування припиняється. Записи можуть залишатися до оновлення, наступної спроби оплати або видалення акаунта."
+            "text": "Вікно розпізнавання може повторно використати до трьох результатів із пам’яті. Пристрій зберігає й останні 10 результатів хмарного розпізнавання окремо для кожного акаунта та гостьового режиму, навіть якщо ви не зберегли розклад. Історія містить чернетки без вихідних файлів. У вікні розпізнавання можна видаляти окремі результати. Нові результати замінюють найдавніші."
+          },
+          {
+            "type": "subheading",
+            "text": "Помічник для завдань і занять"
           },
           {
             "type": "paragraph",
-            "text": "Під час синхронізації акаунта у Firebase також зберігаються плани тижня, ідентифікатори завдань, блоки часу, доступні й зайняті години, чеклісти, теги, пріоритети, оцінки часу, витрачений час, дати виконання, повтори завдань і набори оформлення. З акаунтом синхронізуються налаштування й стан таймера та до 1 000 останніх робочих інтервалів із часом початку й завершення та ідентифікаторами завдань і предметів. Для давніших інтервалів зберігаємо до 128 підсумків часу за розкладом, предметом і тижнем без ідентифікаторів завдань і точного часу сеансів. Коли архів заповнюється, давніші підсумки можуть об’єднуватися за кілька тижнів чи предметів одного розкладу або видалятися. Ці дані потрібні для статистики й нагадувань. Сповіщення, віджети й Live Activities можуть показувати інформацію на заблокованому екрані. Коли ви експортуєте план або зберігаєте подію в календарі, застосунок-одержувач отримує відомості про події. Далі діють його правила конфіденційності та зберігання даних."
+            "text": "Для роботи з помічником потрібен підтверджений акаунт. Перед першим запитом із кожного розкладу на цьому пристрої помічник пояснює, які дані отримає OpenAI. Якщо умови зміняться, він знову покаже це повідомлення. Його завжди можна прочитати в налаштуваннях чату. Окремої згоди на кожне наступне повідомлення застосунок не запитує. Не додавайте відомостей, які не хочете передавати."
           },
           {
             "type": "paragraph",
-            "text": "Коли ви переглядаєте пропозицію підписки в застосунку або вебверсії, RevenueCat обробляє випадковий ідентифікатор, пов’язаний з акаунтом, технічні дані запиту та відомості про покупки, щоб показувати ціни, перевіряти й відновлювати доступ. PlanIt не отримує повного номера картки чи коду безпеки. Для пробного доступу платіжні дані не потрібні. Щоб ви могли відкрити квитанції й видалити збережені способи оплати після завершення підписки, до видалення акаунта ми зберігаємо публічний ідентифікатор порталу продавця. Тимчасові посилання для входу в Paddle не зберігаємо в акаунті чи журналах PlanIt. Під час видалення акаунта ми видаляємо прив’язку ідентифікатора. RevenueCat, Paddle і магазини застосунків можуть зберігати власні записи про покупки відповідно до своїх правил і вимог закону."
+            "text": "Firebase передає до OpenAI ваші повідомлення, місцеву дату, мову застосунку, до 40 назв занять із вибраних розкладів та описи вкладених файлів. OpenAI перевіряє вміст і готує чернетки. PlanIt може об’єднати до п’яти повідомлень в один запит, поставити його в чергу на пристрої й повторити надсилання у фоновому режимі, навіть якщо ви закрили екран. У разі тимчасової помилки застосунок робить до шести спроб надсилання. Якщо ліміт вичерпано, застосунок може дочекатися його поновлення. Якщо спільний запит не вдалося обробити, повідомлення можуть надійти окремо. Щоб скасувати надсилання повідомлень, які ще чекають у черзі, вилучіть їх у налаштуваннях відповідного чату на кожному пристрої. Відкликання підтвердження 18+ призупиняє подальше надсилання на цьому пристрої. Черга зберігається, а вже надіслані запити відкликати неможливо. Після повторного підтвердження віку надсилання може поновитися. PlanIt зберігає й синхронізує внесені зміни у звичайному порядку."
           },
           {
             "type": "paragraph",
-            "text": "Коли ви запитуєте повернення коштів у PlanIt, ми звіряємо покупку з RevenueCat і Paddle за випадковим платіжним ідентифікатором. У записі звернення до підтримки зберігаємо цей ідентифікатор, номер транзакції, дату, суму й валюту платежу, вибрану причину, рішення щодо поновлення, дату подання й статус розгляду. Тимчасова позначка в поточній вкладці браузера допомагає відкрити форму після повернення з Paddle. Вона містить лише час закінчення дії. Ці дані потрібні для розгляду, запобігання повторним заявкам і показу результату. На службову пошту підтримки можуть надходити номер транзакції, дата платежу й причина звернення. У формі не потрібно вказувати електронну адресу чи дані картки."
+            "text": "За один запит помічник читає на пристрої до п’яти файлів. В описі файлу можуть бути назва, тип, розмір, кількість сторінок або тривалість, позначка, що він схожий на розклад, номер повідомлення й до 1500 символів тексту, зокрема з кадру відео. Самого файлу помічник не надсилає й не перетворює мовлення із записів на текст. Фільтри можуть пропустити контакти чи посилання. Перевірте назви файлів і уривки. Виправте або вилучіть текст. Не зазначайте чутливих відомостей у повідомленнях і назвах занять. Збереження вкладення й розпізнавання розкладу з файлу — окремі дії."
+          },
+          {
+            "type": "subheading",
+            "text": "Диктування"
           },
           {
             "type": "paragraph",
-            "text": "ШІ-помічник для завдань і занять. За вашою окремою згодою на кожне надсилання Firebase передає до OpenAI ваші повідомлення, місцеву дату, мову застосунку, назви занять із вибраних розкладів та описи вкладених файлів. OpenAI перевіряє вміст і готує чернетки. Застосунок може об’єднати до п’яти повідомлень, зберегти їх на пристрої в черзі й повторити надсилання, зокрема у фоновому режимі. Ви можете відмовитися до надсилання. Закриття вікна не завжди зупиняє доставку. У деморежимі Firebase обробляє запит без звернення до OpenAI. Підтверджені зміни синхронізуються за налаштуваннями розкладу."
+            "text": "Операційна система, клавіатура або браузер можуть надсилати мовлення до власного сервісу розпізнавання. На підтримуваних пристроях Android PlanIt також передає цьому сервісу до 50 назв занять або їхніх варіантів як підказки. На iOS підказки використовуються лише для розпізнавання на пристрої. PlanIt не зберігає аудіозапису. Текст першого диктування ви перевіряєте й надсилаєте самі. Після цього кнопка мікрофона «Продиктувати й надіслати» передає текст помічнику без попереднього перегляду. У налаштуваннях чату можна ввімкнути перевірку наступного диктування перед надсиланням."
+          },
+          {
+            "type": "subheading",
+            "text": "Підтвердження 18+, чати й фонові фото"
           },
           {
             "type": "paragraph",
-            "text": "Помічник читає на пристрої до п’яти файлів. Опис кожного може містити назву, тип, розмір, кількість сторінок або тривалість, ознаку розкладу, номер повідомлення й до 1500 символів тексту, зокрема з кадру відео. Помічник не надсилає сам файл і не розшифровує мовлення із записів. Фільтри можуть пропустити контакти чи посилання. Перевірте назви й уривки, відредагуйте або вилучіть текст. Приберіть чутливі відомості також із повідомлень і назв занять. Збереження вкладення та розпізнавання розкладу з файлу відбуваються окремо."
+            "text": "Для розпізнавання та помічника пристрій фіксує, коли ви підтвердили, що вам виповнилося 18 років, і коли відкликали це підтвердження. Переглянути історію й відкликати підтвердження можна в налаштуваннях акаунта. Для кожного акаунта історія зберігається на цьому пристрої до очищення локальних даних. Для гостя підтвердження діє лише протягом поточного сеансу. Строки зберігання записів про запити на сервері наведено в розділі 9. Відкликання підтвердження не дає змоги повернути вже надіслані матеріали."
           },
           {
             "type": "paragraph",
-            "text": "Диктування. Операційна система, клавіатура або браузер можуть надсилати мовлення до свого сервісу розпізнавання. На підтримуваних пристроях Android PlanIt також передає цьому сервісу до 50 назв занять або їх варіантів як підказки. На iOS підказки використовуються лише для розпізнавання на пристрої. PlanIt не зберігає аудіозапису. Якщо ви ввімкнули диктування з надсиланням, під час наступного диктування текст може надійти до помічника без окремого перегляду. Можна знову ввімкнути перевірку тексту перед надсиланням."
+            "text": "На пристрої окремо для кожного акаунта й розкладу зберігаються чати з помічником, зокрема повідомлення, відповіді, чернетки, ненадісланий текст, розшифрування диктування та уривки з файлів. Пристрій також зберігає скорочення назв предметів, дані для скасування змін і фонові фото. Ці записи зберігаються, доки ви не видалите їх, не очистите локальні дані або не видалите акаунт на цьому пристрої. Застосунок може зберігати в кеші копії файлів, вибраних для помічника. Він намагається прибрати копії, коли вони більше не потрібні, проте деякі з них можуть залишитися й після видалення акаунта. Якщо ви поскаржилися на відповідь, адміністратор бачить категорію та час скарги й технічні дані про використання. Для контролю витрат ми можемо зберігати загальну кількість запитів і токенів та суму витрат без ідентифікаторів користувачів."
+          },
+          {
+            "type": "subheading",
+            "text": "Тижневі плани й таймер фокусування"
           },
           {
             "type": "paragraph",
-            "text": "Для хмарного розпізнавання та ШІ-помічника на пристрої фіксуються дати й час, коли ви підтвердили, що вам виповнилося 18 років, або відкликали це підтвердження. Переглянути історію та відкликати підтвердження можна в налаштуваннях акаунта. Історія зберігається окремо для кожного акаунта до очищення локальних даних. Для гостей вибір діє в межах сеансу. Записи про запити на сервері мають окремі строки зберігання. Відкликання підтвердження віку не повертає вже надісланих даних."
+            "text": "Якщо ви користуєтеся акаунтом, Firebase також зберігає тижневі плани, ідентифікатори завдань, блоки часу, доступні й зайняті години, чеклісти, теги, пріоритети, оцінки часу, витрачений час, час виконання, повторювані завдання та набори оформлення. PlanIt також синхронізує налаштування й стан таймера та до 1000 останніх робочих інтервалів. Для кожного інтервалу зберігаються час початку й завершення та ідентифікатори завдань і предметів. Для давніших інтервалів ми зберігаємо до 128 підсумків за розкладом, предметом і тижнем, без ідентифікаторів завдань і точного часу. Коли архів заповнюється, давніші підсумки можуть об’єднуватися за кілька тижнів чи предметів одного розкладу або видалятися. Ці дані потрібні для статистики й нагадувань. Сповіщення, віджети та Live Activities можуть показувати їх на заблокованому екрані. Коли ви експортуєте план або зберігаєте подію в календарі, застосунок-одержувач отримує відомості про подію й далі діє за власними правилами конфіденційності та зберігання."
+          },
+          {
+            "type": "subheading",
+            "text": "Orbit і покупки"
           },
           {
             "type": "paragraph",
-            "text": "Історія чатів із помічником (повідомлення, відповіді й чернетки), скорочення предметів і дані для скасування дії зберігаються на пристрої окремо для кожного акаунта й розкладу. Фонові фотографії також залишаються на пристрої. Ці записи зберігаються до їх видалення, очищення локальних даних або видалення акаунта на цьому пристрої. Адміністратор бачить категорію і час скарги на відповідь та технічні дані про використання. Для контролю бюджету ми можемо зберігати зведені показники кількості запитів, токенів і витрат без ідентифікаторів користувачів."
+            "text": "Для одного акаунта передбачено один безоплатний пробний період на всіх платформах разом — Android, iOS і у вебверсії. Щоб дотримуватися цього обмеження, у закритому записі акаунта ми зберігаємо дати початку й завершення пробного періоду, навіть коли він уже минув. У записі є й строки доступу, дата першої підтвердженої покупки, дата початку підписки, номер запиту на безоплатний тижневий план і дата, коли стане доступний наступний, до 20 змін доступу та остання невирішена помилка оплати. Підписки ми перевіряємо через RevenueCat. Пристрій може зберігати підтверджений доступ до 24 годин."
+          },
+          {
+            "type": "paragraph",
+            "text": "Щоб уникнути подвійного списання, ми фіксуємо випадковий ідентифікатор оформлення покупки, магазин, продукт і результат. Резервування покупки діє до 24 годин. Після цього деякі записи можуть залишатися до наступного оновлення, спроби покупки або видалення акаунта."
+          },
+          {
+            "type": "paragraph",
+            "text": "Коли ви відкриваєте пропозицію підписки в застосунку або вебверсії, RevenueCat обробляє випадковий платіжний ідентифікатор, пов’язаний із вашим акаунтом, технічні дані запиту й відомості про покупки. Через RevenueCat ми показуємо ціни, перевіряємо й відновлюємо доступ до придбаних функцій. PlanIt не отримує повного номера картки чи коду безпеки. Для пробного періоду платіжні дані не потрібні. Для покупок у вебверсії ми також зберігаємо публічний ідентифікатор порталу продавця в Paddle, щоб після завершення підписки ви могли відкрити квитанції та видалити збережені способи оплати. Тимчасових посилань для входу в Paddle ми не зберігаємо ні в акаунті, ні в журналах PlanIt. Коли ви видаляєте акаунт, ми видаляємо його зв’язок з обома ідентифікаторами. Платіжний ідентифікатор може залишитися в записах про повернення коштів (розділ 9), у RevenueCat, а після оплати у вебверсії також у Paddle, де є й ваша електронна адреса. RevenueCat, Paddle та магазини застосунків можуть зберігати власні записи про покупки за своїми правилами й законом."
+          },
+          {
+            "type": "subheading",
+            "text": "Заявки на повернення коштів"
+          },
+          {
+            "type": "paragraph",
+            "text": "Коли ви просите повернути кошти в PlanIt, ми знаходимо покупку в RevenueCat і Paddle за випадковим платіжним ідентифікатором. У зверненні ми фіксуємо цей ідентифікатор, номер транзакції, дату, суму й валюту платежу, вибрану причину, ваше рішення щодо поновлення, дату й стан заявки та час наших перевірок. Якщо передаємо заявку до Paddle, фіксуємо також номер і результат повернення. Сервер може передати заявку до Paddle автоматично. Ці відомості потрібні, щоб розглянути заявку, уникнути повторного опрацювання й показати вам результат. На пошту підтримки можуть надійти номер транзакції, дата платежу й причина. Тимчасова позначка в поточній вкладці браузера допомагає знову відкрити форму після повернення з Paddle. У ній є лише час, коли вона перестане діяти. Форма не просить електронної адреси чи даних картки."
           }
         ]
       },
@@ -2900,23 +4918,23 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Від вас: дані акаунта, розклади, завдання, контакти, нотатки, файли, налаштування, вибір поширення, звернення до підтримки та дозволи."
+            "text": "Від вас. Дані акаунта, розклади, завдання, контакти, нотатки, файли, налаштування, вибір під час поширення, звернення до підтримки й дозволи."
           },
           {
             "type": "bullet",
-            "text": "Від пристрою чи браузера: характеристики, локальні ідентифікатори, стан дозволів, активність застосунку, дані збоїв, публічна IP-адреса й локальне сховище."
+            "text": "Від пристрою чи браузера. Технічні характеристики, локальні ідентифікатори, стан дозволів, активність у застосунку, дані про збої та локальне сховище."
           },
           {
             "type": "bullet",
-            "text": "Від постачальників входу: відомості акаунта Google або Apple та токени автентифікації, які ви дозволили передати."
+            "text": "Від постачальників входу. Дані акаунта Google або Apple і токени автентифікації, які ви дозволили передати."
           },
           {
             "type": "bullet",
-            "text": "Від постачальників послуг: стан автентифікації, відомості про підписку та її оплату, аналітика, доставка реклами та звітність, звіти про збої, журнали хостингу, стан оновлень і результати доставки push."
+            "text": "Від постачальників послуг. Стан входу, ваша публічна IP-адреса (від ipify), стан підписки та її оплати, аналітика, доставка реклами й звіти про неї, звіти про збої, журнали хостингу, стан оновлень і результати доставки сповіщень."
           },
           {
             "type": "bullet",
-            "text": "Від інших користувачів. У розкладі, завданні, файлі чи запиті на доступ можуть бути ваше ім’я, контакти або інші відомості про вас. Навіть якщо ви не користуєтеся PlanIt, ви можете скористатися правами за розділом 13. Вкажіть, де саме є інформація про вас, щоб ми могли знайти її без збирання зайвих даних."
+            "text": "Від інших користувачів. У розкладі, завданні, файлі чи запиті на доступ можуть бути ваше ім’я, контакти або інші відомості про вас. Права з розділу 13 ви маєте, навіть якщо не користуєтеся PlanIt. Напишіть, де саме є ці відомості, щоб ми знайшли їх і не збирали зайвих даних."
           }
         ]
       },
@@ -2926,36 +4944,36 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Де застосовується GDPR, UK GDPR або подібний закон, ми спираємося на наведені правові підстави. Конкретна підстава може залежати від функції та юрисдикції."
+            "text": "Якщо до обробки застосовується GDPR, UK GDPR, Закон України «Про захист персональних даних» або подібний закон, ми спираємося на наведені нижче підстави. Точна підстава може залежати від функції та країни."
           },
           {
             "type": "definition",
             "term": "Надання Сервісу й виконання договору",
-            "text": "Ми перевіряємо дані для входу в акаунт і керуємо пристроями. Ми зберігаємо, синхронізуємо, показуємо, імпортуємо й поширюємо розклади, зберігаємо вкладення й налаштування, надсилаємо замовлені сповіщення та надаємо підтримку. Також ми показуємо ціни й перевіряємо право на доступ до Orbit."
+            "text": "Ми перевіряємо дані для входу й керуємо пристроями. Зберігаємо, синхронізуємо, показуємо, імпортуємо та поширюємо розклади, зберігаємо вкладення й налаштування, надсилаємо вибрані вами сповіщення та надаємо підтримку. Також показуємо ціни, перевіряємо доступ до Orbit і розглядаємо заявки на повернення коштів."
           },
           {
             "type": "definition",
             "term": "Наші законні інтереси",
-            "text": "Щоб захищати акаунти, запобігати зловживанням і розглядати скарги, ми обробляємо дані про пристрої та IP-адреси, обмежуємо частоту запитів, перевіряємо фото профілю й ведемо журнали дій. Діагностичні дані допомагають виявляти несправності й підтримувати сумісність. Де закон дозволяє обробку без згоди, ми також спираємося на законний інтерес у фінансуванні безоплатного сервісу завдяки рекламі й аналізі використання старих версій мобільного застосунку без перемикача аналітики. Ці інтереси не замінюють згоди, якщо вона обов’язкова. Ми також обробляємо записи, потрібні для заявлення й захисту правових вимог. У кожному випадку враховуємо права й обґрунтовані очікування людей, яких стосується обробка."
+            "text": "Щоб захищати акаунти, запобігати зловживанням і розглядати скарги, ми використовуємо дані про пристрої та IP-адреси, обмежуємо кількість запитів, перевіряємо фото профілю й ведемо журнали дій. Діагностика допомагає знаходити несправності та підтримувати сумісність із пристроями. Там, де закон дозволяє обробку без згоди, ми також спираємося на інтерес фінансувати безоплатний сервіс завдяки рекламі. Ці інтереси не замінюють згоди, коли вона обов’язкова. Крім того, ми обробляємо записи, потрібні, щоб заявляти правові вимоги або захищатися від них. З людьми, про яких ідеться в чужих розкладах, завданнях і файлах, наприклад із викладачами й одногрупниками, та з відвідувачами, які лише читають вебсайт, договору ми не маємо. Їхні дані ми обробляємо на підставі законного інтересу надавати користувачам потрібні їм функції та безпечно підтримувати вебсайт. Щоразу ми враховуємо права й обґрунтовані очікування людей, яких це стосується."
           },
           {
             "type": "definition",
             "term": "Згода",
-            "text": "Ми обробляємо дані за вашою згодою для необов’язкової вебаналітики та для аналітики в мобільних версіях із перемикачем, описаним у розділі 8. Коли закон цього вимагає, ми також запитуємо згоду на рекламні й інші технології на пристрої. Як змінити цей вибір, пояснено в розділі 8. Системні дозволи на сповіщення, камеру, мікрофон і доступ до фото можна відкликати в налаштуваннях пристрою. Тоді відповідна функція може стати недоступною."
+            "text": "Ваша згода потрібна для необов’язкової аналітики в мобільних застосунках, у вебверсії та на вебсайті. Якщо закон вимагає згоди на використання рекламних технологій, згода на аналітику її не замінює. У розділі 8 пояснено, де доступна форма Google для реклами й як змінити свій вибір. На звіти про збої в мобільних застосунках ми згоди не просимо. Для них ми спираємося на законний інтерес, як пояснено в розділі 8. Системні дозволи на сповіщення, камеру, мікрофон, розпізнавання мовлення на iOS і фото можна відкликати в налаштуваннях пристрою. Функція, якій потрібен дозвіл, після цього може не працювати."
           },
           {
             "type": "definition",
             "term": "Юридичні обов’язки та життєво важливі інтереси",
-            "text": "Виконання обов’язкового законодавства, законних запитів, податкових чи облікових обов’язків, якщо вони виникають, і захист користувачів та інших осіб від серйозної загрози в дозволених законом випадках."
+            "text": "Ми обробляємо дані, щоб дотримуватися обов’язкових норм закону й виконувати законні запити, а також податкові й облікові обов’язки, якщо такі виникнуть, і щоб захищати користувачів та інших людей від серйозної загрози, коли закон це дозволяє."
           },
           {
             "type": "definition",
-            "term": "Хмарне розпізнавання та ШІ-помічник",
-            "text": "Окрема згода охоплює аналіз за вашим запитом і пов’язану з ним перевірку вмісту. Від кожного запиту можна відмовитися. Відкликання згоди не впливає на законність попередньої обробки. Перевірку запитів, облік згоди, обмеження частоти запитів і розгляд скарг ми здійснюємо на підставі законного інтересу в запобіганні зловживанням. Перевірка фото з розділу 2 відбувається під час його публікації незалежно від цих двох функцій."
+            "term": "Хмарне розпізнавання та помічник",
+            "text": "Для хмарного розпізнавання ви даєте згоду на кожне надсилання. Для помічника ви даєте згоду, коли після ознайомлення з умовами надсилаєте перший запит із розкладу. Чи надсилати кожне наступне повідомлення, вирішуєте ви. Згода охоплює аналіз, про який ви просите, і пов’язану з ним перевірку вмісту. Щоб відмовитися, не надсилайте запиту. Щоб відкликати згоду на подальшу обробку, припиніть надсилати запити й вилучіть із черги повідомлення, які ще очікують на надсилання, у кожному чаті на кожному пристрої. Ви також можете призупинити надсилання на пристрої, відкликавши підтвердження 18+ у налаштуваннях акаунта. Відкликання згоди не впливає на законність попередньої обробки. Ми перевіряємо запити, фіксуємо згоду, застосовуємо ліміти й розглядаємо скарги на підставі нашого законного інтересу в запобіганні зловживанням. Фото профілю ми перевіряємо під час публікації незалежно від цих двох функцій (розділ 2)."
           },
           {
             "type": "paragraph",
-            "text": "Без необхідної інформації функції акаунта, синхронізації, вкладень, безпеки чи сповіщень можуть бути недоступні. Необов’язкові поля вмісту зазвичай можна залишати порожніми."
+            "text": "Без обов’язкових відомостей можуть не працювати акаунт, синхронізація, вкладення, функції безпеки чи сповіщення. Необов’язкові поля зазвичай можна залишити порожніми."
           }
         ]
       },
@@ -2965,15 +4983,15 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "У гостьовому режимі PlanIt зберігає вміст розкладу на пристрої чи у браузері й не завантажує його до колекцій акаунтів PlanIt у Firebase. Розклади й налаштування зберігаються як структуровані JSON-дані. Цей читабельний формат не є шифруванням."
+            "text": "У гостьовому режимі PlanIt зберігає розклади на пристрої або в браузері й не передає їх до записів акаунтів у Firebase. Розклади й налаштування записуються як структуровані дані JSON. Цей формат легко прочитати, і він не є шифруванням."
           },
           {
             "type": "paragraph",
-            "text": "Локальне сховище може містити кеші розкладів гостьового режиму або акаунта, стан автентифікації Firebase для збереження входу, налаштування, записи запланованих сповіщень, знімки даних віджета та кешовані вкладення у файлах застосунку, AsyncStorage, локальному сховищі браузера або IndexedDB. Інші застосунки, профілі браузера, резервні копії операційної системи або будь-хто з доступом до розблокованого чи скомпрометованого пристрою можуть отримати доступ до локальних даних."
+            "text": "У локальному сховищі можуть бути кеш розкладів гостьового режиму чи акаунта, стан входу Firebase, налаштування, записи про заплановані сповіщення, знімки даних для віджетів і кешовані вкладення. Пристрій також може зберігати до п’яти копій розкладів для відновлення, дзеркальну копію, попередню версію та копію, запис якої перервався. Розклад, видалений у гостьовому режимі, залишається в списку «Видалені розклади» з усім вмістом близько 30 днів або довше, якщо ви не відкриваєте PlanIt. Таких розкладів може бути до десяти. Очищення даних застосунку чи сайту стирає їх одразу. Локальні дані містяться у файлах застосунку, AsyncStorage, локальному сховищі браузера або IndexedDB, а для віджетів на iOS ще й у спільному сховищі застосунку та Keychain. Локальні дані можуть потрапляти до системних резервних копій. До них можуть мати доступ інші застосунки й користувачі інших профілів браузера, а також кожен, хто користується розблокованим чи зламаним пристроєм."
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим не вимикає рекламу на Android та iOS, нативну Firebase Analytics, Firebase Crashlytics, EAS Updates, журнали хостингу чи базову мережеву обробку. У вебверсії Firebase Analytics не ініціалізується без згоди користувача через налаштування cookies PlanIt. Деякі сервіси створюють ідентифікатори інсталяції або пристрою навіть без акаунта PlanIt."
+            "text": "Гостьовий режим не вимикає реклами на Android та iOS, звітів Crashlytics, оновлень застосунку через Expo (EAS), журналів хостингу й базової мережевої обробки. На iOS, поки застосунок відкрито, PlanIt також приблизно щохвилини перевіряє з’єднання з інтернетом порожнім запитом до сервера Google. Google бачить вашу IP-адресу та звичайні технічні дані запиту. Firebase Analytics вимкнено, доки ви не ввімкнете її в мобільному застосунку або не дозволите у вебверсії. Деякі сервіси створюють ідентифікатори інсталяції чи пристрою навіть без акаунта PlanIt."
           }
         ]
       },
@@ -2983,19 +5001,27 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Копії. Окрема копія у Firestore доступна 1, 3, 7 або 30 днів. Залежно від ваших налаштувань вона може містити імена викладачів, аудиторії, корпуси, посилання, нотатки, кольори й налаштування нагадувань. Форма поширення не включає завдань, вкладень і окремих полів контактів викладачів. Самі назви, нотатки чи посилання можуть містити персональні дані."
+            "text": "Копії. Копія у Firestore доступна 1, 3, 7 або 30 днів. Вона містить регулярні заняття, їхній час, аудиторії, корпуси й налаштування нагадувань. Разові зміни на окремі дати, завдання, вкладення й окремі поля з контактами викладачів до копії не входять. Ви вирішуєте, чи додавати імена викладачів, посилання, нотатки, кольори, а також своє ім’я та фото. До копії можуть увійти й предмети без занять. Якщо ви поширюєте імена викладачів або посилання, до копії можуть потрапити й ті, що не прив’язані до жодного заняття. Назви, імена, нотатки та посилання можуть містити персональні дані."
           },
           {
             "type": "paragraph",
-            "text": "Розклади з оновленнями. Доки поширення активне, одержувачі можуть бачити подальші зміни. Фіксованого строку дії немає. Видно заняття, імена викладачів і місця проведення. Нотатки до занять, збережені посилання, поля контактів викладачів, нагадування й вкладення не передаються. Якщо власник дозволив поширювати завдання й одержувач вибрав їх, також можуть передаватися текст, дати та інші відомості про завдання. Для підписки потрібен підтверджений акаунт."
+            "text": "Розклади з оновленнями («Наживо»). Доки поширення активне, одержувачі бачать заняття, імена викладачів, місця проведення й подальші зміни, зокрема разові зміни на окремі дати. Одержувачі можуть також отримати назви предметів та імена викладачів, не прив’язані до жодного заняття. Строк поширення не обмежено. Ми не передаємо нотаток до занять, збережених посилань, окремих полів із контактами викладачів, нагадувань і вкладень. Щоб підписатися на розклад з оновленнями або зберегти його копію, потрібен підтверджений акаунт."
           },
           {
             "type": "paragraph",
-            "text": "Для обох способів власник може вимагати входу або окремо схвалювати доступ. За відкритого доступу вміст може переглянути кожен, хто має код, навіть без входу. Блокування окремого акаунта не захищає від перегляду відкритого посилання без входу. Тримайте код у таємниці. Припинення поширення чи сплив строку дії коду не стирає імпортованих, експортованих і пересланих копій, знімків екрана та даних у кеші чужого пристрою."
+            "text": "Якщо власник дозволив поширювати завдання, а одержувач погодився їх отримувати, до нього також надходять текст кожного завдання, пов’язане заняття, дати й строк виконання, чекліст, категорія, теги, пріоритет, складність, оцінка часу й налаштування повтору. Серед переданих даних можуть бути позначка й час виконання завдання власником. У своєму списку підписник бачить власні позначки про виконання. Нагадування й фактично витрачений час не передаються."
           },
           {
             "type": "paragraph",
-            "text": "Ви відповідаєте за наявність законної підстави та всіх потрібних дозволів перед внесенням чи поширенням чужого імені, контактів або інших персональних даних."
+            "text": "Якщо ви скасуєте підписку на розклад «Наживо» або власник припинить поширення, ви втратите доступ і до власних завдань, посилань та позначок про виконання в цьому розкладі. Заздалегідь збережіть потрібні дані окремо."
+          },
+          {
+            "type": "paragraph",
+            "text": "В обох випадках власник може вимагати входу або схвалювати кожного окремо. За відкритого доступу розклад може переглянути без входу кожен, хто має код. У попередньому перегляді розкладу з оновленнями без входу завдання не відображаються. Блокування одного акаунта не завадить цій людині відкрити посилання, яке працює без входу. Тримайте код у таємниці. Коли ви припиняєте поширення або спливає строк дії коду, імпортовані, експортовані чи переслані копії, знімки екрана й дані в кеші чужого пристрою не зникають."
+          },
+          {
+            "type": "paragraph",
+            "text": "Перш ніж внести або поширити чуже ім’я, контакти чи інші персональні дані, переконайтеся, що маєте законну підставу й потрібні дозволи. За це відповідаєте ви."
           }
         ]
       },
@@ -3005,56 +5031,56 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми розкриваємо дані лише в межах потреб для описаних цілей. Залежно від послуги й контексту постачальник може діяти як наш обробник або постачальник послуг чи як незалежний контролер."
+            "text": "Ми передаємо дані лише настільки, наскільки цього вимагають описані в Політиці цілі. Залежно від послуги й ситуації постачальник може діяти за нашим дорученням як розпорядник (обробник) або як незалежний контролер. За опублікованими умовами Firebase, Google Cloud, Google Analytics, reCAPTCHA, OpenAI, Expo і RevenueCat переважно обробляють дані за нашим дорученням. Google (щодо реклами AdMob і входу), Apple, Paddle та ipify самі вирішують, як використовувати отримані дані."
           },
           {
             "type": "definition",
             "term": "Підписки й платежі",
-            "text": "Оплату в мобільних магазинах обробляє Apple або Google. У вебверсії продавцем є Paddle. Під час оформлення підписки ви вказуєте електронну адресу й платіжні дані у формі оплати. PlanIt не підставляє адресу з вашого акаунта. Paddle обробляє ці дані, IP-адресу й відомості про пристрій для розрахунку податків, приймання платежів, запобігання шахрайству та надсилання квитанцій. Paddle зберігає спосіб оплати для поновлень підписки. Якщо Paddle пропонує зберегти його також для майбутніх покупок, це окремий вибір. Керувати способами оплати можна на порталі Paddle. Видалення збереженого способу оплати не видаляє історію платежів. Paddle і RevenueCat обмінюються даними про покупку, щоб пов’язати підписку з вашим доступом до Orbit. Докладніше див. у Політиці конфіденційності Paddle (https://www.paddle.com/legal/privacy) та Політиці конфіденційності RevenueCat (https://www.revenuecat.com/privacy)."
+            "text": "Оплату в мобільних магазинах обробляє Apple або Google. У вебверсії продавцем є Paddle. Електронну адресу й платіжні дані ви вводите у формі оплати самі. PlanIt не підставляє адресу з вашого акаунта. Paddle обробляє ці дані, IP-адресу й відомості про пристрій, щоб розрахувати податки, прийняти платіж, запобігти шахрайству та надіслати квитанції. Для поновлень Paddle зберігає ваш спосіб оплати. Якщо Paddle пропонує зберегти його й для майбутніх покупок, це окремий вибір. Керувати способами оплати можна на порталі Paddle. Видалення збереженого способу не видаляє історії платежів. Paddle і RevenueCat обмінюються даними про покупку, щоб пов’язати підписку з вашим доступом до Orbit. Див. Політику конфіденційності Paddle (https://www.paddle.com/legal/privacy) та Політику конфіденційності RevenueCat (https://www.revenuecat.com/privacy)."
           },
           {
             "type": "definition",
             "term": "OpenAI, Google Cloud і захист від зловживань",
-            "text": "Google Cloud обробляє запити на розпізнавання, запити до помічника й фото профілю в Бельгії. Для розпізнавання та помічника Firebase App Check використовує Apple App Attest, Google Play Integrity або reCAPTCHA Enterprise. Перевірка пристрою й доступного ліміту може відбутися ще до надсилання вмісту. OpenAI отримує описаний у розділі 2 вміст для перевірки або створення чернеток. Ми не додаємо до цих запитів облікові дані для входу в PlanIt. Обробка можлива за межами вашої країни, зокрема у США. За правилами OpenAI для API (https://developers.openai.com/api/docs/guides/your-data) вміст запитів і відповідей за замовчуванням не використовується для навчання моделей, якщо клієнт API окремо не погодився надати ці дані."
+            "text": "Наші серверні функції Google Cloud у Бельгії обробляють запити на розпізнавання, запити до помічника й фото профілю. Для розпізнавання та помічника Firebase App Check використовує Apple App Attest, Google Play Integrity або reCAPTCHA Enterprise. Дані reCAPTCHA Google обробляє за нашим дорученням, щоб захищати Сервіс від шахрайства й зловживань. PlanIt може перевірити пристрій і залишок ліміту ще до надсилання вмісту. Для цієї перевірки хмарне розпізнавання використовує окремий випадковий ідентифікатор інсталяції, зокрема й у гостьовому режимі. OpenAI отримує описаний у розділі 2 вміст, щоб перевірити його або підготувати чернетки. Ваших даних для входу в PlanIt ми до цих запитів не додаємо. Обробка можлива за межами вашої країни, зокрема у США. За правилами OpenAI для даних API (https://developers.openai.com/api/docs/guides/your-data) вміст запитів і відповідей за замовчуванням не використовується для навчання моделей, якщо клієнт API окремо не погодився його надавати."
           },
           {
             "type": "definition",
-            "term": "Google Firebase та Google Cloud",
-            "text": "Firebase Authentication, Cloud Firestore, Cloud Storage, Firebase Analytics, Firebase Crashlytics і Firebase Hosting забезпечують автентифікацію, хмарне зберігання й синхронізацію, діагностику, аналітику та хостинг. Дані можуть охоплювати акаунт, вміст користувача, вкладення, ідентифікатори, IP-адреси, пристрої та збої. Див. «Конфіденційність і безпека Firebase» (https://firebase.google.com/support/privacy) і Політику конфіденційності Google (https://policies.google.com/privacy)."
+            "term": "Google Firebase і Google Cloud",
+            "text": "Firebase Authentication відповідає за вхід. Cloud Firestore і Cloud Storage зберігають та синхронізують дані й файли. Firebase Hosting забезпечує роботу вебверсії та вебсайту. Cloud Functions і Cloud Tasks виконують наш серверний код і заплановані дії. Firebase Cloud Messaging доставляє push-повідомлення, зокрема оновлення віджетів на Android. App Check, Firebase Analytics і Crashlytics потрібні для захисту, аналітики та звітів про збої. Серед цих даних можуть бути відомості акаунта, ваш вміст, вкладення, ідентифікатори, токени доставки, IP-адреси, дані про пристрої та збої. Див. «Конфіденційність і безпека Firebase» (https://firebase.google.com/support/privacy) і Політику конфіденційності Google (https://policies.google.com/privacy). Щодо Analytics див. також сторінку про те, як Google використовує інформацію із сайтів і застосунків, які користуються його послугами (https://policies.google.com/technologies/partner-sites)."
           },
           {
             "type": "definition",
             "term": "Google Mobile Ads (AdMob) і сервіси Google Play",
-            "text": "Застосунок для Android та iOS використовує AdMob для неперсоналізованих банерів. Перед запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності й за потреби показує повідомлення Google. Google та залучені постачальники рекламних технологій можуть отримувати IP-адресу, ідентифікатори пристрою й застосунку, рекламні взаємодії, приблизне місцезнаходження та технічні дані для доставки реклами, обмеження частоти, агрегованої звітності, безпеки й запобігання шахрайству. Див. використання інформації Google для реклами (https://policies.google.com/technologies/ads)."
+            "text": "Застосунки для Android та iOS можуть запитувати неперсоналізовані банери через AdMob. Перш ніж запитувати рекламу, PlanIt через Google User Messaging Platform перевіряє, чи потрібно показати повідомлення про конфіденційність і чи дозволено запити на рекламу. Якщо оновити дані не вдалося, Google може дозволити запити з огляду на попередній вибір. Google і залучені постачальники рекламних технологій можуть отримувати IP-адресу, ідентифікатори пристрою та застосунку, дані про взаємодію з рекламою, приблизне місцезнаходження й технічні дані. Вони використовують їх, щоб доставляти рекламу, обмежувати частоту показів, готувати зведені звіти, захищати систему та запобігати шахрайству. Див. сторінку про те, як Google використовує інформацію в рекламі (https://policies.google.com/technologies/ads), і сторінку Google Business Data Responsibility (https://business.safety.google/privacy/)."
           },
           {
             "type": "definition",
-            "term": "Google Sign-In та вхід з Apple",
-            "text": "За вибору соціального входу Google або Apple автентифікує вас і надсилає дозволені ідентифікаційні дані до Firebase та PlanIt. Див. політики Google (https://policies.google.com/privacy) і Apple (https://www.apple.com/legal/privacy/)."
+            "term": "Google Sign-In і вхід з Apple",
+            "text": "Якщо ви вибрали один із цих способів, Google або Apple перевіряє вас і передає дозволені вами ідентифікаційні дані до Firebase та PlanIt. У мобільних браузерах і Safari вебверсія завантажує скрипт входу Google одразу після відкриття, тому Google отримує IP-адресу й технічні дані браузера ще до вашого вибору. У цих браузерах скрипт може завантажитись і на вебсайті, коли ви відкриваєте сторінку для підтвердження чи зміни електронної адреси або скидання пароля. Див. політики конфіденційності Google (https://policies.google.com/privacy) та Apple (https://www.apple.com/legal/privacy/en-ww/)."
           },
           {
             "type": "definition",
-            "term": "Листи щодо акаунта та сервіси Expo",
-            "text": "Для підтвердження акаунта, скидання пароля й зміни електронної адреси ми надсилаємо листи через Gmail. Google обробляє адресу одержувача й вміст листа, зокрема посилання для підтвердження дії. Через Gmail також надходять звернення до підтримки й повідомлення про повернення коштів. Expo поширює оновлення, обробляє токени доставки та вміст сповіщень і може отримувати IP-адреси, ідентифікатори оновлень, відомості про операційну систему та діагностичні дані. Докладніше в Політиці конфіденційності Expo (https://expo.dev/privacy)."
+            "term": "Листи щодо акаунта та Expo",
+            "text": "Листи для підтвердження акаунта, скидання пароля й зміни електронної адреси ми надсилаємо через Gmail. Google обробляє адресу одержувача й текст листа разом із посиланням, що підтверджує дію. До цієї пошти застосовується Політика конфіденційності Google. Через Gmail також надходять звернення до підтримки й повідомлення про повернення коштів. Expo доставляє оновлення застосунку, обробляє токени та вміст сповіщень і передає їх службі доставки Apple або Google. Expo може отримувати IP-адреси, ідентифікатори оновлень, відомості про операційну систему та діагностичні дані. Див. Політику конфіденційності Expo (https://expo.dev/privacy)."
           },
           {
             "type": "definition",
             "term": "ipify",
-            "text": "Під час входу застосунок звертається до сервісу публічних IP-адрес ipify. Він неминуче бачить IP-адресу запиту й стандартні метадані; PlanIt зберігає повернуту публічну адресу в записах пристрою та безпеки входу. Див. Політику конфіденційності ipify (https://geo.ipify.org/privacy-policy)."
+            "text": "Коли PlanIt реєструє пристрій для підтвердженого акаунта, він звертається до сервісу визначення публічної IP-адреси ipify. Це можливо під час входу, запуску застосунку або відкриття вебверсії з активним сеансом. Сервіс отримує вашу IP-адресу й технічні дані запиту. Якщо запит успішний, ми зберігаємо адресу в записі про пристрій, а в разі нового входу також у сповіщенні про нього. На головній сторінці цього сервісу зазначено, що він не записує даних відвідувачів у журнали. Окрема Політика конфіденційності ipify (https://geo.ipify.org/privacy-policy) для сервісу геолокації описує реєстрацію IP-адрес, типів браузера й часу доступу. Вона також передбачає міжнародне передавання даних і надання іншим особам відомостей, які ipify вважає недостатніми для ідентифікації людини, зокрема окремо взятих IP-адрес, у тому числі для маркетингу. PlanIt не користується сервісом геолокації."
           },
           {
             "type": "definition",
-            "term": "Вибрані вами одержувачі",
-            "text": "Вибрані вами люди й застосунки можуть отримати розклад, експортований файл чи подію календаря. У резервній копії можуть бути контакти викладачів, завдання й інші дані, яких немає в копії за посиланням. Перевірте файл перед пересиланням. Коли ви відкриваєте зовнішнє посилання, зокрема для добровільної підтримки через Monobank, браузер надсилає запит відповідному сервісу. Там діють його власні правила конфіденційності."
+            "term": "Одержувачі, яких вибираєте ви",
+            "text": "Вибрані вами люди й застосунки можуть отримати розклад, експортований файл або подію календаря. У файлі резервної копії можуть бути контакти викладачів, завдання та інші відомості, яких немає за посиланням. Перевірте файл, перш ніж пересилати його. Коли ви відкриваєте зовнішнє посилання, зокрема для добровільної підтримки через Monobank, браузер надсилає запит цьому сервісу, і далі діють його правила конфіденційності."
           },
           {
             "type": "definition",
             "term": "Органи влади, радники та правонаступники",
-            "text": "Ми можемо розкривати інформацію, коли це обґрунтовано необхідно для дотримання обов’язкових норм законодавства або виконання юридичних процедур, захисту прав і безпеки, розслідування зловживань, отримання професійних консультацій на умовах конфіденційності або завершення злиття, передавання чи реорганізації з належним повідомленням і гарантіями захисту."
+            "text": "Ми можемо розкрити інформацію, якщо це обґрунтовано необхідно, щоб дотриматися обов’язкових норм закону чи юридичної процедури, захистити права й безпеку, розслідувати зловживання, отримати професійну консультацію на умовах конфіденційності або завершити злиття, передавання чи реорганізацію з належним повідомленням і гарантіями захисту."
           },
           {
             "type": "paragraph",
-            "text": "Ми не продаємо персональні дані за гроші. За законодавством окремих країн передавання даних рекламним сервісам може вважатися продажем, поширенням або таргетованою рекламою. PlanIt запитує неперсоналізовану мобільну рекламу й не надсилає вміст розкладів чи завдань до AdMob для добору оголошень."
+            "text": "Ми не продаємо персональних даних за гроші. У деяких країнах передавання даних рекламним сервісам може вважатися продажем, поширенням або таргетованою рекламою. PlanIt запитує неперсоналізовану мобільну рекламу й не надсилає вмісту розкладів чи завдань до AdMob для добору оголошень."
           }
         ]
       },
@@ -3068,19 +5094,27 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt запитує неперсоналізовані рекламні банери на Android та iOS. Така реклама залежить від контексту. Google зазначає, що cookies або мобільні рекламні ідентифікатори можуть використовуватися для обмеження частоти показів і агрегованої звітності, а приблизне місцезнаходження за IP може впливати на доставку реклами. Сигнали конфіденційності пристрою й регіону можуть додатково обмежувати обробку."
+            "text": "PlanIt запитує неперсоналізовані рекламні банери на Android та iOS. Така реклама залежить від контексту, а не від ваших попередніх дій. За даними Google, cookie або мобільні рекламні ідентифікатори все одно можуть використовуватися, щоб обмежувати частоту показів і готувати зведені звіти, а приблизне місцезнаходження за IP-адресою може впливати на вибір оголошень. Сигнали конфіденційності вашого пристрою чи регіону можуть обмежувати обробку ще більше."
           },
           {
             "type": "paragraph",
-            "text": "На iOS PlanIt не запитує дозволу на відстеження чи доступу до рекламного ідентифікатора (IDFA). Для всіх рекламних запитів на iOS PlanIt просить Google обмежити обробку даних. Система Apple SKAdNetwork може пов’язувати встановлення застосунків із рекламою без IDFA. Google може обробляти дані про збої та швидкодію. PlanIt не передає в AdMob розклади й завдання. Щоб повідомити про оголошення, у налаштуваннях виберіть «Поскаржитися на недоречну рекламу»."
+            "text": "На iOS PlanIt не просить дозволу на відстеження та доступу до рекламного ідентифікатора (IDFA). У кожному рекламному запиті на iOS він просить Google обмежити обробку даних. Apple SKAdNetwork може пов’язувати встановлення застосунків із рекламою без IDFA. Google може обробляти дані про збої та швидкодію. Розкладів і завдань PlanIt до AdMob не передає. Щоб поскаржитися на оголошення, виберіть у налаштуваннях «Поскаржитися на недоречну рекламу» і підтвердьте відкриття пошти. Опишіть оголошення, вкажіть, коли його бачили, і надішліть листа."
           },
           {
             "type": "paragraph",
-            "text": "Запит неперсоналізованої реклами сам по собі не є механізмом отримання згоди. Під час кожного запуску з увімкненою рекламою на Android та iOS PlanIt просить Google User Messaging Platform оновити застосовні вимоги щодо конфіденційності реклами та за потреби показати повідомлення, сформоване Google. Mobile Ads SDK і запит банера залишаються вимкненими, доки платформа не повідомить, що рекламу можна запитувати. Вимірювання в AdMob відкладається до завершення цієї процедури."
+            "text": "Навіть для неперсоналізованої реклами може знадобитися згода. Під час кожного запуску з увімкненою рекламою застосунок для Android чи iOS просить Google User Messaging Platform оновити відомості про згоду. Якщо для вашого застосунку й регіону є повідомлення, Google показує його, коли потрібно зробити вибір. Якщо оновлення не вдалося, платформа може врахувати чинне рішення з попереднього сеансу. PlanIt запускає Mobile Ads SDK, запитує банери й вмикає вимірювання AdMob лише тоді, коли платформа дозволяє запитувати рекламу."
           },
           {
             "type": "paragraph",
-            "text": "Коли Google вимагає постійного доступу до параметрів конфіденційності, PlanIt показує в налаштуваннях пункт «Конфіденційність реклами», щоб повторно відкрити форму Google та змінити доступний вибір. Вибір конфіденційності не блокує основні функції розкладу; натомість він може заборонити рекламний запит або обмежити дані для неперсоналізованої реклами."
+            "text": "Для користувачів PlanIt на Android та iOS у Європейській економічній зоні (ЄЕЗ), Великій Британії та Швейцарії ми опублікували в AdMob форми згоди. На першому екрані форми для Android можна відмовитися або перейти до налаштувань. У формі Google може згадуватися персоналізована реклама. Навіть якщо ви погодитеся на персоналізацію, PlanIt запитуватиме лише неперсоналізовані банери. Для жодного із застосунків ми не публікували в AdMob окремих повідомлень за законами штатів США про конфіденційність. Відсутність форми не означає, що ви дали згоду."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо Google вимагає постійного доступу до параметрів конфіденційності, PlanIt показує в налаштуваннях пункт «Конфіденційність реклами». Він знову відкриває форму Google, де можна змінити вибір. Основних функцій розкладу цей вибір не блокує. Він може скасувати рекламний запит або обмежити дані для неперсоналізованої реклами."
+          },
+          {
+            "type": "paragraph",
+            "text": "Ми запитуємо лише рекламу з рейтингом Google G, призначену для загальної аудиторії. Під час створення акаунта PlanIt не питає про вік, тому ми не повідомляємо Google, чи є конкретний користувач неповнолітнім. На Android застосунок також повідомляє Google, що PlanIt не призначений спеціально для дітей. Щоб обмежити дані для реклами, скористайтеся описаними вище параметрами конфіденційності або скиньте чи видаліть рекламний ідентифікатор у налаштуваннях Android. В Orbit рекламних банерів немає."
           },
           {
             "type": "subheading",
@@ -3088,19 +5122,19 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Коли аналітику ввімкнено, PlanIt реєструє перегляди екранів, а Firebase може збирати дані про встановлений застосунок, пристрій, сеанси й дії в застосунку. Аналітика допомагає з’ясувати, чи працюють функції та які екрани використовуються. У вебверсії необов’язкова Firebase Analytics не ініціалізується без явної згоди. Відмова не блокує основних функцій; згодом згоду можна надати чи відкликати через постійно доступні «Налаштування cookie». Відкликання вимикає подальший збір вебаналітики PlanIt і запускає спробу видалення доступних власних cookies Analytics. Див. Політику щодо файлів cookie та подібних технологій."
+            "text": "Коли аналітику ввімкнено, PlanIt записує перегляди екранів, а Firebase може збирати дані про встановлений застосунок, пристрій, сеанси й дії в застосунку. Це допомагає зрозуміти, чи працюють функції та якими екранами користуються."
           },
           {
             "type": "paragraph",
-            "text": "На сайті PlanIt необов’язкова Firebase Analytics працює лише на українській та англійській головних сторінках після того, як відвідувач дозволить її в повідомленні про cookie на сайті. Вона допомагає зрозуміти, які частини сайту корисні та як відвідувачі переходять до застосунку. Відмова не обмежує сайт. Змінити вибір можна через «Налаштування cookie» у футері сайту; відкликання вимикає подальший збір аналітики сайту."
+            "text": "У вебверсії аналітика вмикається лише після вашої згоди. Коли ви ввійшли в акаунт або продовжили як гість, змінити вибір можна в налаштуваннях, у пункті «Налаштування cookie» (на широкому екрані «Файли cookie»). На вебсайті PlanIt вона працює тільки на українській та англійській головних сторінках і теж лише після згоди. Вона показує, які частини вебсайту корисні та як відвідувачі переходять до застосунку. Щоб змінити цей вибір, відкрийте «Налаштування cookie» внизу сторінки вебсайту. Відмова від аналітики не обмежує ні застосунку, ні вебсайту."
           },
           {
             "type": "paragraph",
-            "text": "На Android та iOS відкрийте «Налаштування» → «Про PlanIt» → «Аналітика застосунку». У версіях із цим перемикачем Firebase Analytics початково вимкнено. Увімкніть аналітику, щоб дозволити збір, або вимкніть, щоб відкликати згоду. Вибір діє на цьому пристрої в гостьовому режимі й для всіх акаунтів у застосунку. Налаштування cookie у браузері, реклами та звітів про збої залишаються без змін. Вимкнення зупиняє подальший збір. Як звернутися щодо раніше зібраних даних, пояснено в розділі 13."
+            "text": "Відкликання згоди припиняє подальший збір там, де ви її відкликали. Змініть свій вибір окремо у вебверсії та на вебсайті. Вебверсія намагається видалити аналітичні cookie, встановлені для її власного піддомену. Файли cookie Google Analytics _ga і _ga_*, встановлені для planitflow.com, спільні для вебсайту й вебверсії та можуть залишитися. Строк їх дії становить до двох років (у Chrome до 400 днів) і може поновлюватися там, де аналітику й далі ввімкнено. Ви можете видалити їх у налаштуваннях браузера. Див. Політику щодо файлів cookie та подібних технологій."
           },
           {
             "type": "paragraph",
-            "text": "Старі версії без цього перемикача можуть збирати дані аналітики автоматично. Щоб отримати доступ до перемикача, оновіть застосунок, коли відповідна версія стане доступною. Видалення застосунку припиняє подальший збір із цієї інсталяції."
+            "text": "На Android та iOS відкрийте «Налаштування» → «Про PlanIt» → «Аналітика застосунку». Firebase Analytics спочатку вимкнено. Увімкніть перемикач, щоб дати згоду, або вимкніть, щоб її відкликати. Вибір діє для цієї інсталяції: і в гостьовому режимі, і для кожного акаунта в застосунку. Cookie у браузері, реклами та звітів про збої він не змінює. Після вимкнення подальший збір припиняється, але зібрані раніше дані не видаляються. Як надіслати нам запит щодо них, пояснює розділ 13."
           },
           {
             "type": "subheading",
@@ -3108,7 +5142,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "У мобільних застосунках Crashlytics реєструє збої й окремі помилки. Звіт може містити ідентифікатор Firebase користувача, який увійшов в акаунт, ідентифікатори встановлення, відомості про пристрій і застосунок, послідовність викликів і текст помилки. Вебверсія не надсилає звітів до Crashlytics. До перезапуску або перезавантаження сторінки PlanIt може тримати в пам’яті до 200 останніх записів журналу. Перевірте, чи немає в них персональних даних, перш ніж копіювати їх або надсилати підтримці."
+            "text": "У мобільних застосунках Crashlytics реєструє збої та деякі інші помилки, зокрема в гостьовому режимі. Вимкнути ці звіти в налаштуваннях PlanIt неможливо. Якщо видалити застосунок, ця інсталяція припинить надсилати звіти. Ми спираємося на законний інтерес знаходити й виправляти несправності. Ви можете заперечити проти цього, як описано в розділі 13. У звіті можуть бути ідентифікатор Firebase користувача, який увійшов в акаунт, ідентифікатори інсталяції, відомості про пристрій і застосунок, послідовність викликів і текст помилки. Вебверсія не надсилає звітів до Crashlytics."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt може зберігати в пам’яті до 200 останніх записів журналу, доки застосунок не перезапуститься або сторінка не оновиться. Перш ніж копіювати їх чи надсилати підтримці, перевірте, чи немає там персональних даних."
           }
         ]
       },
@@ -3118,59 +5156,67 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Доступ до даних може припинитися раніше, ніж їх буде стерто. Якщо для запису налаштовано автоматичне видалення, Firestore зазвичай видаляє його протягом 24 годин після спливу строку зберігання. Іноді це триває довше. Ці правила не поширюються на записи без дати видалення."
+            "text": "Доступ до даних може припинитися раніше, ніж їх буде стерто. Для записів з автоматичним видаленням наведені нижче строки визначають, коли запис підлягає видаленню. Зазвичай Firestore стирає його протягом наступних 24 годин, іноді пізніше. Це не стосується записів без дати видалення."
           },
           {
             "type": "bullet",
-            "text": "Вміст запитів до ШІ. Сервер PlanIt обробляє файли для розпізнавання й повідомлення помічнику в оперативній пам’яті. Ми не ведемо серверної історії цих матеріалів і чернеток. У запитах на створення чернеток ми вимикаємо зберігання відповідей OpenAI. За замовчуванням OpenAI може зберігати вхідні дані й відповіді в журналах протидії зловживанням до 30 днів, а з міркувань безпеки чи на вимогу закону довше. За даними OpenAI, сервіс модерації, через який ми перевіряємо фото профілю, зазвичай не зберігає надісланий вміст. За правилами безпеки OpenAI зображення з можливими ознаками сексуального насильства над дітьми можуть зберегти для перевірки людиною. Локальні чернетки, тимчасові файли й збережені розклади мають окремі строки зберігання."
+            "text": "Вміст запитів до ШІ. Сервер PlanIt обробляє файли для розпізнавання та повідомлення помічнику в оперативній пам’яті й не веде історії цих матеріалів і чернеток. У запитах на підготовку чернеток ми вказуємо OpenAI не зберігати відповіді для подальшого доступу. OpenAI може до 24 годин зберігати в кеші зашифроване представлення запиту. За замовчуванням OpenAI може зберігати вхідні дані та відповіді в журналах протидії зловживанням до 30 днів, а з міркувань безпеки чи на вимогу закону довше. За даними OpenAI, сервіс модерації, яким ми перевіряємо фото профілю, зазвичай не зберігає надісланого вмісту. За правилами безпеки OpenAI зображення з можливими ознаками сексуального насильства над дітьми можуть зберегти для перевірки людиною. Локальні чернетки, тимчасові файли та збережені розклади мають власні строки зберігання."
           },
           {
             "type": "bullet",
-            "text": "Записи про запити до ШІ. Для обмежень за акаунтом, встановленням і мережею ми використовуємо псевдонімні ключі. Версія згоди, підтвердження віку, дані перевірки, результат виконання, обсяг використання, оцінка вартості та відомості про скаргу підлягають автоматичному видаленню через 48 годин після запиту або оновлення відповідного лічильника. Для повторного надсилання повідомлень упродовж того самого строку може зберігатися контрольне значення, обчислене з вмісту запиту за допомогою секретного ключа. Строк зберігання лічильників акаунта для помічника становить вісім днів після останнього резервування запиту. Скарга містить посилання на запит, а для помічника також причину. Файл, повідомлення й чернетку до скарги не додаємо. Зведені показники використання й витрат можуть зберігатися довше."
+            "text": "Записи про запити до ШІ. Щоб обмежувати кількість запитів для акаунта, інсталяції та мережі, ми використовуємо псевдонімні ключі. Версія згоди, підтвердження віку, дані перевірки, стан запиту, обсяг використання, оцінка вартості та відомості про скаргу підлягають автоматичному видаленню через 48 годин після запиту або останнього оновлення відповідного лічильника. Щоб повторити надсилання повідомлення, протягом того самого строку ми можемо зберігати контрольне значення, обчислене із запиту за допомогою секретного ключа. Строк зберігання лічильників помічника для акаунта становить вісім днів від останнього резервування запиту. Окремо Firebase App Check може до 30 днів зберігати токени, використані для захисту від повторного надсилання запитів. У скарзі є посилання на запит, а для помічника ще й причина. Файлу, повідомлення чи чернетки ми до неї не додаємо. Загальні показники використання й витрат можуть зберігатися довше."
           },
           {
             "type": "bullet",
-            "text": "Акаунт і синхронізовані дані. Активні дані зберігаються до видалення відповідного вмісту чи акаунта. Коли ви видаляєте окремий розклад, у Firestore може залишитися запис із його вмістом і позначкою про видалення. Щоб попередня версія з іншого пристрою не відновила розклад, звичайне очищення можливе щонайменше через 90 днів після фіксації видалення сервером і за умови достатньої синхронізації. Якщо синхронізація припинилася, запис може зберігатися довше. Для видалення акаунта діє окрема процедура."
+            "text": "Акаунт і синхронізовані дані. Зазвичай ми зберігаємо активні дані, доки ви не видалите їх або акаунт. Для окремих функцій діють обмеження. Наприклад, у розкладі зберігаються разові зміни щонайбільше для 60 дат. Коли ви редагуєте разові зміни, PlanIt вилучає попередні записи за дати, від яких минуло понад сім днів. Видалений розклад переходить до списку «Видалені розклади». Firestore позначає запис як видалений, проте може зберігати весь його вміст. Це стосується й видалення всіх розкладів одразу. Щоб давніша копія з іншого пристрою не відновила розклад, звичайне очищення можливе не раніше ніж через 90 днів після того, як сервер зафіксував видалення. Для цього також потрібна синхронізація змін і підключення до інтернету хоча б одного з ваших пристроїв. Якщо синхронізація зупинилася, запис може зберігатися довше. Для видалення акаунта діє окрема процедура."
           },
           {
             "type": "bullet",
-            "text": "Видалення акаунта. Запис про видалення містить ідентифікатор користувача Firebase, час запиту, ознаку серверної обробки, випадковий номер підтвердження, якщо його видано, а після завершення також час виконання. У записі немає електронної адреси, профілю, розкладів чи файлів. Строк автоматичного видалення цього запису не встановлено. Він запобігає відновленню даних зі старих сеансів. Прийняття запиту підтверджує окремий запис. Через 400 днів після завершення очищення на сервері спливає строк зберігання підтвердження. Firestore видаляє його автоматично, іноді із затримкою. Публічний ID залишається зарезервованим без зв’язку з активним акаунтом."
+            "text": "Видалення акаунта. Ми зберігаємо ідентифікатор користувача Firebase, час запиту, позначку про обробку на сервері, випадковий номер підтвердження, якщо його видано, і час завершення очищення. У цьому записі немає електронної адреси, профілю, розкладів чи файлів. Дати автоматичного видалення для нього не встановлено, оскільки він не дає старим сеансам відновити видалені дані. Окреме підтвердження містить лише відмітку про прийняття запиту, а після завершення очищення ще й дату закінчення строку зберігання. Доки підтвердження не стерто, його може переглянути без входу кожен, хто має випадковий номер. Строк зберігання спливає через 400 днів після завершення очищення на сервері. Далі Firestore видаляє підтвердження автоматично, іноді із затримкою. Публічний ID залишається зарезервованим без зв’язку з активним акаунтом."
           },
           {
             "type": "bullet",
-            "text": "Файли й фото. Якщо ви від’єднаєте файл від заняття чи завдання, він може залишитися в бібліотеці. Щоб вилучити його зі сховища, видаліть сам файл. Копії в кеші й експортовані файли можуть залишитися. Фото профілю зберігається до заміни, видалення вами чи адміністрацією або видалення акаунта. Приховане фото доступне для перевірки. Ключ скарги на чуже фото може залишитися після видалення акаунта автора скарги, доки ми не очистимо скарги або фото не буде видалено."
+            "text": "Файли й фото. Якщо від’єднати файл від заняття чи завдання, він може залишитися у вашій бібліотеці. Щоб прибрати його зі сховища, видаліть сам файл. Копії в кеші й експортовані файли можуть залишитися. Під час наступного поширення файлу на мобільному пристрої PlanIt перевіряє кеш і вилучає створені для поширення копії, яким понад 24 години. Фото профілю зберігається, доки ви його не заміните, доки його не видалите ви або ми чи доки не буде видалено акаунт. Приховане фото залишається доступним для перевірки. Ключ скарги на чуже фото може зберігатися й після видалення акаунта того, хто поскаржився, доки ми не очистимо скарги або фото не буде видалено."
           },
           {
             "type": "bullet",
-            "text": "Поширення. Коли строк дії посилання на копію спливає, доступ за ним припиняється. Строк зберігання запису власника про поширення і копії розкладу за посиланням спливає одночасно. Firestore видаляє ці записи окремо, тому один із них може залишатися у сховищі довше. Розклад з оновленнями доступний до припинення поширення або видалення оригіналу. Запити, рішення, блокування, дані про підписників і посилання на розклад можуть зберігатися до їх вилучення, службового очищення чи видалення відповідного акаунта. Сповіщення в чужому акаунті може залишитися після видалення запиту."
+            "text": "Поширення. Коли спливає строк дії посилання на копію, воно перестає працювати. Запис власника про поширення та копія за посиланням мають однаковий строк зберігання, але Firestore видаляє їх окремо, тому щось одне може залишатися у сховищі довше. Розклад з оновленнями доступний, доки поширення не припинено або оригінал не видалено. Запити, рішення, блокування, дані про підписників і посилання на розклад можуть зберігатися, доки їх не вилучать, не очистять або не видалять разом із відповідним акаунтом. У чужому акаунті може бути сповіщення про ваш запит з ім’ям, публічним ID, посиланням на фото й коментарем. Воно може зберігатися довше за сам запит. Його строк спливає через 90 днів або разом зі строком дії поширеної копії, якщо той закінчується раніше."
           },
           {
             "type": "bullet",
-            "text": "Пристрої та сповіщення. Під час реєстрації пристрою PlanIt може позначити інші сеанси неактивними після 180 днів бездіяльності. Записи про сеанси можуть залишитися для захисту акаунта й історії входів. Строк дії хмарних сповіщень зазвичай не перевищує 90 днів. Сеанс віджета iOS дійсний до 90 днів після кожної реєстрації. Одноразовий запит для відновлення входу на Android діє п’ять хвилин, зареєстрований ключ діє 400 днів, якщо його раніше не поновили, не замінили чи не відкликали. Після спливу строку дії Firestore автоматично видаляє записи про відновлення входу та хмарні сповіщення. Для записів про доставку оновлень віджета Android цей строк становить сім днів. Строк зберігання лічильників службових листів залежить від типу запиту й становить 24 години та одну хвилину або 24 години та десять хвилин від останнього оновлення."
+            "text": "Пристрої та сповіщення. Під час реєстрації пристрою PlanIt може позначити інші сеанси неактивними після 180 днів бездіяльності. Коли сервер фіксує завершення сеансу, у записі залишаються лише ідентифікатор інсталяції, стан, час і причина. Щоб знову отримати доступ із цього пристрою, потрібно ввійти в акаунт. Якщо під час виходу зв’язку із сервером немає, на ньому може залишитися повний запис про пристрій. Запис зберігається до заміни під час нового входу або до видалення акаунта. Строк дії хмарних сповіщень зазвичай не перевищує 90 днів. На Android запит на відновлення входу діє п’ять хвилин, а зареєстрований ключ — 400 днів, якщо його раніше не поновили, не замінили чи не відкликали. Щоб обмежити кількість запитів за одну хвилину, для реєстрації ключа зберігаємо хеш ідентифікатора акаунта, а для входу — хеш IP-адреси. Записи черги синхронізації з ідентифікаторами змінених розкладів мають строк дії 24 години. Після доставки їх можуть видалити раніше. Строк зберігання записів про доставку оновлень віджетів на Android спливає через сім днів після останнього оновлення запису. Firestore автоматично видаляє прострочені записи та сповіщення в описаному вище порядку."
           },
           {
             "type": "bullet",
-            "text": "Журнал дій адміністратора. Щоб виявляти незаконний доступ і розслідувати зловживання, ми окремо зберігаємо час, дію, її результат, зміни прав і лімітів, ідентифікатори акаунтів у результатах перевірок, а також дані того, хто звернувся до адмінки. Для таких запитів ми фіксуємо ідентифікатори акаунта, сеансу й встановлення, спосіб входу, IP-адресу, платформу, модель пристрою, версії та збірки системи й PlanIt і технічні дані браузера або застосунку, якщо вони доступні. Записи залишаються після видалення акаунта, доки потрібні для захисту сервісу та розслідування інцидентів. З адмінки їх можна лише переглядати."
+            "text": "Сеанс віджетів на iOS. Кожна реєстрація діє до 90 днів. У записі є хеш ключа, час входу, строк дії, токен доставки та ідентифікатори розкладів. Для Live Activities у ньому є ще часовий пояс, мова, час занять, токени Live Activities, ідентифікатори нагадувань і результати доставки. Автоматичного видалення прострочених записів не налаштовано. Токен доставки та ідентифікатори розкладів ми прибираємо, коли Apple відхиляє токен, а весь запис видаляємо разом з акаунтом."
           },
           {
             "type": "bullet",
-            "text": "Crashlytics: за інформацією Firebase, трасування збоїв і пов’язані ідентифікатори зберігаються 90 днів до початку видалення з робочих і резервних систем."
+            "text": "Ліміти на листи щодо акаунта. Щоб запобігти масовому надсиланню, ми рахуємо запити. Для скидання пароля лічильники використовують хеші IP-адреси та введеної електронної адреси, навіть якщо акаунта з такою адресою немає. Для зміни пошти також використовується хеш нової адреси. Нова адреса також зберігається в профілі, доки ви її не підтвердите. Якщо цього не зробити, вона залишиться там до наступної зміни пошти або видалення акаунта. Листи для наявного акаунта рахуються ще й за його ідентифікатором користувача. Залежно від типу запиту лічильник зберігається 24 години та одну хвилину або 24 години та десять хвилин після останнього оновлення."
           },
           {
             "type": "bullet",
-            "text": "Аналітика. У стандартних ресурсах Google Analytics для даних користувачів і подій передбачено строки зберігання два або 14 місяців. Нова активність може поновити відлік строку для ідентифікатора користувача. Зведені звіти можуть зберігатися довше. Щоб уточнити налаштування для конкретного застосунку чи сайту, напишіть нам."
+            "text": "Журнал дій адміністратора. Щоб виявляти несанкціонований доступ і розслідувати зловживання, ми окремо записуємо час, дію та її результат, зміни доступу й лімітів, публічні ID в результатах пошуку та переглянутих адміністратором списках, а також дані того, хто звернувся до панелі адміністратора. Для таких запитів ми фіксуємо ідентифікатори акаунта, сеансу й інсталяції, спосіб входу, IP-адресу, платформу, модель пристрою, версії та збірки операційної системи й PlanIt, а також технічні дані браузера чи застосунку, якщо вони доступні. Після видалення акаунта ці записи залишаються, доки потрібні для захисту Сервісу й розслідування інцидентів. Дати автоматичного видалення для них немає. У панелі адміністратора їх можна лише переглядати."
           },
           {
             "type": "bullet",
-            "text": "Журнали хостингу й постачальників: журнали безпеки та запитів зберігаються за документованими операційними циклами постачальників. Firebase зазначає, що IP-дані Hosting зберігаються кілька місяців."
+            "text": "Crashlytics. За даними Firebase, дані про збої та пов’язані з ними ідентифікатори зберігаються 90 днів, після чого починається їх видалення з робочих і резервних систем."
           },
           {
             "type": "bullet",
-            "text": "Повернення коштів, підтримка та правові вимоги. Листування, ідентифікатори транзакцій і платників, відомості про повернення коштів та рішення зберігаються окремо від акаунта для розгляду звернень, запобігання повторним виплатам, ведення обліку й вирішення спорів. Вони можуть залишатися після видалення акаунта. Для справ про повернення коштів немає автоматичної дати видалення. Строк залежить від стану розгляду, законодавчих вимог і строків пред’явлення вимог."
+            "text": "Google Analytics. У застосунках і на вебсайті для даних про звичайні події встановлено строк зберігання 2 місяці, а для даних користувачів і відомостей про події, позначені як ключові, — 14 місяців. Кожна нова подія поновлює відлік 14 місяців лише для ідентифікатора користувача. Раз на місяць Google автоматично видаляє дані, строк зберігання яких сплив. Стандартні зведені звіти можуть залишатися доступними довше."
+          },
+          {
+            "type": "bullet",
+            "text": "Журнали хостингу й постачальників. Постачальники зберігають журнали безпеки та запитів протягом строків, указаних у їхній документації. Firebase зазначає, що IP-адреси в Hosting зберігаються кілька місяців. Для Firebase Authentication він указує, що IP-адреси в журналах зберігаються кілька тижнів, а інші дані видаляються з робочих і резервних систем протягом 180 днів після видалення акаунта."
+          },
+          {
+            "type": "bullet",
+            "text": "Повернення коштів, підтримка та правові вимоги. Листування, номери транзакцій і платіжні ідентифікатори, відомості про повернення коштів і рішення зберігаються окремо від акаунта. Вони потрібні, щоб розглядати запити, не виплачувати кошти двічі, вести облік і вирішувати спори. Ці записи можуть залишатися після видалення акаунта. Якщо ви також вибираєте скасування поновлення, ми зберігаємо чернетку. Під час перевірки ми видаляємо її, якщо платіж змінився або якщо через 24 години від подання заявки не вдається підтвердити своєчасне скасування. Для всіх заявок, крім чернеток, дати автоматичного видалення немає. Строк залежить від стану справи, вимог закону та строків, протягом яких можна заявити вимогу."
           },
           {
             "type": "paragraph",
-            "text": "За чинними налаштуваннями Firestore зберігає попередні версії записів протягом семи днів, а кожну планову резервну копію протягом семи днів від її створення. Видалені зі сховища Cloud Storage файли й фото можна відновити на рівні сховища протягом семи днів від видалення. Ці копії призначені для аварійного відновлення системи. Через застосунок відновити видалений акаунт неможливо. Для журналів постачальників, записів про запобігання шахрайству й копій, які ми зобов’язані зберігати за законом, діють окремі строки."
+            "text": "Firestore зберігає попередні версії записів сім днів. Резервні копії створюються щодня й зберігаються по сім днів від дати створення. Файли й фото, видалені з Cloud Storage, протягом семи днів можна відновити на рівні сховища. Ці копії потрібні, щоб відновити систему після збою. Повернути видалений акаунт через застосунок за їхньою допомогою не можна. Журнали постачальників, записи для запобігання шахрайству та копії, які ми зобов’язані зберігати за законом, мають окремі строки."
           }
         ]
       },
@@ -3180,7 +5226,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Інструкції наведено на сторінці «Видалення акаунта й даних». Видалення застосунку не видаляє акаунт. Видалення акаунта не скасовує підписку Orbit. Окремо скасуйте поновлення через Paddle, Apple чи Google."
+            "text": "Інструкції є на сторінці «Видалення акаунта й даних». Якщо видалити лише застосунок, акаунт залишиться. Видалення акаунта не скасовує Orbit. Поновлення підписки скасуйте окремо через Paddle, Apple або Google."
           },
           {
             "type": "subheading",
@@ -3188,11 +5234,15 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Після перевірки особи й підтвердження видалення сервер реєструє запит і блокує звичайний доступ до акаунта. Відкликати прийнятий запит неможливо. Підтвердження свідчить про прийняття запиту. Очищення триває й після закриття застосунку чи сайту. Сервер припиняє сеанси, видаляє дані акаунта, розклади, створені вами поширення, записи про участь у чужих розкладах, фото, хмарні вкладення та ключі відновлення Android. Потім видаляє користувача Firebase Authentication. У разі помилки можливі автоматичні повторні спроби. Строк завершення залежить від перебігу очищення. Якщо стан запиту залишається незрозумілим, зверніться до підтримки."
+            "text": "Коли ви підтвердили особу й видалення, сервер записує запит і блокує звичайний доступ до акаунта. Прийнятого запиту не можна відкликати. Окреме підтвердження засвідчує, що ми його прийняли. Очищення триває й тоді, коли ви закрили застосунок чи вебсайт. Сервер завершує сеанси й видаляє записи акаунта, розклади, створені вами поширення, вашу участь у чужих розкладах, фото, хмарні вкладення та записи про реєстрацію ключів відновлення Android. Потім він видаляє користувача Firebase Authentication. Якщо окремий крок не вдався, сервер може автоматично повторити його. Це може подовжити очищення. Якщо стан запиту залишається незрозумілим, напишіть у підтримку."
           },
           {
             "type": "paragraph",
-            "text": "Коли ви запускаєте видалення в застосунку, PlanIt також намагається очистити на цьому пристрої локальні розклади акаунта, кеш вкладень, історію розпізнавання, чати й чергу запитів помічника, тижневі плани, налаштування, нагадування та дані віджета. Після переривання очищення може продовжитися під час запуску застосунку після перевірки прийняття запиту. Сайт не може очистити сховище застосунку. Гостьові розклади зберігаються окремо."
+            "text": "Якщо почати видалення в застосунку, PlanIt також намагається очистити локальні дані акаунта на цьому пристрої. До них належать розклади, кеш вкладень, файли, що зберігаються лише в застосунку, історія розпізнавання, чати й черга помічника, тижневі плани, налаштування, фонові фото, нагадування та дані віджетів. Якщо очищення перервалося, воно може продовжитися під час наступного запуску, коли застосунок перевірить, що запит прийнято. Вебсайт не може очистити сховище застосунку."
+          },
+          {
+            "type": "paragraph",
+            "text": "На пристрої можуть залишитися випадкові ідентифікатори інсталяції, кешовані фото профілю й копії файлів, вибраних для помічника, технічні записи Firebase, reCAPTCHA та модуля покупок RevenueCat, вибрана іконка застосунку, налаштування аналітики, cookie й конфіденційності реклами та відомості про вибрану на Android папку для збереження файлів. Також можуть залишитися дані гостьового режиму, збережені чи експортовані файли й cookie Google Analytics у браузері, де ви дозволили аналітику. Як їх видалити, пояснено на сторінці видалення акаунта."
           },
           {
             "type": "subheading",
@@ -3200,11 +5250,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Якщо до акаунта прив’язано Apple, сайт вимагає підтвердження через Apple. У застосунку PlanIt відкликає дозвіл Apple, якщо відповідна перевірка доступна. Інакше скористайтеся іншим прив’язаним способом входу, а потім видаліть PlanIt зі списку «Вхід з Apple» у налаштуваннях акаунта Apple. Саме відкликання дозволу не видаляє даних PlanIt."
+            "text": "Якщо до акаунта прив’язано Apple, на вебсайті обов’язково підтвердьте особу через Apple. У застосунку це також обов’язково, якщо така перевірка доступна. Після перевірки PlanIt відкликає дозвіл Apple. Якщо перевірка через Apple у застосунку недоступна, скористайтеся іншим способом входу, уже прив’язаним до акаунта. Потім видаліть PlanIt зі списку застосунків, які використовують «Вхід з Apple», у налаштуваннях акаунта Apple. Саме лише відкликання дозволу не видаляє даних PlanIt."
           },
           {
             "type": "paragraph",
-            "text": "Видалення акаунта не стирає завантажені на пристрій файли, імпортовані в чужий акаунт дані, знімки екрана чи переслані копії, резервні копії операційної системи та локальні дані пристрою, який ми не контролюємо. Очистьте сховище PlanIt у застосунку чи браузері та завантажені файли на кожному використаному пристрої."
+            "text": "Видалення акаунта не стирає файлів, які ви зберегли на пристрій чи експортували, даних, імпортованих у чужий акаунт, знімків екрана, пересланих копій, системних резервних копій або локальних даних на пристроях поза нашим контролем. На кожному пристрої, яким ви користувалися, очистьте сховище PlanIt у застосунку чи браузері й окремо видаліть збережені файли."
           }
         ]
       },
@@ -3214,11 +5264,47 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми керуємо PlanIt з України. Записи Firestore, зокрема синхронізовані розклади, зберігаються в європейському регіоні eur3. Хмарні вкладення й фото профілю зберігаються у США в регіоні us-east1. Firebase зазначає, що Firebase Authentication працює в центрах обробки даних США, а інші сервіси Firebase можуть використовувати глобальну інфраструктуру Google або налаштований хмарний регіон. Expo, Apple, рекламні та інші постачальники також можуть обробляти дані поза вашою країною."
+            "text": "Ми керуємо PlanIt з України. Європейська комісія не ухвалювала щодо України рішення про достатній рівень захисту даних за GDPR."
           },
           {
             "type": "paragraph",
-            "text": "Необхідні гарантії залежать від одержувача та країни призначення. Якщо передавання обмежене законом, для нього потрібна належна підстава, наприклад чинне рішення про достатній рівень захисту або відповідні договірні гарантії. Ви можете звернутися до нас, щоб уточнити одержувачів, країни обробки та застосовні гарантії й отримати копію цих гарантій."
+            "text": "Записи Firestore, зокрема синхронізовані розклади, зберігаються в європейському мультирегіоні eur3. Вкладення й фото профілю в хмарі зберігаються у США, у регіоні us-east1. Firebase зазначає, що Firebase Authentication працює лише в центрах обробки даних США, тому ваша електронна адреса й дані входу обробляються там. Наші серверні функції працюють у Бельгії. Інші сервіси Firebase можуть використовувати глобальну інфраструктуру Google. Expo, Apple, рекламні сервіси та інші постачальники також можуть обробляти дані поза вашою країною."
+          },
+          {
+            "type": "paragraph",
+            "text": "Гарантії захисту залежать від одержувача та країни призначення. Нижче наведено основні положення опублікованих умов наших постачальників."
+          },
+          {
+            "type": "bullet",
+            "text": "Google бере участь у рамкових програмах захисту даних (Data Privacy Framework) між ЄС і США та між Швейцарією і США, а також у їх розширенні для Великої Британії. Якщо вони не застосовуються, Google використовує стандартні договірні положення. Див. додаток Google Cloud про обробку даних (https://cloud.google.com/terms/data-processing-addendum) (Authentication, Firestore, Storage, Functions і App Check), умови обробки даних Firebase (https://firebase.google.com/terms/data-processing-terms) (Hosting, Cloud Messaging і Crashlytics), умови Google Ads про обробку даних (https://business.safety.google/adsprocessorterms/) (Analytics) та механізми передавання даних Google (https://policies.google.com/privacy/frameworks)."
+          },
+          {
+            "type": "bullet",
+            "text": "OpenAI передбачає, що дані з ЄЕЗ і Швейцарії обробляє OpenAI Ireland Limited і передає далі на підставі стандартних договірних положень або рішення про достатній рівень захисту. Для даних із Великої Британії ці положення доповнює британський додаток (UK Addendum). Див. угоду OpenAI про обробку даних (https://openai.com/policies/data-processing-addendum/)."
+          },
+          {
+            "type": "bullet",
+            "text": "Expo бере участь у тих самих рамкових програмах, а умови Expo (https://expo.dev/terms) містять стандартні договірні положення."
+          },
+          {
+            "type": "bullet",
+            "text": "RevenueCat обробляє дані у США. Його умови передбачають застосування стандартних договірних положень, коли це необхідно. Для передавання даних, на яке поширюється законодавство Великої Британії, діє також британський додаток (UK Transfer Addendum). Див. угоду RevenueCat про обробку даних (https://www.revenuecat.com/dpa)."
+          },
+          {
+            "type": "bullet",
+            "text": "Paddle та Apple самі відповідають за передавання даних і зазначають у політиках конфіденційності, що використовують стандартні договірні положення. Посилання на ці політики є в розділі 7."
+          },
+          {
+            "type": "bullet",
+            "text": "ipify отримує вашу IP-адресу й технічні дані запиту. Політика окремого сервісу геолокації згадує передавання даних до США та інших країн. У ній не зазначено конкретної гарантії захисту для сервісу визначення IP-адреси, яким користується PlanIt."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо Україна не визнає рівень захисту персональних даних у певній країні належним, ми передаємо туди дані лише за наявності підстави, передбаченої статтею 29 Закону України «Про захист персональних даних». Нею може бути необхідність укласти чи виконати правочин на вашу користь, ваша однозначна згода на передавання або надання належних гарантій невтручання в особисте й сімейне життя. Згода на хмарне розпізнавання сама по собі не означає згоди на міжнародне передавання даних."
+          },
+          {
+            "type": "paragraph",
+            "text": "Напишіть нам, якщо хочете дізнатися, які одержувачі, країни й гарантії стосуються ваших даних, або отримати копію гарантій."
           }
         ]
       },
@@ -3228,15 +5314,15 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми застосовуємо розумні технічні й організаційні заходи, що відповідають Сервісу: HTTPS під час передавання, шифрування постачальниками під час зберігання, правила доступу підтверджених акаунтів до приватних каталогів Firestore і Storage, автентифікацію, обмеження типів та розмірів файлів і приховування вибраних діагностичних полів."
+            "text": "Ми вживаємо технічних та організаційних заходів, які відповідають характеру Сервісу. До них належать використання HTTPS під час передавання, шифрування збережених даних постачальниками, автентифікація, обмеження типів і розмірів файлів та приховування окремих діагностичних полів. Правила доступу дозволяють прямий доступ до приватних папок Firestore і Storage лише з підтвердженого акаунта власника."
           },
           {
             "type": "paragraph",
-            "text": "Жоден спосіб не є цілком безпечним. Вміст PlanIt не має наскрізного шифрування: хмарні постачальники PlanIt обробляють його для надання Сервісу. Записи розкладу зберігаються як структуровані поля, що не є шифруванням. Адреси вкладень із токенами й коди поширення можуть надати доступ кожному, хто їх отримав. Захищайте пристрій та акаунт, використовуйте унікальний пароль, оновлюйте програмне забезпечення, перевіряйте активні пристрої й поширення та не зберігайте в PlanIt особливо чутливі відомості."
+            "text": "Жоден спосіб не є цілком безпечним. Вміст PlanIt не має наскрізного шифрування, бо наші хмарні постачальники обробляють його для роботи Сервісу. Зберігання розкладів у структурованих полях саме по собі не шифрує даних. Посилання на вкладення з токенами, посилання на опубліковані фото профілю та коди поширення можуть відкрити доступ кожному, хто їх отримає. Захищайте пристрій і акаунт, використовуйте унікальний пароль, оновлюйте програми, перевіряйте активні пристрої та поширення й не зберігайте в PlanIt особливо чутливих відомостей."
           },
           {
             "type": "paragraph",
-            "text": "Щоб повідомити про можливу проблему безпеки чи конфіденційності, напишіть на planit.app.support@gmail.com і надайте достатньо відомостей для перевірки, але не додавайте паролів, токенів автентифікації чи зайвих персональних даних."
+            "text": "Щоб повідомити про можливу проблему з безпекою чи конфіденційністю, напишіть на planit.app.support@gmail.com. Опишіть її достатньо докладно для перевірки, але не додавайте паролів, токенів автентифікації та зайвих персональних даних."
           }
         ]
       },
@@ -3246,27 +5332,23 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Залежно від місця перебування та з урахуванням законних винятків ви можете мати право:"
+            "text": "Залежно від того, де ви живете, і з винятками, які передбачає закон, ви можете мати право:"
           },
           {
             "type": "bullet",
-            "text": "знати, чи обробляємо ми ваші персональні дані та як саме, й отримати їхню копію;"
+            "text": "дізнатися, чи обробляємо ми ваші персональні дані та як саме, і отримати їхню копію;"
           },
           {
             "type": "bullet",
-            "text": "виправляти неточні або неповні дані;"
+            "text": "виправити неточні або неповні дані;"
           },
           {
             "type": "bullet",
-            "text": "вимагати видалення чи обмеження обробки;"
+            "text": "вимагати видалити дані чи обмежити їх обробку;"
           },
           {
             "type": "bullet",
-            "text": "отримувати надані вами дані у переносному машиночитному форматі, де застосовно;"
-          },
-          {
-            "type": "bullet",
-            "text": "заперечувати проти обробки на підставі законних інтересів або прямого маркетингу;"
+            "text": "отримати надані вами дані в переносному машиночитному форматі, коли це право застосовується;"
           },
           {
             "type": "bullet",
@@ -3274,39 +5356,47 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "відмовитися від продажу, поширення або таргетованої реклами, якщо закон визначає й надає таке право;"
+            "text": "відмовитися від продажу, поширення чи таргетованої реклами, якщо закон визначає й надає таке право;"
           },
           {
             "type": "bullet",
-            "text": "оскаржувати рішення щодо запиту про конфіденційність, якщо закон передбачає це право;"
+            "text": "оскаржити рішення щодо запиту про конфіденційність, якщо закон передбачає оскарження;"
           },
           {
             "type": "bullet",
-            "text": "не зазнавати дискримінації за здійснення застосовних прав щодо конфіденційності;"
+            "text": "користуватися правами на конфіденційність без дискримінації за це;"
           },
           {
             "type": "bullet",
-            "text": "подати скаргу компетентному органу захисту даних або звернутися по судовий захист."
+            "text": "поскаржитися нам чи до органу захисту даних або звернутися до суду."
           },
           {
             "type": "paragraph",
-            "text": "Автоматичні перевірки можуть відхилити фото профілю, обмежити запит або приховати фото після скарг. Ви можете попросити нас переглянути результат. PlanIt не використовує ці перевірки для ухвалення виключно автоматизованих рішень, що мають для вас юридичні або подібні істотні наслідки."
+            "text": "Право заперечити. Ви можете будь-коли заперечити проти обробки на підставі наших законних інтересів, з причин, пов’язаних із вашою конкретною ситуацією. Проти прямого маркетингу можна заперечити без пояснення причин."
           },
           {
             "type": "paragraph",
-            "text": "Надішліть запит на planit.app.support@gmail.com, за можливості з адреси, пов’язаної з акаунтом. Для перевірки особи й пошуку даних можуть знадобитися додаткові відомості. Не надсилайте пароль. Ви можете дізнатися про джерела, місце зберігання, одержувачів і умови доступу до ваших даних, заперечити проти обробки, вимагати виправлення чи знищення недостовірних або незаконно оброблюваних даних."
+            "text": "Автоматичні перевірки можуть відхилити фото профілю, обмежити запит або приховати фото після скарг. Ви можете попросити нас переглянути результат. PlanIt не ухвалює рішень, що мають для вас юридичні або інші настільки ж істотні наслідки, лише на підставі автоматичних перевірок."
           },
           {
             "type": "paragraph",
-            "text": "За законодавством України протягом 10 робочих днів від отримання запиту на доступ ми повідомимо, чи задовольнимо його, або обґрунтуємо правові підстави відмови. Строк виконання запиту становить 30 календарних днів від його отримання, якщо закон не передбачає іншого. Якщо застосовується GDPR, ми відповідаємо без невиправданої затримки протягом одного місяця. Коли через складність чи кількість запитів потрібно ще до двох місяців, ми пояснимо причини продовження протягом першого місяця."
+            "text": "Надішліть запит на planit.app.support@gmail.com, якщо можливо, з адреси, пов’язаної з акаунтом. Щоб підтвердити вашу особу й знайти дані, нам можуть знадобитися додаткові відомості. Пароля не надсилайте. Ви можете запитати, звідки ми отримали дані, де вони зберігаються, хто їх отримує та на яких умовах до них можна отримати доступ. Також ви можете заперечити проти обробки або вимагати виправити чи знищити дані, які є недостовірними або обробляються незаконно."
           },
           {
             "type": "paragraph",
-            "text": "Права не є абсолютними. Наприклад, ми можемо зберігати вузько обмежені відомості, яких вимагає закон, які потрібні для правових вимог або захисту прав і безпеки інших осіб. Відмовляючи в запиті, ми надамо причину й доступні способи оскарження, коли це передбачено законом."
+            "text": "За законодавством України протягом 10 робочих днів від отримання запиту на доступ ми повідомляємо, чи задовольнимо його, або наводимо законні підстави для відмови. Сам запит виконуємо протягом 30 календарних днів від його отримання, якщо закон не передбачає іншого. Коли застосовується GDPR або UK GDPR, відповідаємо без невиправданої затримки й не пізніше ніж за один місяць. Якщо через складність або кількість запитів потрібно ще до двох місяців, пояснюємо причину протягом першого місяця. Доступ до власних даних безоплатний."
           },
           {
             "type": "paragraph",
-            "text": "Орган вашої країни ЄЕЗ можна знайти в переліку Європейської ради із захисту даних (https://www.edpb.europa.eu/about-edpb/our-members_en). В Україні нагляд за захистом персональних даних здійснює Уповноважений Верховної Ради України з прав людини (https://ombudsman.gov.ua/). Ви також можете звернутися до органу за місцем проживання чи роботи."
+            "text": "Закон України «Про захист персональних даних» (№ 2297-VI) також дає вам право знати механізм автоматичної обробки своїх даних, вносити до згоди застереження, які обмежують обробку, і застосовувати засоби правового захисту, якщо закон порушено. Він захищає вас від автоматизованих рішень із правовими наслідками, а ваші дані від незаконної обробки й випадкової втрати, знищення чи пошкодження. Вмотивовану вимогу припинити обробку або змінити дані ми розглядаємо протягом 10 днів від її отримання."
+          },
+          {
+            "type": "paragraph",
+            "text": "Ці права не є абсолютними. Наприклад, ми можемо зберегти обмежений обсяг відомостей, яких вимагає закон, які потрібні для правових вимог або захищають права й безпеку інших людей. Якщо ми відмовляємо, то називаємо причину та способи оскарження, коли цього вимагає закон."
+          },
+          {
+            "type": "paragraph",
+            "text": "Орган своєї країни ЄЕЗ можна знайти в переліку Європейської ради із захисту даних (https://www.edpb.europa.eu/about-edpb/our-members_en). В Україні за захистом персональних даних наглядає Уповноважений Верховної Ради України з прав людини (https://ombudsman.gov.ua/). У Великій Британії можна поскаржитися до ICO (https://ico.org.uk/make-a-complaint/), органу захисту даних. Якщо до вас застосовується UK GDPR, ви також можете поскаржитися на обробку даних безпосередньо нам. Ми підтвердимо отримання скарги протягом 30 днів, розглянемо її без невиправданої затримки й повідомимо результат. Ви також можете звернутися до органу за місцем проживання чи роботи."
           }
         ]
       },
@@ -3316,11 +5406,19 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "PlanIt — загальний інструмент організації навчання, не спрямований на дітей до 13 років. Особам до 13 років заборонено створювати акаунт чи надавати персональні дані. Якщо місцевий закон установлює вищий вік чинної згоди на обробку даних онлайн-сервісом, молодший користувач повинен мати підтверджуваний дозвіл одного з батьків або законного опікуна перед використанням акаунта чи хмарних функцій. У ЄЕЗ цей вік може становити від 13 до 16 років залежно від країни."
+            "text": "Користуватися PlanIt, зокрема в гостьовому режимі, можна з 13 років. Дітям до 13 років не можна створювати акаунт чи надсилати нам персональні дані. У гостьовому режимі ми також обробляємо технічні дані, зокрема для реклами на Android та iOS, як пояснено в розділі 5. Якщо місцеве законодавство встановлює вищий мінімальний вік для користування Сервісом, діє ця вимога. Для деяких функцій потрібна згода на обробку даних. Якщо за законом ви ще не можете дати її самостійно, один із батьків чи законний опікун має надати або підтвердити згоду до того, як ви почнете користуватися цими функціями. У країнах ЄЕЗ вік, з якого можна самостійно дати таку згоду, становить від 13 до 16 років."
           },
           {
             "type": "paragraph",
-            "text": "Хмарне розпізнавання розкладу та ШІ-помічник доступні лише з 18 років, навіть за наявності дозволу батьків. Для інших функцій батькам чи опікуну варто ознайомитися з цими умовами разом із дитиною. Якщо ви вважаєте, що дитина надала дані всупереч цим правилам, напишіть нам. Ми перевіримо звернення й за потреби видалимо дані або обмежимо їх обробку."
+            "text": "Коли ви створюєте акаунт, PlanIt не питає про вік і не перевіряє дозволу батьків. Батьки або опікун можуть написати на planit.app.support@gmail.com, щоб підтвердити чи відкликати дозвіл, дізнатися, які дані про дитину ми маємо, або попросити видалити їх."
+          },
+          {
+            "type": "paragraph",
+            "text": "Розпізнавання розкладу й помічник доступні лише з 18 років, навіть за згоди батьків. Коли користувач віком 13–17 років публікує фото профілю, OpenAI перевіряє його так само, як фото дорослого. Фото профілю необов’язкове. Якщо вам немає 18 років, публікуйте його лише з дозволу одного з батьків або опікуна. Якщо ви не хочете такої перевірки, не публікуйте фото. PlanIt використовує однакові налаштування рекламних запитів незалежно від віку, як описано в розділі 8."
+          },
+          {
+            "type": "paragraph",
+            "text": "Щодо всіх інших функцій батькам або опікуну варто прочитати цю Політику й Умови користування разом із дитиною. Якщо ви вважаєте, що дитина надала нам дані всупереч цим правилам, напишіть нам. Ми перевіримо це й за потреби видалимо дані або обмежимо їх обробку."
           }
         ]
       },
@@ -3330,7 +5428,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми можемо оновлювати Політику у зв’язку зі змінами Сервісу, постачальників, законодавства чи практик обробки даних. Ми змінимо дату останнього оновлення, а про істотні зміни додатково повідомимо в Сервісі або попросимо повторного підтвердження, де це потрібно. Істотні зміни застосовуються на майбутнє, якщо закон не дозволяє інше."
+            "text": "Ми можемо оновлювати Політику, коли змінюються Сервіс, постачальники, законодавство або спосіб обробки даних. Нову версію публікуємо на цій сторінці з новою датою та номером. Про істотні зміни ми заздалегідь додатково повідомляємо на вебсайті, електронною поштою або в Сервісі. У повідомленні зазначаємо дату набрання чинності. Якщо цього вимагає закон, просимо погодитися знову. Істотні зміни діють на майбутнє, якщо закон не дозволяє іншого."
+          },
+          {
+            "type": "paragraph",
+            "text": "Запис про те, що ви підтвердили ознайомлення з цією Політикою та прийняли Умови (версії документів, час і мова), зберігається на вашому пристрої."
           }
         ]
       },
@@ -3340,7 +5442,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Володілець персональних даних — фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Звернення приймаємо на planit.app.support@gmail.com."
+            "text": "Володільцем персональних даних є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Пишіть на planit.app.support@gmail.com."
           },
           {
             "type": "link",
@@ -3349,7 +5451,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Ця Політика призначена для прозорого інформування й не обмежує жодних передбачених застосовним законодавством прав, від яких не можна відмовитися."
+            "text": "Ця Політика доступна українською та англійською мовами. Якщо версії різняться, перевагу має англійська, коли це дозволяє закон, але ви завжди можете спиратися на ту, яка краще вас захищає. Ця Політика не обмежує прав за застосовним законом, від яких не можна відмовитися."
           }
         ]
       }
@@ -3361,12 +5463,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Умови користування",
     "summary": "Важливе коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "25 грудня 2026 року",
-    "version": "2.16",
-    "translationSourceHash": "1f07f54830cbe98738989ca1195741b6cda9f925f8ad783b16197143105853ed",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "26 грудня 2026 року",
+    "version": "2.18",
+    "translationSourceHash": "2faf9b748f5291247e58f57ad75c761b43819061d132567cd82480ae813ecc74",
     "type": "terms",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 25 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
     "sourceFile": "content/legal/uk/terms.mdx",
     "sections": [
       {
@@ -3375,41 +5477,45 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "PlanIt — інструмент організації, а не офіційна система шкільних, календарних, екстрених, юридичних, медичних чи професійних записів. Перевіряйте важливі дати та зберігайте власні резервні копії."
+            "text": "PlanIt допомагає планувати навчання. Він не замінює офіційних навчальних журналів і календарів, екстрених служб, юридичних, медичних чи інших професійних систем обліку. Перевіряйте важливі дати й зберігайте власні резервні копії."
           },
           {
             "type": "bullet",
-            "text": "Ваш вміст належить вам. Ви надаєте PlanIt лише обмежений дозвіл, потрібний для його зберігання, синхронізації, перетворення та поширення за вашими вказівками."
+            "text": "Ви зберігаєте свої права на вміст. PlanIt отримує дозвіл зберігати, синхронізувати, перетворювати й поширювати його лише в межах, потрібних для виконання ваших вказівок."
           },
           {
             "type": "bullet",
-            "text": "За відкритим посиланням кожен може переглянути розклад і зберегти копію. Ви можете вимагати входу або схвалювати окремі запити. Підписники можуть отримувати подальші зміни й завдання."
+            "text": "Розклад за відкритим посиланням може переглянути кожен. Ви можете вимагати входу або схвалювати запити. У гостьовому режимі можна зберегти відкриту копію без оновлень. Щоб скопіювати розклад «Наживо» або підписатися на його оновлення й за бажанням отримувати завдання, потрібен підтверджений акаунт."
           },
           {
             "type": "bullet",
-            "text": "Сервіс надається без гарантії безперервної доступності чи безпомилкової синхронізації. Обов’язкові права споживачів не виключаються."
+            "text": "У роботі Сервісу та під час синхронізації можливі перебої. Усі гарантовані законом права споживача зберігаються."
           },
           {
             "type": "bullet",
-            "text": "Політика конфіденційності, Політика щодо файлів cookie та подібних технологій і сторінка видалення акаунта містять пов’язані повідомлення та варіанти вибору. Згоду на необов’язкову аналітику ви надаєте окремо від прийняття цих Умов."
+            "text": "Як ми обробляємо дані та як ви можете ними керувати, пояснено в Політиці конфіденційності, Політиці щодо файлів cookie та подібних технологій і на сторінці видалення акаунта. Згода на необов’язкову аналітику й прийняття цих Умов — окремі рішення."
           }
         ]
       },
       {
-        "title": "1. Угода та сфера застосування",
+        "title": "1. Договір і сфера застосування",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ці Умови користування (далі «Умови») визначають права й обов’язки сторін договору між вами та фізичною особою — підприємцем Ковалем Артемом Ярославовичем, який надає послуги під назвою Artomk (далі «PlanIt», «ми» або «Надавач послуг»). Умови поширюються на застосунки й сайт PlanIt, акаунти, синхронізацію, вкладення, сповіщення, поширення розкладів, додаткові функції ШІ й Orbit (далі «Сервіс»)."
+            "text": "Ці Умови користування (далі «Умови») є договором між вами та фізичною особою — підприємцем Ковалем Артемом Ярославовичем (Україна), який працює під назвою Artomk (далі «PlanIt», «ми» або «Надавач послуг»). Вони поширюються на застосунки й вебсайт PlanIt, акаунти, синхронізацію, вкладення, сповіщення, поширення розкладів, необов’язкові функції ШІ та Orbit (далі «Сервіс»)."
           },
           {
             "type": "paragraph",
-            "text": "Приймаючи Умови, ви укладаєте договір і підтверджуєте, що прочитали Політику конфіденційності. Якщо ви не згодні, не користуйтеся Сервісом. Діючи від імені організації, ви підтверджуєте свої повноваження прийняти ці Умови. Саме прийняття Умов не дає дозволу на покупку, необов’язкову аналітику, хмарне розпізнавання чи надсилання повідомлення помічнику."
+            "text": "PlanIt призначений для користувачів у всьому світі. Доступність окремих функцій і способів оплати у вашій країні може залежати від місцевого законодавства та правил магазинів застосунків і платіжних сервісів."
           },
           {
             "type": "paragraph",
-            "text": "Також можуть застосовуватися додаткові умови Apple, Google, магазину застосунків, постачальника операційної системи, інтернет-провайдера або стороннього постачальника входу. Якщо обов’язкова умова платформи суперечить цим Умовам, вона має перевагу лише в межах такої суперечності."
+            "text": "Приймаючи Умови, ви укладаєте договір і підтверджуєте, що прочитали Політику конфіденційності. Якщо ви не згодні, не користуйтеся Сервісом. Якщо ви дієте від імені організації, то підтверджуєте, що маєте право прийняти Умови за неї. Саме лише прийняття Умов не є згодою на покупку, необов’язкову аналітику, хмарне розпізнавання чи надсилання повідомлення помічнику."
+          },
+          {
+            "type": "paragraph",
+            "text": "Apple, Google, магазин застосунків, розробник операційної системи, інтернет-провайдер або сторонній постачальник входу можуть мати власні умови. Якщо обов’язкова умова платформи суперечить цим Умовам, вона має перевагу лише в межах такої суперечності."
           }
         ]
       },
@@ -3419,20 +5525,28 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Щоб створювати акаунт або надавати персональні дані, вам має бути щонайменше 13 років. Якщо закон за місцем вашого проживання встановлює вищий вік або вимагає дозволу батьків для онлайн-сервісів чи обробки персональних даних, користуватися акаунтом і хмарними функціями можна лише з належним дозволом одного з батьків або законного опікуна."
+            "text": "Користуватися PlanIt можна з 13 років. Це вікове обмеження поширюється й на гостьовий режим, створення акаунта та надання нам персональних даних. Якщо місцеве законодавство встановлює вищий мінімальний вік для користування Сервісом, діє ця вимога. Якщо для користування онлайн-сервісом або обробки ваших персональних даних закон вимагає дозволу одного з батьків чи законного опікуна, отримайте його, перш ніж користуватися відповідними функціями."
           },
           {
             "type": "paragraph",
-            "text": "Якщо ви ще не досягли віку, з якого можете укладати обов’язкову угоду, один із батьків або законний опікун має прочитати й прийняти ці Умови від вашого імені та наглядати за користуванням. Батьки чи опікун відповідають за користування неповнолітнього в межах, дозволених законом."
+            "text": "Якщо ви ще не досягли віку, з якого можете самостійно укладати договори, один із батьків або законний опікун має прочитати й прийняти ці Умови за вас і наглядати за тим, як ви користуєтеся Сервісом. У межах закону батьки або опікун відповідають за те, як ним користується неповнолітня особа."
           },
           {
             "type": "paragraph",
-            "text": "Користуватися хмарним розпізнаванням розкладу та ШІ-помічником можна з 18 років. Обидві функції доступні у вебверсії. На інших платформах доступність залежить від версії застосунку. Кожне надсилання потребує окремої згоди. Надсилайте лише вміст, який маєте право передати OpenAI. Заздалегідь приберіть імена учнів, оцінки, приватні посилання й чутливі дані. Перевіряйте чернетки перед збереженням. Про небезпечні результати повідомляйте в застосунку. Дані можна вводити вручну без ШІ."
+            "text": "Коли ви створюєте акаунт, PlanIt не питає про вік і не перевіряє дозволу батьків. Щоб підтвердити або відкликати дозвіл, один із батьків чи опікун може написати на planit.app.support@gmail.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "Розпізнавати розклад на пристрої чи у хмарі та користуватися помічником можна лише з 18 років. Хмарне розпізнавання доступне на iOS і у вебверсії, а помічник — на Android, iOS і у вебверсії."
+          },
+          {
+            "type": "paragraph",
+            "text": "Для кожного надсилання файлів на хмарне розпізнавання потрібна ваша згода. Перед першим запитом із кожного розкладу помічник пояснює, які дані передає OpenAI. Окремої згоди на кожне наступне повідомлення він не запитує. Запит може залишитися в черзі й надійти до OpenAI навіть після закриття чату. Як скасувати надсилання з черги, пояснено в розділі 2 Політики конфіденційності. Надсилайте лише матеріали, які маєте право передавати OpenAI. Спершу вилучіть імена учнів, оцінки, приватні посилання й чутливі відомості. Перевіряйте чернетки перед збереженням. Про небезпечні результати повідомляйте в застосунку, якщо така можливість є, або напишіть у підтримку. Дані можна ввести й вручну."
           }
         ]
       },
       {
-        "title": "3. Гостьовий режим, режим з акаунтом й технічні вимоги",
+        "title": "3. Гостьовий режим, режим з акаунтом і технічні вимоги",
         "kind": "section",
         "blocks": [
           {
@@ -3441,7 +5555,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим зберігає вміст розкладу локально та не забезпечує хмарної синхронізації акаунта. Очищення сховища браузера чи застосунку, видалення застосунку, втрата пристрою, очищення операційною системою або пошкодження сховища можуть безповоротно видалити гостьові дані. Технічні служби, зокрема реклама на Android та iOS, аналітика, звіти про збої, оновлення й хостинг, можуть продовжувати працювати відповідно до Політики конфіденційності."
+            "text": "У гостьовому режимі розклади зберігаються на пристрої й не синхронізуються через акаунт. Гостьові дані можна втратити назавжди, якщо очистити сховище браузера чи застосунку, видалити застосунок або загубити пристрій, а також якщо операційна система звільнить місце чи сховище пошкодиться. Реклама на Android та iOS, звіти про збої, оновлення застосунку й хостинг можуть працювати й далі, як описано в Політиці конфіденційності. Аналітика працює, лише якщо ви її дозволили."
           },
           {
             "type": "subheading",
@@ -3449,33 +5563,33 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Підтверджений акаунт дає змогу користуватися хмарною синхронізацією, керуванням пристроями, хмарними вкладеннями, сповіщеннями безпеки та поширенням. Синхронізація залежить від мережі, доступності Firebase, обмежень сховища, обробки конфліктів і підтримуваних версій застосунку."
+            "text": "З підтвердженим акаунтом доступні хмарна синхронізація, керування пристроями, вкладення у хмарі, сповіщення безпеки та поширення. Синхронізація залежить від мережі, доступності Firebase, обмежень сховища, способу розв’язання конфліктів і версій застосунку, які ми підтримуємо."
           },
           {
             "type": "subheading",
-            "text": "Ваше обладнання та з’єднання"
+            "text": "Ваш пристрій і з’єднання"
           },
           {
             "type": "paragraph",
-            "text": "Ви відповідаєте за наявність сумісного пристрою, підтримуваної операційної системи чи браузера, доступу до інтернету та за витрати оператора, роумінгу й передавання даних. Деякі функції потребують дозволів на сповіщення, камеру, фототеку або документи. Де це технічно можливо, відмова в дозволі вимикає лише пов’язану функцію."
+            "text": "Вам потрібні сумісний пристрій, підтримувана операційна система чи браузер і доступ до інтернету. Послуги оператора, роумінг і передавання даних оплачуєте ви. Деяким функціям потрібен дозвіл на сповіщення, камеру, фототеку чи документи. Де це технічно можливо, відмова в дозволі вимикає лише ту функцію, якій він потрібен."
           }
         ]
       },
       {
-        "title": "4. Акаунти, підтвердження особи та безпека",
+        "title": "4. Акаунти, перевірка особи та безпека",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ви повинні надавати точні відомості, підтримувати їх обґрунтовану актуальність, захищати пристрій та облікові дані й негайно повідомляти про підозру на несанкціонований доступ. Не передавайте паролі, токени автентифікації чи доступ до чужого акаунта. Ви відповідаєте за дії у своєму акаунті, якщо застосовне законодавство не встановлює інше."
+            "text": "Надавайте точні відомості та в розумних межах підтримуйте їх актуальними. Бережіть пристрій і дані для входу, а про підозру на сторонній доступ якнайшвидше повідомляйте нас. Не передавайте паролів, токенів автентифікації чи доступу до чужого акаунта. Ви відповідаєте за те, що робите у своєму акаунті, а також за дії в ньому інших людей, якщо надали їм доступ або не подбали належно про свої дані для входу. Інше може встановлювати застосовне законодавство."
           },
           {
             "type": "paragraph",
-            "text": "Де доступно, можна входити за електронною поштою та паролем, через Google або Apple. Соціальний вхід також регулюється умовами вибраного постачальника. Приєднання чи від’єднання способів входу може впливати на відновлення доступу. Для чутливих змін і запитів на видалення PlanIt може вимагати підтвердження електронної адреси, нещодавньої повторної автентифікації або пропорційної перевірки особи."
+            "text": "Де це доступно, увійти можна за електронною поштою та паролем, через Google або Apple. На вхід через Google чи Apple поширюються також умови відповідної компанії. Якщо додати або вилучити спосіб входу, може змінитися й те, як ви відновлюватимете доступ. Для чутливих змін і запитів на видалення PlanIt може попросити підтвердити електронну адресу, увійти ще раз або пройти пропорційну перевірку особи."
           },
           {
             "type": "paragraph",
-            "text": "Для керування сеансами й надсилання сповіщень про безпеку PlanIt використовує випадковий ідентифікатор встановлення, дані пристрою, час входу, IP-адреси й токени доставки. На Android вхід може відновитися на новому пристрої за перенесеним ключем. Перевіряйте перелік пристроїв і завершуйте незнайомі сеанси. Завершення сеансу не стирає файлів та інших локальних копій. Виявити кожен випадок стороннього входу неможливо."
+            "text": "Щоб керувати сеансами й надсилати сповіщення безпеки, PlanIt використовує випадковий ідентифікатор інсталяції, дані пристрою, час входу, IP-адреси й токени доставки. На Android вхід може відновитися на новому пристрої за перенесеним ключем. Переглядайте перелік пристроїв і завершуйте сеанси, яких не впізнаєте. Завершення сеансу не стирає файлів та інших локальних копій. Жодна система не може виявити кожен чужий вхід."
           }
         ]
       },
@@ -3485,19 +5599,19 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "За умови дотримання цих Умов PlanIt надає вам особисту, обмежену, невиключну, непередавану та відкличну ліцензію на встановлення й використання Сервісу для законних особистих або внутрішніх навчальних чи організаційних цілей."
+            "text": "Поки ви дотримуєтеся цих Умов, PlanIt надає вам особисту, обмежену, невиключну, непередавану й відкличну ліцензію встановлювати Сервіс і користуватися ним із законною особистою метою або для внутрішніх навчальних чи організаційних потреб."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt — пропрієтарне програмне забезпечення із закритим вихідним кодом. Його оригінальне програмне забезпечення, вихідний код, дизайн, брендинг і вміст належать Постачальнику сервісу або надані йому за ліцензією та захищені застосовним законодавством про інтелектуальну власність. Ці Умови не передають вам права власності й не надають доступу до вихідного коду PlanIt. Заборонено копіювати, продавати, субліцензувати, поширювати, змінювати або створювати похідні твори із захищених частин Сервісу без письмового дозволу, крім випадків, прямо дозволених застосовним законодавством попри це обмеження. Сторонні компоненти регулюються власними ліцензіями."
+            "text": "PlanIt — пропрієтарне програмне забезпечення із закритим вихідним кодом. Права на оригінальне програмне забезпечення, вихідний код, дизайн, фірмову символіку й вміст належать Надавачу послуг або надані йому за ліцензією. Ці Умови не передають права власності чи прав на вихідний код. Тимчасовий публічний доступ до репозиторію для роботи з документацією не надає відкритої ліцензії на код. Без письмового дозволу заборонено копіювати, продавати, субліцензувати, поширювати чи змінювати захищені частини Сервісу або створювати на їхній основі похідні твори. Це обмеження не зачіпає прав, які надають обов’язкові норми законодавства, окремі ліцензії та умови платформи розміщення репозиторію для дій у межах цієї платформи. Для сторонніх компонентів діють власні ліцензії."
           },
           {
             "type": "paragraph",
-            "text": "Назви й логотипи інших компаній позначають постачальників, магазини, способи оплати та адресатів посилань. Права на них належать відповідним власникам. Використання цих позначень не означає схвалення чи спонсорства."
+            "text": "Назви й логотипи інших компаній позначають постачальників, магазини, способи оплати та місця, куди ведуть посилання. Права на них належать їхнім власникам. Те, що ми їх використовуємо, не означає схвалення чи спонсорства."
           },
           {
             "type": "paragraph",
-            "text": "Добровільно надаючи відгук, ви надаєте PlanIt всесвітнє, безстрокове, безвідкличне та безоплатне право використовувати його без зазначення вашої особи й без винагороди, якщо письмово не погоджено інше."
+            "text": "Надсилаючи відгук добровільно, ви надаєте PlanIt безстрокове, безвідкличне й безоплатне право використовувати його в усьому світі без зазначення вашого імені й без винагороди, якщо ми письмово не домовилися інакше. Цей дозвіл діє лише в межах закону. Він не обмежує особистих немайнових прав автора й не дозволяє додатково використовувати персональні дані."
           }
         ]
       },
@@ -3507,19 +5621,23 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ви зберігаєте право власності на створений або завантажений вміст. Для роботи замовлених вами функцій ви надаєте PlanIt і його обробникам всесвітню, невиключну, безоплатну ліцензію розміщувати, зберігати, копіювати, кешувати, кодувати, стискати, перетворювати, показувати, передавати цей вміст і надавати його вибраним вами одержувачам. Ліцензія обмежена наданням, захистом, підтримкою та вдосконаленням Сервісу й припиняється після видалення вмісту з урахуванням копій одержувачів, законних строків зберігання та циклів резервного копіювання постачальників."
+            "text": "Ви зберігаєте свої права на вміст, який створюєте або додаєте. Права інших осіб також зберігаються. Щоб потрібні вам функції працювали, ви надаєте PlanIt і його розпорядникам (обробникам) всесвітню, невиключну, безоплатну ліцензію розміщувати, зберігати, копіювати, кешувати, кодувати, стискати, перетворювати, показувати й передавати цей вміст, а також відкривати його вибраним вами одержувачам. Ліцензія діє лише для надання, захисту та підтримки Сервісу. Вона припиняється після видалення вмісту. Винятком є копії в одержувачів, строки зберігання, встановлені законом, і цикли резервного копіювання в постачальників."
           },
           {
             "type": "paragraph",
-            "text": "Ви підтверджуєте, що маєте всі необхідні права, згоди й законні підстави та виконали всі вимоги щодо інформування, потрібні для внесення, завантаження та поширення вашого вмісту. Це особливо важливо для імені, електронної адреси, номера телефону, зображення, відомостей про заняття, посилання на зустріч, документа або інших персональних чи конфіденційних даних іншої особи. Не завантажуйте незаконний вміст, облікові дані, особливо чутливі записи, шкідливе програмне забезпечення або дані, які ви не маєте права обробляти."
+            "text": "Ви підтверджуєте, що маєте всі права, згоди й законні підстави та повідомили всіх, кого потрібно, щоб вносити, завантажувати в хмару й поширювати свій вміст. Це особливо важливо, коли йдеться про чуже ім’я, електронну адресу, номер телефону, зображення, відомості про заняття, посилання на зустріч, документ чи інші персональні або конфіденційні дані. Не завантажуйте в хмару незаконного вмісту, даних для входу, особливо чутливих записів, шкідливих програм або даних, які не маєте права обробляти."
           },
           {
             "type": "paragraph",
-            "text": "Фото профілю та імена. Ваше відображуване ім’я та фото профілю можуть бачити ті, з ким ви ділитеся розкладами, і власники розкладів, на які ви підписуєтеся або до яких просите доступ. Вони не повинні містити сексуального, жорстокого, ненависницького, незаконного чи оманливого вмісту або зображення іншої особи без її дозволу. Автоматична перевірка через OpenAI може відхилити фото до публікації. Користувачі, які увійшли в акаунт, можуть поскаржитися на фото. Після кількох скарг фото приховується до нашої перевірки. Ми можемо видалити фото, вимкнути зміну фото для акаунта й повідомити про вміст, коли цього вимагає закон."
+            "text": "Фото профілю та імена. Ваше ім’я та фото профілю можуть бачити люди, з якими ви ділитеся розкладами, і власники розкладів, на які ви підписуєтеся або до яких просите доступ. Ім’я чи фото не повинні містити сексуального, насильницького, ненависницького, незаконного чи оманливого вмісту або показувати іншу людину без її дозволу. Якщо вам немає 18 років, публікуйте фото лише з дозволу одного з батьків або опікуна. Автоматична перевірка через OpenAI може відхилити фото до публікації. З підтвердженого акаунта без обмежень можна подати до 20 скарг на фото інших користувачів за добу за часом UTC. Для кожного фото враховується одна скарга з одного акаунта. Після скарг із трьох різних акаунтів фото приховується, доки ми його не перевіримо. Ми можемо видалити фото, заборонити змінювати фото в цьому акаунті та повідомити про вміст, якщо цього вимагає закон. Якщо ви не згодні з рішенням щодо свого фото, можете попросити нас його переглянути."
           },
           {
             "type": "paragraph",
-            "text": "Окрім описаних вище автоматичних перевірок, ми не проводимо регулярних перевірок приватного вмісту. Ми можемо досліджувати, обмежувати, зберігати або видаляти вміст, коли це обґрунтовано необхідно для роботи чи безпеки Сервісу, виконання належного законного запиту, забезпечення цих Умов або захисту користувачів та інших осіб. Де практично можливо, застосовуватимемо пропорційні заходи."
+            "text": "Щоб поскаржитися на поширений розклад, виберіть «Поскаржитися на розклад», відкрийте лист, опишіть проблему й надішліть його. Лист містить посилання на розклад. Для служби підтримки також діють налаштування доступу. В обох випадках можна написати безпосередньо на planit.app.support@gmail.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "Крім цих перевірок і автоматичних перевірок того, що ви надсилаєте функціям ШІ, ми не переглядаємо приватного вмісту регулярно. Ми можемо вивчати, обмежувати, зберігати або видаляти вміст, коли це обґрунтовано потрібно, щоб забезпечувати роботу й захист Сервісу, відповісти на належний законний запит, домогтися виконання цих Умов або захистити користувачів та інших людей. Де це можливо на практиці, ми вибираємо пропорційні заходи."
           }
         ]
       },
@@ -3529,11 +5647,19 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Копія розкладу. Виберіть строк доступу на 1, 3, 7 або 30 днів. Можна додати імена викладачів, посилання, нотатки, кольори, своє ім’я й фото профілю. Зміни оригіналу в копії не відображаються. До копії не входять завдання, поля контактів викладачів і вкладення. Текст і посилання можуть містити персональні дані."
+            "text": "Копія. Посилання на копію діє 1, 3, 7 або 30 днів. Копія містить регулярний розклад і налаштування нагадувань для розкладу та предметів. До неї не потрапляють зміни на окремі дати, завдання, поля з контактами викладачів і вкладення. Ви вирішуєте, чи додати імена викладачів, посилання, нотатки, кольори, своє ім’я та фото профілю. Перевірте всі назви предметів, а також імена викладачів і посилання, які вирішили поширити. До копії можуть потрапити навіть записи, не прив’язані до занять. Імена, нотатки й посилання можуть містити персональні дані. Подальші зміни оригіналу не впливають на копію."
           },
           {
             "type": "paragraph",
-            "text": "Розклад з оновленнями. Доки ви не припините поширення, підписники можуть бачити зміни занять, імен викладачів і місць проведення. Фіксованого строку дії немає. Нотатки до занять, збережені посилання, нагадування, поля контактів викладачів і вкладення не передаються. Завдання доступні, якщо ви дозволили їх поширення й одержувач вибрав їх. Для підписки потрібен підтверджений акаунт. Перед поширенням перевірте вміст і умови доступу."
+            "text": "Розклад «Наживо». Доступ діє, доки ви не припините поширення або не видалите розклад. Підписники отримують регулярний розклад, зміни на окремі дати, імена викладачів і місця проведення занять. Нотатки до занять, збережені посилання, нагадування, поля з контактами викладачів і вкладення не передаються. Щоб підписатися на такий розклад або зберегти його копію в PlanIt, потрібен підтверджений акаунт. Перед поширенням перевірте налаштування доступу, усі назви предметів та імена викладачів, навіть не прив’язані до занять."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви поширюєте завдання й одержувач погоджується їх отримувати, PlanIt передає текст завдання, заняття, дати, строк виконання, чекліст, категорію, теги, пріоритет, складність, оцінку часу й налаштування повтору. У цих даних також може бути позначка про те, чи виконали ви завдання й коли саме. У своєму списку кожен підписник відзначає виконання окремо. Нагадування та фактично витрачений час не передаються."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви скасуєте підписку на розклад «Наживо» або власник припинить поширення, ви втратите доступ і до власних завдань, посилань та позначок про виконання в цьому розкладі. Заздалегідь збережіть потрібні дані окремо."
           },
           {
             "type": "subheading",
@@ -3541,103 +5667,231 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "За відкритого доступу кожен, хто має код, може переглянути розклад без входу. Для обох способів поширення ви можете вимагати входу або схвалення. Якщо ви дозволили показувати своє ім’я й фото, їх можуть бачити ще до схвалення запиту. Коли ви підписуєтеся чи просите доступ, власник може бачити ваше ім’я, публічний ID, фото й додане повідомлення. Тримайте коди в таємниці. Не поширюйте конфіденційних або чутливих відомостей."
+            "text": "За відкритого доступу кожен, хто має код, може переглянути розклад без входу. І для копії, і для розкладу з оновленнями ви можете натомість вимагати входу або схвалення. Якщо ви дозволите показувати своє ім’я та фото, їх можуть побачити ще до схвалення запиту. Коли ви підписуєтеся на розклад або просите доступ, його власник може бачити ваше ім’я, публічний ID, фото й повідомлення, яке ви додали. Тримайте коди в таємниці. Не поширюйте конфіденційних або чутливих відомостей."
           },
           {
             "type": "paragraph",
-            "text": "Припинити поширення можна в налаштуваннях. Після цього або після спливу строку дії посилання доступ за ним припиняється. Очищення записів може тривати довше. PlanIt не може вилучити в одержувачів збережені, імпортовані, експортовані чи переслані копії та знімки екрана."
+            "text": "Припинити поширення можна в налаштуваннях. Після цього або коли спливе строк дії, посилання більше не відкриває доступу. Очищення збережених записів може тривати довше. PlanIt не може забрати копій, які одержувачі зберегли, імпортували, експортували чи переслали, або їхніх знімків екрана."
           }
         ]
       },
       {
-        "title": "8. Вкладення, метадані, завантаження та зовнішні посилання",
+        "title": "8. Вкладення, метадані, збереження файлів і зовнішні посилання",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Хмарні вкладення зберігаються в окремому каталозі користувача у Firebase Storage і можуть також кешуватися локально. PlanIt може стискати чи перетворювати зображення та видаляти метадані з успішно оброблених версій, але не гарантує видалення EXIF, геолокації, автора, історії редагування чи інших метаданих із кожного файлу. Якщо метадані можуть бути чутливими, перевірте й очистьте файли перед завантаженням."
+            "text": "Вкладення у хмарі зберігаються в окремій папці кожного користувача у Firebase Storage і також можуть кешуватися на пристрої. PlanIt може стискати чи перетворювати зображення та вилучати метадані з версій, які успішно обробив. Він не гарантує, що дані EXIF, місцезнаходження, автора, історію редагування чи інші метадані буде вилучено з кожного файлу. Якщо метадані можуть бути чутливими, перевірте й очистьте файл, перш ніж завантажувати його в хмару."
           },
           {
             "type": "paragraph",
-            "text": "Адреси завантаження вкладень можуть надавати доступ кожному, хто володіє токеном посилання. Не публікуйте й не пересилайте їх, якщо не бажаєте надати доступ. Файли, завантажені, експортовані чи поширені через системне меню, перебувають під контролем застосунку призначення, одержувача й пристрою, а не PlanIt."
+            "text": "За посиланням на файл вкладення його може відкрити кожен, хто має токен із цього посилання. Не публікуйте й не пересилайте таких посилань, якщо не хочете надати доступ. Файли, які ви зберегли на пристрій, експортували чи передали через системне меню поширення, контролюють застосунок-одержувач, людина, яка їх отримала, і пристрій, а не PlanIt."
           },
           {
             "type": "paragraph",
-            "text": "Створені користувачами URL-адреси та посилання на зустрічі ведуть до сторонніх сервісів. PlanIt не схвалює й не контролює ці сервіси та не відповідає за їхній вміст, безпеку, доступність чи практики роботи з даними. Перевіряйте призначення перед відкриттям або поширенням посилання."
+            "text": "Посилання й адреси зустрічей, які додають користувачі, ведуть до сторонніх сервісів. PlanIt не схвалює й не контролює цих сервісів і не відповідає за їхній вміст, безпеку, доступність чи поводження з даними. Перевіряйте, куди веде посилання, перш ніж відкрити його чи поділитися ним."
           }
         ]
       },
       {
-        "title": "9. Підписка Orbit, повернення коштів, реклама та сторонні сервіси",
+        "title": "9. Orbit, повернення коштів, реклама та сторонні сервіси",
         "kind": "section",
         "blocks": [
           {
-            "type": "paragraph",
-            "text": "У PlanIt є безоплатні функції та додатковий доступ Orbit. Безоплатна версія для Android та iOS запитує неперсоналізовані банери AdMob. Для вибору такої реклами не використовується минула поведінка, але рекламні ідентифікатори, cookies або аналогічне сховище, приблизне місцезнаходження за IP-адресою й технічні дані все одно можуть застосовуватися для обмеження частоти показів, агрегованої звітності, запобігання шахрайству та доставки відповідно до Політики конфіденційності. Запит неперсоналізованої реклами не замінює згоди чи обмеженого використання даних, яких вимагає місцеве законодавство. Тому перед запитом реклами застосунок для Android та iOS оновлює статус конфіденційності Google User Messaging Platform, за потреби показує повідомлення Google та надає доступ до постійних параметрів рекламної конфіденційності Google в налаштуваннях, коли платформа вимагає такого доступу."
+            "type": "subheading",
+            "text": "Реклама й аналітика"
           },
           {
             "type": "paragraph",
-            "text": "У мобільних версіях із перемикачем «Аналітика застосунку» ви можете користуватися PlanIt із вимкненою аналітикою. Докладніше про це йдеться в розділі 8 Політики конфіденційності."
+            "text": "У безоплатній версії для Android та iOS PlanIt запитує неперсоналізовані банери AdMob. Google не добирає їх за вашими попередніми діями. Для показу реклами, обмеження повторів, зведеної звітності й запобігання шахрайству Google може використовувати рекламні ідентифікатори, файли cookie або подібні сховища, приблизне місцезнаходження за IP-адресою й технічні дані. Вимоги щодо згоди й обмеження використання даних залишаються чинними. Під час запуску з увімкненою рекламою застосунок просить Google User Messaging Platform оновити відомості про згоду. Якщо оновлення не вдається, може діяти попереднє рішення. Поява форми залежить від застосунку, вашого регіону й попереднього вибору. Про доступні форми йдеться в розділі 8 Політики конфіденційності. PlanIt запитує банер лише з дозволу платформи Google. Там, де Google вимагає постійного доступу до параметрів конфіденційності реклами, їх можна знову відкрити в налаштуваннях."
           },
           {
             "type": "paragraph",
-            "text": "Вебзастосунок не ініціалізує необов’язкову Firebase Analytics, доки користувач явно не погодиться на аналітику в повідомленні PlanIt про cookies. Відмова не блокує основні вебфункції; вибір можна змінити через постійно доступний елемент «Налаштування cookie». Див. Політику щодо файлів cookie та подібних технологій."
-          },
-          {
-            "type": "paragraph",
-            "text": "PlanIt використовує сервіси Google, Apple, Expo, ipify, OpenAI, RevenueCat і Paddle. Їхня доступність і правила можуть впливати на окремі функції. Це не обмежує нашої обов’язкової відповідальності за законом. Добровільна підтримка через зовнішнє посилання Monobank не є оплатою Orbit і не відкриває додаткових функцій. Банк обробляє платіж за власними умовами."
-          },
-          {
-            "type": "paragraph",
-            "text": "Перед оформленням підписки перевірте продавця, загальну ціну, валюту, застосовні податки, розрахунковий період, дату поновлення й умови скасування у формі оплати або магазині. Доступність залежить від країни, пристрою й магазину. Після перевірки покупки доступ до Orbit надається в електронній формі для акаунта, з якого оформлено підписку. Плати за доставку немає. Якщо гроші списано, а доступу немає, увійдіть у той самий акаунт, скористайтеся відновленням покупки, якщо воно доступне, або зверніться до нас. Не сплачуйте повторно."
+            "text": "PlanIt можна користуватися з вимкненою аналітикою. У мобільних застосунках вона вимкнена, доки ви не ввімкнете перемикач «Аналітика застосунку» в налаштуваннях. Вебверсія не запускає необов’язкової Firebase Analytics, доки ви не погодитеся на неї в повідомленні PlanIt про cookie. Відмова не блокує основних функцій, а змінити вибір можна в пункті «Налаштування cookie» (на широкому екрані «Файли cookie»). Докладніше читайте в розділі 8 Політики конфіденційності та в Політиці щодо файлів cookie та подібних технологій."
           },
           {
             "type": "subheading",
-            "text": "PlanIt Orbit"
+            "text": "Сторонні сервіси"
           },
           {
             "type": "paragraph",
-            "text": "Безкоштовно для одного акаунта доступні один план тижня за сім днів і 50 МіБ у хмарі. Щоб зберегти цей план після входу в акаунт, потрібен інтернет. У гостьовому режимі можна зберегти один локальний план на пристрої за сім днів. Базовий таймер і підсумок тижня доступні безкоштовно. Orbit включає необмежене планування тижня, автоматичне перепланування, розширені функції завдань, детальну статистику навчання, запуск таймера з блоків плану, додаткове оформлення, 500 МіБ у хмарі та відсутність рекламних банерів на Android та iOS. Розмір одного файлу обмежено 20 МіБ. За один запит помічник може запропонувати до п’яти чернеток. Перевіряйте оцінки часу, зміни й перенесення завдань та нагадування. Доставка нагадувань залежить від дозволів і обмежень операційної системи."
+            "text": "PlanIt використовує сервіси Google, Apple, Expo, ipify, OpenAI, RevenueCat і Paddle. Від їхньої доступності та правил можуть залежати окремі функції. Це не зменшує відповідальності, яку покладає на нас закон. Добровільна підтримка за зовнішнім посиланням Monobank не є оплатою Orbit і не відкриває додаткових функцій. Банк обробляє цей платіж за власними умовами."
+          },
+          {
+            "type": "subheading",
+            "text": "Що входить у безоплатну версію та Orbit"
           },
           {
             "type": "paragraph",
-            "text": "Підписка діє для одного акаунта PlanIt і автоматично поновлюється щомісяця до скасування. Для відновлення доступу увійдіть у той самий акаунт PlanIt. Видалення застосунку чи акаунта не скасовує підписку. Після скасування поновлення доступ діє до кінця оплаченого періоду, якщо продавець не відкличе покупку."
+            "text": "Підписка на Orbit необов’язкова. Безоплатний акаунт дає 50 МіБ у хмарі й змогу зберігати один план тижня кожні сім днів. Для збереження плану в акаунті потрібен інтернет. У гостьовому режимі на кожному пристрої можна зберегти один локальний план кожні сім днів. Базовий таймер фокусування й підсумок тижня безоплатні."
           },
           {
             "type": "paragraph",
-            "text": "Якщо у вебверсії доступна підписка через Paddle.com, її продає наш уповноважений торговельний партнер Paddle (Merchant of Record). Paddle приймає платежі, надсилає квитанції та розглядає звернення про оплату й повернення коштів. Перед підтвердженням покупки перевірте суму з податками та валюту на сторінці оплати. Доступність підписки залежить від країни, а способи оплати — також від валюти й пристрою. Підтверджуючи підписку, ви дозволяєте Paddle списати перший платіж і надалі стягувати щомісячну плату до скасування поновлення. Якщо платіж не пройде, Paddle може повторити спробу або стягнути заборгованість під час оновлення способу оплати. Діють Умови користування Paddle для покупців (https://www.paddle.com/legal/buyer-terms)."
+            "text": "Orbit дає змогу планувати тиждень без обмежень, автоматично переплановувати завдання, користуватися розширеними функціями завдань, переглядати докладну статистику навчання й запускати таймер із блоків плану. Підписка також передбачає більше варіантів оформлення, 500 МіБ у хмарі та відсутність рекламних банерів на Android та iOS. В обох версіях до заняття чи завдання можна додати до 10 вкладень розміром до 20 МіБ кожне."
           },
           {
             "type": "paragraph",
-            "text": "Щоб змінити спосіб оплати, переглянути квитанції чи скасувати поновлення до наступного списання, відкрийте портал Paddle в розділі «PlanIt Orbit» у вебверсії або за посиланням у листі про оформлення підписки. Щоб видалити збережений спосіб оплати, яким ви оплачуєте підписку, спочатку замініть його або дочекайтеся завершення підписки. Видалення картки не скасовує поновлення. Скасування поновлення не означає автоматичного повернення коштів. Запит на повернення можна подати через підтримку Paddle (https://paddle.net/). Застосовуються правила повернення коштів Paddle (https://www.paddle.com/legal/refund-policy) та права, гарантовані законом."
+            "text": "За один запит помічник може запропонувати до п’яти чернеток завдань. Перш ніж покладатися на план, перевірте оцінки часу, зміни, перенесені завдання й нагадування. Чи надійде нагадування, залежить від дозволів та обмежень операційної системи."
+          },
+          {
+            "type": "subheading",
+            "text": "Ціна й підписка"
           },
           {
             "type": "paragraph",
-            "text": "У вебверсії можна запросити повне повернення коштів за останній підтверджений платіж за Orbit до або після скасування підписки. Це стосується як першої оплати, так і кожного щомісячного поновлення. PlanIt автоматично передає перевірені заявки в Paddle, якщо сервер отримав їх протягом 15 повних діб (360 годин) від оплати, включно з останньою миттю цього строку. Рахуємо від моменту успішного списання за даними Paddle до першого надходження заявки на сервер, навіть якщо перевірка відбудеться пізніше. Пізніші заявки й неоднозначні випадки розглядаємо вручну. Цей порядок не обмежує ваших законних прав."
+            "text": "Щомісячну ціну Orbit зазвичай показано на нашому вебсайті та в розділі «PlanIt Orbit» застосунку. Перед оплатою ви завжди бачите її у формі оплати чи магазині. Перш ніж оформити підписку, перевірте там продавця, загальну ціну, валюту, застосовні податки, розрахунковий період, дату поновлення й умови скасування. Доступність залежить від країни, пристрою та магазину."
           },
           {
             "type": "paragraph",
-            "text": "Рішення про повернення ухвалює Paddle. Після повного повернення коштів доступ за відповідний період припиняється. Заявка не гарантує повернення коштів і не зупиняє поновлення. Якщо ви одночасно запитуєте повернення й вимикаєте поновлення, підтвердьте скасування в Paddle. PlanIt зберігає чернетку на 24 години й передає заявку на розгляд після перевірки скасування для відповідного платежу. Якщо Paddle схвалить повне повернення за поточний період і скасування досі заплановане, PlanIt попросить Paddle негайно завершити підписку. Збережений спосіб оплати й історія платежів залишаться в Paddle. Якщо ви залишаєте підписку, наступні списання можуть продовжуватися. Ви можете будь-коли звернутися безпосередньо до Paddle, зокрема щодо попередніх платежів."
+            "text": "Підписка діє для одного акаунта PlanIt і автоматично поновлюється щомісяця, доки ви не скасуєте поновлення. Після перевірки покупки акаунт, з якого ви оформили підписку, отримує доступ до Orbit в електронній формі. Плати за доставку немає. Щоб відновити доступ, увійдіть у той самий акаунт PlanIt. Локальні функції Orbit доступні без інтернету до 24 годин після останньої успішної перевірки, але не довше строку дії доступу. Для хмарних функцій і керування підпискою потрібен інтернет. Якщо гроші списано, а доступу немає, скористайтеся відновленням покупки, де воно доступне, або напишіть нам. Не сплачуйте повторно."
           },
           {
             "type": "paragraph",
-            "text": "Якщо підписку оформлено в App Store або Google Play, керуйте оплатою, скасовуйте поновлення й запитуйте повернення коштів у тому самому магазині. Щоб відновити покупку, увійдіть також у той самий акаунт магазину."
+            "text": "Видалення застосунку чи акаунта не скасовує підписки. Щойно сервер прийме запит на видалення акаунта, ви втратите право користуватися Orbit через цей акаунт і доступ до форми повернення коштів у PlanIt. Спершу подайте заявку на повернення коштів або зверніться безпосередньо до продавця. Якщо ви вимкнете поновлення й збережете акаунт, доступ діятиме до кінця оплаченого періоду, крім випадків, коли продавець відкличе покупку або ви скористаєтеся можливістю негайного скасування."
           },
           {
             "type": "paragraph",
-            "text": "Якщо пропозиція доступна, ви можете почати семиденний пробний період Orbit на Android, iOS або у вебверсії. На телефоні потрібна версія застосунку з розділом «PlanIt Orbit». Якщо цього розділу немає, відкрийте вебверсію. Для кожного підтвердженого акаунта PlanIt пробний період доступний один раз. Сім діб відлічуються з моменту активації. Доступ завершується одночасно на всіх пристроях. Зміна платформи чи повторне встановлення застосунку не дає нового пробного періоду. Картка не потрібна. Пробний період завершується автоматично без списання коштів. Платну підписку оформлюють окремо через Paddle у вебверсії, Apple на iOS або Google Play на Android, де доступна відповідна пропозиція. Якщо ви оформите підписку під час пробного періоду, оплачений період почнеться одразу. Невикористані пробні дні його не подовжують. Якщо закрити форму без оплати, дата завершення пробного періоду не зміниться."
+            "text": "Ми можемо підвищити ціну Orbit через інфляцію, зміни податків чи валютних курсів, зростання витрат на сервери, хмарне сховище, обчислення або послуги ШІ. Ми або продавець повідомимо вас про підвищення ціни до списання нової суми. Нова ціна не поширюється на вже оплачений період, і ви можете скасувати поновлення, перш ніж вона почне діяти. Якщо закон або правила магазину вимагають вашої згоди на нову ціну, вона діє лише після такої згоди."
+          },
+          {
+            "type": "subheading",
+            "text": "Оплата у вебверсії"
           },
           {
             "type": "paragraph",
-            "text": "Після завершення Orbit зберігаються розклади, завдання й доступ до наявних файлів. Якщо перевищено безоплатний ліміт сховища, для завантаження нових файлів у хмару потрібно звільнити місце або поновити Orbit."
+            "text": "Якщо у вебверсії доступна підписка через Paddle.com, її продає Paddle, наш уповноважений реселер (Merchant of Record). Paddle приймає платежі, надсилає квитанції та розглядає звернення про оплату й повернення коштів. Перед підтвердженням покупки перевірте на сторінці оплати валюту й суму з податками. Доступність підписки залежить від країни, а способи оплати ще й від валюти та пристрою. Підтверджуючи підписку, ви дозволяєте Paddle списати перший платіж, а далі стягувати щомісячну плату, доки ви не скасуєте поновлення. Якщо платіж не пройде, Paddle може повторити спробу або стягнути заборгованість, коли ви оновите спосіб оплати. Діють Умови Paddle для покупців (https://www.paddle.com/legal/buyer-terms)."
           },
           {
             "type": "paragraph",
-            "text": "Ліміти ШІ. Для роботи з помічником потрібен підтверджений акаунт. Стандартні ліміти на 24 години від першої готової відповіді становлять 3 відповіді для безоплатного акаунта та 25 для Orbit. Чинний ліміт показано в застосунку. Запит може об’єднувати до п’яти повідомлень і п’яти файлів. Надсилання можливе пізніше, зокрема у фоновому режимі. У режимі диктування з надсиланням початок диктування може призвести до передавання тексту без додаткового підтвердження. Перевіряйте запропоновані зміни перед застосуванням."
+            "text": "Щоб змінити спосіб оплати, переглянути квитанції чи скасувати поновлення до наступного списання, відкрийте портал Paddle в розділі «PlanIt Orbit» у вебверсії або з листа, який підтверджує підписку. Щоб видалити збережений спосіб оплати, яким ви оплачуєте підписку, спочатку замініть його або дочекайтеся завершення підписки. Видалення картки не скасовує поновлення. Щоб уникнути наступного списання, скасуйте поновлення до дня, на який його заплановано. Paddle може списати кошти вже о 00:00 UTC цього дня."
+          },
+          {
+            "type": "subheading",
+            "text": "Повернення коштів за платежі у вебверсії"
           },
           {
             "type": "paragraph",
-            "text": "Для хмарного розпізнавання за один запит можна надіслати до п’яти зображень або один файл PDF чи DOCX. Загальний розмір не може перевищувати 15 МіБ. Стандартні ліміти на 24 години становлять 3 запити для гостей, 10 для безоплатного акаунта й 20 для Orbit. Також діють обмеження для пристрою та мережі. Спроба з відхиленим або нечитабельним файлом може зараховуватися до ліміту. Введення вручну ліміту не витрачає."
+            "text": "Скасування поновлення саме по собі не повертає грошей. Попросити про повернення можна через підтримку Paddle (https://paddle.net/). Діють правила повернення коштів Paddle (https://www.paddle.com/legal/refund-policy) та права, які надає вам закон. Якщо Orbit не працює належно, Paddle просить спершу звернутися до нас."
+          },
+          {
+            "type": "paragraph",
+            "text": "У вебверсії відкрийте «PlanIt Orbit», далі «Оплата через Paddle», виберіть «Запросити повернення коштів» і вкажіть причину. До або після скасування поновлення ви можете попросити повністю повернути останній підтверджений платіж за оформлення підписки або за щомісячне поновлення. За один платіж форма приймає одну заявку. У разі відмови ви й далі можете звернутися безпосередньо до Paddle."
+          },
+          {
+            "type": "paragraph",
+            "text": "PlanIt може автоматично передати заявку, якщо сервер уперше отримав її не пізніше ніж через 15 діб (360 годин) від успішного списання за даними Paddle. Остання мить цього строку враховується, навіть якщо ми перевіримо заявку пізніше. Якщо автоматичне передання доступне, кінцевий строк зазначено у формі. Для автоматичного передання платіж має стосуватися однієї пропозиції Orbit, оплаченої повністю одним списанням без подальших коригувань. Пізніші заявки й випадки, які не вдається перевірити автоматично, розглядаємо вручну, якщо попередня заявка, повернення коштів або спір не перешкоджають поданню."
+          },
+          {
+            "type": "paragraph",
+            "text": "Рішення про повернення за правилами Paddle ухвалює Paddle. Для повернень на власний розсуд Paddle встановлює окремий строк у 14 днів від дати платежу й виключає випадки шахрайства та зловживань. Розгляд заявки в PlanIt не подовжує 14-денного строку Paddle. Ви можете будь-коли звернутися безпосередньо до Paddle. Якщо після перевірки вручну ми відмовимося передати заявку, ви побачите це у формі. Подання заявки не гарантує повернення коштів і не скасовує поновлення. Форма не надсилає продавцю заяви про відмову від договору. Щоб скористатися законним правом на відмову від договору, повідомте продавця в описаному нижче порядку, не чекаючи нашого рішення. Жодна з цих процедур не обмежує ваших законних прав."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо разом із заявкою ви вибираєте скасування поновлення, PlanIt зберігає чернетку. Одразу підтвердьте скасування в Paddle. RevenueCat має зафіксувати скасування за цим платежем не пізніше ніж через 24 години від подання заявки. Дані можуть надійти із затримкою. Коли ми підтвердимо своєчасне скасування, врахуємо початковий час подання. Під час перевірки ми видалимо чернетку, якщо останній платіж змінився або якщо строк сплив і підтвердити своєчасне скасування не вдалося. Для нової заявки діятиме новий час подання."
+          },
+          {
+            "type": "paragraph",
+            "text": "Після повного повернення коштів припиняється доступ, оплачений цим платежем. Доступ до Orbit на інших підставах може зберегтися. Якщо ви вимкнули поновлення до подання заявки в PlanIt або разом із нею, а Paddle схвалить повне повернення за поточний період, поки скасування лише заплановане, PlanIt попросить Paddle завершити підписку негайно. Збережений спосіб оплати й історія платежів залишаться в Paddle. Якщо ви не скасували підписку, наступні списання можуть тривати. До Paddle можна будь-коли звернутися безпосередньо, зокрема щодо попередніх платежів."
+          },
+          {
+            "type": "subheading",
+            "text": "App Store і Google Play"
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви оформили підписку в App Store або Google Play, керуйте оплатою, скасовуйте поновлення й просіть про повернення коштів у тому самому магазині. Apple може списати плату за поновлення протягом останніх 24 годин перед початком нового періоду. Щоб уникнути списання, скасуйте поновлення раніше. У деяких регіонах Google Play дозволяє негайно скасувати підписку й попросити про часткове повернення коштів. У разі негайного скасування доступ припиняється одразу. Якщо після покупки в Google Play минуло понад 48 годин, Google скеровує до розробника, тож напишіть на planit.app.support@gmail.com. Щоб відновити покупку, увійдіть також у той самий акаунт магазину."
+          },
+          {
+            "type": "subheading",
+            "text": "Право відмовитися від договору"
+          },
+          {
+            "type": "paragraph",
+            "text": "Споживачі в ЄС, ЄЕЗ та Великій Британії зазвичай можуть відмовитися від укладеного онлайн договору без пояснення причин протягом 14 днів із дня його укладення. Це право зазвичай виникає під час оформлення підписки й не поновлюється щомісяця. Сам початок надання цифрової послуги не позбавляє вас права на відмову. Для платної послуги це право може припинитися після повного виконання договору, якщо ви заздалегідь прямо погодилися на дострокове виконання й підтвердили, що розумієте цей наслідок. Продавець може вимагати пропорційну плату за вже надану послугу, лише якщо ви прямо просили почати надання раніше й отримали передбачену законом інформацію про відмову та оплату. Для платного цифрового контенту право на відмову може припинитися з початком надання контенту за вашою прямою згодою й після підтвердження, що ви розумієте втрату цього права. У ЄС продавець також має надати передбачене законом підтвердження у формі, яку можна зберегти."
+          },
+          {
+            "type": "paragraph",
+            "text": "У ЄС у разі законної відмови від договору продавець має повернути належну вам суму без невиправданої затримки, не пізніше ніж через 14 днів після отримання повідомлення. Кошти повертають тим самим способом, яким ви платили, якщо ви прямо не погодилися на інший спосіб. Комісію за повернення з вас не стягують."
+          },
+          {
+            "type": "paragraph",
+            "text": "За законодавством України споживач зазвичай може розірвати договір про надання послуг, укладений на відстані, протягом 14 днів із моменту підтвердження обов’язкових відомостей. Якщо підтвердження не вимагається, строк відлічують від укладення договору. За статтею 13 Закону України «Про захист прав споживачів», якщо підтвердження не відповідає вимогам закону, строк становить 90 днів від його отримання. Якщо протягом цього строку продавець виправить підтвердження, ви маєте 14 днів від отримання виправленого підтвердження. Право на розірвання може не діяти, якщо до закінчення строку послугу надали за вашою згодою і про це вас повідомили в підтвердженні."
+          },
+          {
+            "type": "paragraph",
+            "text": "Самого скасування поновлення недостатньо для відмови від договору. До закінчення строку надішліть продавцю чітку заяву про відмову. Порядок звернення залежить від місця покупки."
+          },
+          {
+            "type": "bullet",
+            "text": "Paddle, у вебверсії. Відкрийте портал Paddle за посиланням у листі з підтвердженням або через paddle.net (https://paddle.net/). Споживачі з ЄС бачать там протягом 14 днів кнопку відмови, якщо вона доступна для їхньої покупки. Якщо кнопки немає, зверніться до Paddle через той самий вебсайт. Так само можуть зробити споживачі з інших країн, зокрема з України, Великої Британії та країн ЄЕЗ, які не входять до ЄС."
+          },
+          {
+            "type": "bullet",
+            "text": "Apple, в App Store. В акаунті Apple відкрийте історію покупок, виберіть замовлення й натисніть «Withdraw Transaction», якщо цей пункт доступний. Підтвердьте дію на вебсайті Apple. Якщо такого пункту немає, зверніться до Apple безпосередньо. Наприклад, в Ірландії 14 днів відлічують від отримання квитанції за перший платіж за підпискою. Перевірте умови для своєї країни. Докладніше в правилах Apple (https://www.apple.com/legal/internet-services/itunes/ie/terms.html)."
+          },
+          {
+            "type": "bullet",
+            "text": "Google, у Google Play. Скористайтеся сторінкою Google про повернення коштів (https://support.google.com/googleplay/answer/2479637). За умовами Google для ЄЕЗ і Великої Британії, для цифрового вмісту, доступного вам одразу, ви відмовляєтеся від цього права, а від договору про послуги можна відмовитися протягом 14 днів. В інших країнах, зокрема в Україні, умови інші. Ваші законні права зберігаються."
+          },
+          {
+            "type": "paragraph",
+            "text": "Достатньо будь-якої чіткої заяви. Можна скористатися й такою формою: «Кому: (продавець). Відмовляюся від договору про підписку PlanIt Orbit. Дата замовлення: (дата). Моє ім’я та адреса: (дані). Дата: (дата)». Заяву на папері підпишіть. Якщо не знаєте, хто продав вам підписку, напишіть нам."
+          },
+          {
+            "type": "subheading",
+            "text": "Якщо послугу не надали або вона має недоліки"
+          },
+          {
+            "type": "paragraph",
+            "text": "Ви можете звернутися безпосередньо до PlanIt за контактами з розділу 19. Форма повернення коштів і наведені вище строки не обмежують вимог у разі ненадання послуги або її невідповідності договору. Залежно від обставин ви можете вимагати надання послуги, безоплатного усунення недоліків, пропорційного зменшення ціни або відмовитися від договору й вимагати повернення коштів."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо діє Закон України «Про цифровий контент та цифрові послуги», для відмови від договору через невідповідність платної послуги вимогам закону така невідповідність має бути істотною. Якщо виконавець вважає її неістотною, він має це довести. Заяву про відмову можна подати в електронній формі. Поверненню підлягають кошти за період невідповідності та за невикористаний передплачений період."
+          },
+          {
+            "type": "paragraph",
+            "text": "Виконавець має задовольнити передбачену цим законом вимогу про зменшення ціни або повернення коштів у розумний строк, але не пізніше ніж за 14 днів із дня отримання вимоги або заяви про відмову від договору. Кошти повертають без комісії тим самим способом, яким ви платили, якщо ви не домовилися про інший спосіб."
+          },
+          {
+            "type": "subheading",
+            "text": "Пробний період"
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо пропозиція доступна, з підтвердженим акаунтом PlanIt ви можете один раз розпочати безоплатний семиденний пробний період Orbit на Android, iOS або у вебверсії. Пробний період недоступний, якщо акаунт уже має Orbit, раніше мав пробний період чи підписку, має призупинену підписку, невирішену проблему з оплатою або незавершену покупку."
+          },
+          {
+            "type": "paragraph",
+            "text": "Сім діб відлічуються з моменту активації, і доступ завершується одночасно на всіх пристроях. Зміна платформи чи повторне встановлення застосунку не дає нового пробного періоду. Картка не потрібна. Пробний період завершується автоматично, і кошти не списуються."
+          },
+          {
+            "type": "paragraph",
+            "text": "Платну підписку оформлюють окремо: через Paddle у вебверсії, Apple на iOS або Google Play на Android, де є така пропозиція. Поки триває пробний період, оформити підписку можна лише у вебверсії. У застосунках для Android та iOS пропозиція може з’явитися після його завершення. Якщо оформити підписку під час пробного періоду, оплачений період почнеться одразу, а невикористані пробні дні до нього не додадуться. Якщо закрити форму без оплати, дата завершення пробного періоду не зміниться."
+          },
+          {
+            "type": "subheading",
+            "text": "Коли Orbit завершується"
+          },
+          {
+            "type": "paragraph",
+            "text": "Після завершення Orbit у вас залишаються розклади, завдання й доступ до наявних файлів. Автоматичне перепланування припиняється, а виконане повторюване завдання більше не створює наступного. Якщо ви перевищили безоплатний ліміт сховища, звільніть місце або поновіть Orbit, перш ніж завантажувати в хмару нові файли."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліміти ШІ"
+          },
+          {
+            "type": "paragraph",
+            "text": "Для помічника потрібен підтверджений акаунт. Стандартний ліміт становить 3 готові відповіді в безоплатній версії та 25 в Orbit. Для кожної версії 24 години відлічуються окремо від першої готової відповіді. Свій ліміт можна переглянути в застосунку. Запит може містити до п’яти повідомлень та описи щонайбільше п’яти файлів. PlanIt може надіслати його пізніше, зокрема у фоновому режимі. Якщо повідомлення опрацьовано окремо, кожна готова відповідь зараховується до ліміту. Відновлену відповідь не зараховують удруге. У режимі «Продиктувати й надіслати» текст надсилається без додаткового підтвердження. Перш ніж застосувати зміни, перевірте їх."
+          },
+          {
+            "type": "paragraph",
+            "text": "Для хмарного розпізнавання за один запит можна надіслати до п’яти зображень або один файл PDF чи DOCX. Загальний розмір не може перевищувати 15 МіБ, а у PDF може бути до 10 сторінок. Стандартні ліміти на 24 години становлять 3 запити для гостей, 10 для безоплатного акаунта та 20 для Orbit. Для пристрою теж є ліміт. Спроба з відхиленим або нечитабельним файлом може зарахуватися до ліміту. Введення розкладу вручну ліміту не витрачає."
+          },
+          {
+            "type": "paragraph",
+            "text": "Крім особистих, діють добові ліміти для однієї мережі, для всіх користувачів разом і для загальних витрат на ШІ. Якщо однією мережею користується багато людей, наприклад у школі чи гуртожитку, або попит високий, ми можемо відхилити запит, навіть якщо ви ще не вичерпали власного ліміту. Orbit цих спільних лімітів не збільшує. Така відмова не зменшує вашого особистого ліміту."
           }
         ]
       },
@@ -3647,11 +5901,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Вам заборонено вчиняти наведені нижче дії або допомагати іншій особі в їх вчиненні:"
+            "text": "Вам заборонено робити наведене нижче або допомагати в цьому іншій людині:"
           },
           {
             "type": "bullet",
-            "text": "використовувати Сервіс чи вміст усупереч закону, правам інших осіб або цим Умовам;"
+            "text": "користуватися Сервісом чи вмістом усупереч закону, правам інших людей або цим Умовам;"
           },
           {
             "type": "bullet",
@@ -3659,7 +5913,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "використовувати фото профілю чи ім’я, щоб показувати сексуальний вміст за участю неповнолітніх або інший незаконний, сексуальний, жорстокий чи ненависницький вміст, або надсилати неправдиві скарги на чуже фото;"
+            "text": "показувати у фото профілю чи імені сексуальний вміст за участю неповнолітніх або будь-який інший незаконний, сексуальний, насильницький чи ненависницький вміст або надсилати неправдиві скарги на чуже фото;"
           },
           {
             "type": "bullet",
@@ -3667,27 +5921,27 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "систематично перебирати чи вгадувати коди поширення, автоматизовано збирати дані Сервісу, обходити контроль доступу або досліджувати інфраструктуру без попереднього письмового дозволу;"
+            "text": "систематично перебирати чи вгадувати коди поширення, автоматизовано збирати дані Сервісу, обходити контроль доступу або досліджувати його інфраструктуру без попереднього письмового дозволу;"
           },
           {
             "type": "bullet",
-            "text": "завантажувати шкідливе програмне забезпечення чи код, незаконно отриманий вміст або матеріали, що порушують приватність, конфіденційність, права інтелектуальної власності чи інші права;"
+            "text": "завантажувати в хмару шкідливі програми чи код, незаконно отриманий вміст або матеріали, що порушують приватність, конфіденційність, права інтелектуальної власності чи інші права;"
           },
           {
             "type": "bullet",
-            "text": "перешкоджати роботі, перевантажувати, порушувати роботу або обходити обмеження Сервісу чи його постачальників;"
+            "text": "перевантажувати Сервіс чи системи його постачальників, заважати їхній роботі або порушувати її, а також обходити їхні обмеження;"
           },
           {
             "type": "bullet",
-            "text": "застосовувати автоматизовані засоби для зловмисного трафіку, рекламного шахрайства чи непропорційного навантаження;"
+            "text": "використовувати автоматизовані засоби для зловмисного трафіку, рекламного шахрайства чи непропорційного навантаження;"
           },
           {
             "type": "bullet",
-            "text": "здійснювати зворотну розробку або обходити технічний захист, крім випадків, прямо дозволених законом чи ліцензією відповідного стороннього компонента."
+            "text": "здійснювати зворотну розробку Сервісу або обходити його технічний захист, крім випадків, прямо дозволених законом чи ліцензією відповідного стороннього компонента."
           },
           {
             "type": "paragraph",
-            "text": "Добросовісні повідомлення про вразливості слід надсилати на planit.app.support@gmail.com до публічного розголошення. Наявність цього контакту сама по собі не надає дозволу на тестування."
+            "text": "Добросовісні повідомлення про вразливості надсилайте на planit.app.support@gmail.com, перш ніж оприлюднювати їх. Сама наявність цього контакту не дає дозволу на тестування."
           }
         ]
       },
@@ -3697,29 +5951,37 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми можемо додавати, змінювати, обмежувати, призупиняти або прибирати функції для вдосконалення Сервісу, виконання вимог безпеки чи законодавства, керування витратами або потужностями, а також у відповідь на зміни постачальників. Оновлення коду чи вмісту можуть поширюватися через магазини застосунків або Expo Application Services. Для подальшого використання онлайн-функцій може знадобитися оновлення."
+            "text": "Ми можемо додавати, змінювати, обмежувати, призупиняти або прибирати функції, щоб удосконалювати Сервіс, виконувати вимоги безпеки чи закону, керувати витратами або потужностями чи реагувати на зміни в постачальників. Оновлення коду чи вмісту можуть надходити через магазини застосунків або Expo Application Services. Щоб і далі користуватися онлайн-функціями, може знадобитися оновлення."
           },
           {
             "type": "paragraph",
-            "text": "Ми можемо встановлювати розумні обмеження типів і розміру файлів, сховища, кількості записів, строку поширення, сповіщень, трафіку чи пристроїв. Поточні технічні обмеження можуть змінюватися. Про істотні несприятливі зміни повідомлятимемо, коли це обґрунтовано можливо й передбачено законом."
+            "text": "У випадках, передбачених законом, ми повідомляємо про оновлення, потрібні для роботи Сервісу відповідно до договору, зокрема оновлення безпеки, і надаємо їх протягом строку надання послуги або довше, якщо цього вимагає закон."
           },
           {
             "type": "paragraph",
-            "text": "Ми не обіцяємо безстрокової роботи Сервісу, окремих функцій або сумісності з певним пристроєм чи операційною системою. У разі припинення Сервісу ми докладемо розумних зусиль, щоб повідомити про це та, де можливо, надати практичну можливість отримати вміст під контролем користувача."
+            "text": "Ми можемо встановлювати й змінювати обґрунтовані обмеження щодо типів і розміру файлів, обсягу сховища, кількості записів, строків поширення, сповіщень, трафіку та пристроїв. Про зміни, що погіршують умови користування Сервісом, повідомляємо завчасно, крім випадків, коли закон вимагає негайних дій або дозволяє їх з міркувань безпеки й вони справді необхідні. Обов’язкові вимоги до повідомлення діють у будь-якому разі."
+          },
+          {
+            "type": "paragraph",
+            "text": "Коли цього вимагає законодавство про захист прав споживачів, зміни вносимо без додаткової плати. Якщо зміна погіршує доступ до Сервісу або умови користування ним більше ніж незначною мірою, ми завчасно повідомляємо про суть зміни, дату, наслідки й ваші права у формі, яку можна зберегти. Ви можете безоплатно відмовитися від договору протягом 30 днів від отримання повідомлення або набрання зміною чинності, залежно від того, яка подія настане пізніше. Виняток можливий, якщо ви можете без доплати користуватися незміненою версією, що відповідає договору. Право на повернення коштів за невикористаний оплачений період зберігається у випадках, передбачених законом."
+          },
+          {
+            "type": "paragraph",
+            "text": "Ми не обіцяємо, що Сервіс, окремі функції чи підтримка певного пристрою або операційної системи існуватимуть безстроково. Якщо ми вирішимо закрити Сервіс, то завчасно повідомимо вас електронною поштою або в Сервісі й дамо час експортувати свій вміст, крім випадків, коли закон або серйозна загроза безпеці вимагає зупинити роботу негайно. Ваші законні права щодо оплаченого періоду зберігаються."
           }
         ]
       },
       {
-        "title": "12. Покладання на дані, сповіщення, синхронізація та резервні копії",
+        "title": "12. Перевірка даних, сповіщення, синхронізація та резервні копії",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "PlanIt — допоміжний інструмент, який не є офіційним визначальним джерелом інформації про навчання, роботу, подорожі, іспити, зустрічі, строки чи надзвичайні ситуації. Перевіряйте важливі відомості у відповідальної установи або особи. Не покладайтеся на push-сповіщення як на єдине нагадування про критично важливу подію."
+            "text": "PlanIt — допоміжний інструмент. Він не є офіційним чи визначальним джерелом відомостей про навчання, роботу, подорожі, іспити, зустрічі, строки чи надзвичайні ситуації. Важливі відомості перевіряйте у відповідальної установи чи людини. Не покладайтеся на push-сповіщення як на єдине нагадування про критично важливу подію."
           },
           {
             "type": "paragraph",
-            "text": "Локальні та хмарні дані можуть затримуватися, конфліктувати, втрачатися, дублюватися або пошкоджуватися через збої мережі, годинники й часові пояси пристроїв, непідтримувані версії, помилки, обмеження сховища, дії користувача, зміни доступу до акаунта чи сторонні збої. Зберігайте незалежні копії інформації, втрата якої може завдати шкоди. Перевіряйте імпортовані й поширені копії перед використанням."
+            "text": "Локальні та хмарні дані можуть надходити із запізненням, конфліктувати, втрачатися, дублюватися або пошкоджуватися. Причиною можуть бути збої мережі, годинники й часові пояси пристроїв, непідтримувані версії, помилки, обмеження сховища, дії користувачів, зміни доступу до акаунта та збої в третіх осіб. Зберігайте незалежні копії відомостей, втрата яких може завдати шкоди. Перевіряйте імпортовані й поширені копії, перш ніж користуватися ними."
           }
         ]
       },
@@ -3729,7 +5991,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Політика конфіденційності пояснює, як PlanIt обробляє персональні дані. Для обробки даних інших людей потрібна законна підстава. Обмеження з розділів 6 і 7 діють навіть за наявності додаткових заходів захисту. Якщо до ваших даних застосовуються спеціальні вимоги, оцініть ризики й забезпечте належний захист до початку роботи з PlanIt."
+            "text": "Політика конфіденційності пояснює, як PlanIt обробляє персональні дані. Щоб обробляти дані інших людей, вам потрібна законна підстава. Власні додаткові заходи захисту не скасовують обмежень із розділів 6 і 7. Якщо до ваших даних застосовуються спеціальні вимоги, оцініть ризики й забезпечте належний захист, перш ніж працювати з PlanIt."
           }
         ]
       },
@@ -3739,19 +6001,23 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ви можете будь-коли припинити користування PlanIt. Інструкції з видалення наведено на сторінці видалення акаунта. Видалення застосунку саме по собі не видаляє хмарний акаунт, а видалення хмарного акаунта не стирає віддалено локальні копії чи копії під контролем одержувачів."
+            "text": "Ви можете будь-коли припинити користуватися PlanIt. Інструкції з видалення наведено на сторінці видалення акаунта. Саме лише видалення застосунку не видаляє хмарного акаунта. Видалення хмарного акаунта не стирає віддалено локальних копій чи копій в одержувачів."
           },
           {
             "type": "paragraph",
-            "text": "Після перевірки особи й підтвердження видалення прийнятий запит блокує звичайний доступ до акаунта й запускає незворотне очищення. Сервер може продовжити роботу після закриття застосунку. Якщо до акаунта прив’язано Apple, сайт вимагає підтвердження через Apple. Коли така перевірка недоступна, застосунок дозволяє інший прив’язаний спосіб входу. У такому разі після видалення приберіть PlanIt у налаштуваннях акаунта Apple. Записи про видалення й прийняття запиту, журнали безпеки, справи про повернення коштів та інші винятки описано в Політиці конфіденційності. Підписку Orbit скасуйте окремо в продавця."
+            "text": "Після перевірки особи й підтвердження видалення прийнятий запит блокує звичайний доступ до акаунта та запускає незворотне очищення. Сервер може продовжувати його й після того, як ви закриєте застосунок. Якщо до акаунта прив’язано Apple, вебсайт вимагає підтвердження через Apple. У застосунку для такого акаунта також потрібна перевірка через Apple, якщо вона доступна на пристрої. Якщо перевірка через Apple у застосунку недоступна, можна підтвердити особу іншим раніше прив’язаним способом входу. У такому разі після видалення вилучіть PlanIt у налаштуваннях акаунта Apple. Записи про видалення та прийняття запиту, журнали безпеки, справи про повернення коштів та інші винятки описано в Політиці конфіденційності. Orbit скасуйте окремо в продавця."
           },
           {
             "type": "paragraph",
-            "text": "Ми можемо обмежити або призупинити доступ, коли це обґрунтовано необхідно через істотне порушення, загрозу безпеці, незаконну діяльність, вимогу постачальника чи закону, ризик для інших користувачів або серйозну операційну шкоду. У доречних випадках ми повідомимо про проблему й надамо можливість її усунути. Акаунт може бути припинено через неусунуте істотне порушення або якщо подальше надання послуг було б незаконним чи небезпечним."
+            "text": "Ми можемо обмежити або призупинити доступ, коли це обґрунтовано потрібно через істотне порушення, загрозу безпеці, незаконну діяльність, вимогу постачальника чи закону, ризик для інших користувачів або серйозну шкоду роботі Сервісу. Де це доречно, ми повідомляємо про проблему й даємо можливість її усунути. Ви можете попросити пояснити рішення, переглянути його та надати вам копію вашого вмісту. Ми можемо закрити акаунт через неусунуте істотне порушення або якщо надавати Сервіс далі було б незаконно чи небезпечно. Обмеження чи закриття акаунта не скасовує Orbit. Якщо не хочете платити далі, скасуйте поновлення в продавця. Ваші законні права щодо коштів за оплачений період, яким ви не змогли скористатися, зберігаються."
           },
           {
             "type": "paragraph",
-            "text": "Після припинення ваша ліцензія на використання Сервісу завершується. Положення, які за своєю природою мають зберігати чинність, зокрема про власність, законні ліцензії на залишкові копії вмісту, відмови від гарантій, обмеження відповідальності, вирішення спорів і набуті права, залишаються чинними."
+            "text": "Після припинення договору у випадках, передбачених законом, ви можете попросити нас надати вміст, який ви передали або створили під час користування Сервісом і який не є персональними даними. Коли цього вимагає закон, ми припиняємо використовувати такий вміст з урахуванням передбачених законом винятків. За відсутності законних підстав для відмови ми надаємо запитаний вміст безоплатно, у розумний строк і в поширеному машинозчитуваному форматі. Щоб не втратити вміст, попросіть копію до видалення акаунта. Про доступ до персональних даних ідеться в розділі 13 Політики конфіденційності."
+          },
+          {
+            "type": "paragraph",
+            "text": "Коли договір припиняється, завершується й ваша ліцензія на користування Сервісом. Положення, які за своєю природою мають діяти й далі, залишаються чинними. Серед них положення про власність, законні ліцензії на копії вмісту, що залишилися, відмову від гарантій, межі відповідальності, спори та права, які вже виникли."
           }
         ]
       },
@@ -3761,11 +6027,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "У максимально дозволених законом межах Сервіс надається «як є» та «за наявності». Ми не гарантуємо безперервної чи безпомилкової роботи, захисту від усіх загроз, сумісності з кожним пристроєм або відсутності втрати даних. Ми не гарантуємо точності вмісту, введеного користувачем або отриманого від третіх осіб."
+            "text": "У максимально дозволених законом межах Сервіс надається «як є» та «у міру доступності». Ми не гарантуємо, що він працюватиме без перерв і помилок, матиме захист від усіх загроз, буде сумісним із кожним пристроєм чи ніколи не втратить даних. Ми не гарантуємо точності даних від користувачів і третіх осіб чи результатів роботи ШІ. ШІ може помилятися, тому перевіряйте його чернетки, перш ніж покладатися на них."
           },
           {
             "type": "paragraph",
-            "text": "Деякі юрисдикції не дозволяють певних виключень гарантій. Ці Умови не виключають прямо наданої гарантії чи законної гарантії споживача, яку заборонено виключати."
+            "text": "Ви зберігаєте всі прямо надані гарантії та законні гарантії споживача, які за чинним для вас законодавством не можна виключити."
           }
         ]
       },
@@ -3775,15 +6041,23 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "У максимально дозволених законом межах PlanIt не відповідає за непрямі, супутні, спеціальні, показові (exemplary), штрафні (punitive) чи наслідкові збитки; втрату прибутку, можливостей, ділової репутації або даних; пропущені заняття, прийоми, зустрічі чи строки; а також шкоду, спричинену вмістом користувача, діями одержувачів, з’єднанням, конфліктами синхронізації, несправністю пристрою, сторонніми сервісами або подіями поза межами обґрунтованого контролю."
+            "text": "Наведені нижче винятки діють лише в межах, дозволених законом. PlanIt не відповідає за непрямі, супутні, спеціальні чи наслідкові збитки, відшкодування штрафного характеру (exemplary або punitive damages), втрату прибутку, можливостей, ділової репутації чи даних, а також за пропущені заняття, прийоми, зустрічі чи строки. Це також стосується шкоди, спричиненої вмістом користувачів, діями одержувачів, проблемами зі з’єднанням, конфліктами синхронізації, несправністю пристрою, сторонніми сервісами або подіями, на які ми не можемо обґрунтовано вплинути, як-от війна, відключення електроенергії чи збої зв’язку."
           },
           {
             "type": "paragraph",
-            "text": "Якщо закон дозволяє обмежувати відповідальність, сукупна відповідальність PlanIt у зв’язку із Сервісом не перевищуватиме суми, сплаченої вами безпосередньо за Сервіс протягом 12 місяців до події, що стала підставою вимоги, або більшої мінімальної суми, якої вимагає застосовне законодавство. Це обмеження не поширюється на відповідальність, яку закон не дозволяє обмежувати чи виключати, зокрема, де застосовно, за шахрайство, умисні неправомірні дії, грубу недбалість, смерть або тілесні ушкодження, спричинені недбалістю, чи порушення прав споживачів або прав на захист даних, від яких не можна відмовитися."
+            "text": "Якщо закон дозволяє обмежити відповідальність, загальна відповідальність PlanIt у зв’язку із Сервісом обмежується сумою, яку ви сплатили за Orbit протягом 12 місяців до події, що стала підставою для вашої вимоги. Враховуються всі платежі через Paddle, Apple і Google. Якщо закон встановлює вищу мінімальну суму, застосовується вона."
           },
           {
             "type": "paragraph",
-            "text": "У дозволених законом межах ви відповідаєте за збитки й обґрунтовані витрати, спричинені вашим незаконним вмістом, умисним зловживанням Сервісом або істотним порушенням прав іншої особи. Це не зобов’язує споживача відшкодовувати PlanIt збитки, спричинені власними неправомірними діями PlanIt, або брати на себе відповідальність, яку закон не дозволяє перекладати на користувача."
+            "text": "Ці винятки й обмеження не діють, якщо закон забороняє виключати або обмежувати відповідальність. Залежно від застосовного законодавства це стосується відповідальності за шахрайство, умисні неправомірні дії, грубу недбалість, смерть чи тілесні ушкодження через недбалість, а також за порушення прав споживачів або прав на захист даних, від яких не можна відмовитися."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо Сервіс не надано, він має недоліки або не відповідає опису, ви як споживач зберігаєте передбачене законом право вимагати усунення недоліків, зменшення ціни чи повернення коштів. Це стосується й безоплатних функцій, якщо закон надає вам такі права."
+          },
+          {
+            "type": "paragraph",
+            "text": "У межах закону ви відповідаєте за збитки й обґрунтовані витрати, спричинені вашим незаконним вмістом, умисним зловживанням Сервісом або істотним порушенням прав іншої людини. Це не зобов’язує споживача відшкодовувати PlanIt збитки, спричинені неправомірними діями самого PlanIt, або брати на себе відповідальність, яку закон не дозволяє перекладати на користувача."
           }
         ]
       },
@@ -3793,15 +6067,15 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ці Умови регулюються законодавством України без застосування колізійних норм. Такий вибір не позбавляє споживача обов’язкового захисту або доступу до судів, передбачених правом місця його звичайного проживання."
+            "text": "До цих Умов застосовується законодавство України без його колізійних норм. Такий вибір не позбавляє споживача обов’язкового захисту або доступу до суду, які передбачає право місця його звичайного проживання."
           },
           {
             "type": "paragraph",
-            "text": "Ви можете надіслати претензію на planit.app.support@gmail.com. Опишіть проблему й зазначте свою вимогу. Якщо звернення стосується платежу, вкажіть продавця, дату покупки й номер транзакції. Не надсилайте пароля чи повних реквізитів картки. Попереднє звернення до нас є добровільним і не обмежує передбачених законом прав відмовитися від договору, вимагати надання послуги, усунення недоліків, зменшення ціни чи повернення коштів, звернутися до органу захисту прав споживачів або до суду."
+            "text": "Претензію можна надіслати на planit.app.support@gmail.com. Опишіть проблему й зазначте свою вимогу. Якщо вона стосується платежу, вкажіть продавця, дату покупки й номер транзакції. Не надсилайте пароля чи повних даних картки. Спочатку звертатися до нас не обов’язково. Таке звернення не обмежує ваших законних прав відмовитися від договору, вимагати надання послуги, усунення недоліків, зменшення ціни чи повернення коштів, звернутися до органу захисту прав споживачів або до суду."
           },
           {
             "type": "paragraph",
-            "text": "Якщо певне положення не підлягає примусовому виконанню, його буде обмежено мінімально необхідною мірою, а решта положень залишатиметься чинною. Незабезпечення виконання положення не означає відмови від права вимагати його виконання. Ви не можете передавати права й обов’язки за цими Умовами без нашої згоди; ми можемо передати їх у межах законної реорганізації діяльності, якщо ваші права істотно не зменшаться."
+            "text": "Якщо певне положення не можна примусово виконати, воно обмежується лише настільки, наскільки потрібно, а решта положень залишається чинною. Якщо ми не вимагаємо виконати якесь положення, це не означає, що ми відмовилися від права вимагати цього. Ви не можете передавати права й обов’язки за цими Умовами без нашої згоди. Ми можемо передати їх під час законної реорганізації діяльності, якщо ваші права від цього не зменшаться. Про передання повідомимо заздалегідь."
           }
         ]
       },
@@ -3811,7 +6085,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми можемо переглядати Умови у зв’язку зі змінами Сервісу, законодавства, постачальників, безпеки чи господарської діяльності. Ми оновимо дату вище й додатково повідомимо про істотні зміни. Де цього вимагає закон, попросимо повторного прийняття. Зміни застосовуються на майбутнє; подальше користування після належного повідомлення означає згоду лише в дозволених законом межах."
+            "text": "Ми можемо змінювати Умови, коли змінюються Сервіс, законодавство, постачальники, потреби безпеки чи наша діяльність. Нову версію публікуємо на цій сторінці з новою датою та номером. Про істотні зміни повідомляємо до того, як вони почнуть діяти, ще щонайменше одним способом: на вебсайті, електронною поштою або в Сервісі. Зазначаємо, з якої дати вони діють. Якщо ви не згодні, можете розірвати договір до цієї дати. Якщо цього вимагає закон, просимо прийняти Умови знову. Зміни діють на майбутнє. Якщо ви й далі користуєтеся Сервісом після належного повідомлення, це означає згоду лише в межах, дозволених законом."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви не згодні зі зміною, можете припинити користуватися Сервісом, скасувати поновлення Orbit і видалити акаунт. Це не обмежує ваших законних прав на повернення коштів."
           }
         ]
       },
@@ -3821,11 +6099,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Надавач послуг — фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk."
+            "text": "Надавачем послуг є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk."
           },
           {
             "type": "paragraph",
-            "text": "Адреса реєстрації — 22115, Україна, Вінницька область, Хмільницький район (колишній Козятинський район), селище Бродецьке, вул. Гірська, буд. 2."
+            "text": "Адреса реєстрації: 22115, Україна, Вінницька область, Хмільницький район (колишній Козятинський район), селище Бродецьке, вул. Гірська, буд. 2."
           },
           {
             "type": "link",
@@ -3834,11 +6112,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Для звернень до підтримки, претензій і юридичних повідомлень пишіть на planit.app.support@gmail.com. Вебсайт: planitflow.com (https://planitflow.com)."
+            "text": "Щодо підтримки, претензій і юридичних повідомлень пишіть на planit.app.support@gmail.com. Вебсайт: planitflow.com (https://planitflow.com)."
           },
           {
             "type": "paragraph",
-            "text": "Якщо надано переклад, англійська версія має перевагу в дозволених законом межах, якщо в перекладі прямо не зазначено інше. Обов’язкові вимоги щодо місцевої мови та прав споживачів залишаються чинними."
+            "text": "Ці Умови доступні українською та англійською мовами. Якщо версії різняться, перевагу має англійська, коли це дозволяє закон, але споживач завжди може спиратися на вигіднішу для себе версію. Обов’язкові вимоги щодо мови та прав споживачів залишаються чинними."
           }
         ]
       }
@@ -3847,15 +6125,15 @@ export const LEGAL_DOCUMENTS_UK = {
   "cookies": {
     "slug": "cookies",
     "title": "Політика щодо файлів cookie та подібних технологій",
-    "navigationTitle": "Політика cookies",
+    "navigationTitle": "Політика cookie",
     "summary": "Ваш вибір коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "25 грудня 2026 року",
-    "version": "1.8",
-    "translationSourceHash": "48259352c52bee044ea1139f7f93ccc595fae60e028bba22df3ac51a746ee204",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "26 грудня 2026 року",
+    "version": "1.10",
+    "translationSourceHash": "1cc258fe9440fc228292b94d3b178832ba963150ebc7882ad85a7a7b8970436e",
     "type": "cookies",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 25 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
     "sourceFile": "content/legal/uk/cookies.mdx",
     "sections": [
       {
@@ -3864,27 +6142,27 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "PlanIt використовує суворо необхідне сховище браузера, щоб зберігати ваш вхід, запам’ятовувати налаштування, зберігати локальні розклади за вашим запитом, захищати Сервіс і кешувати вкладення, якими ви вирішили користуватися."
+            "text": "PlanIt зберігає в браузері ваші налаштування, локальні розклади, файли та кешовані копії вкладень. Частина записів потрібна для захисту Сервісу й збереження сеансу."
           },
           {
             "type": "bullet",
-            "text": "Firebase Analytics у вебверсії PlanIt необов’язкова. Вона не ініціалізується, доки ви не виберете «Дозволити аналітику»."
+            "text": "У вебверсії PlanIt аналітика необов’язкова. Firebase Analytics запускається, лише якщо ви виберете «Дозволити аналітику»."
           },
           {
             "type": "bullet",
-            "text": "Вибір «Відхилити аналітику» не обмежує доступ до основних функцій PlanIt. Кнопки прийняття та відмови показуються разом без попередньо вибраної згоди."
+            "text": "Якщо ви виберете «Відхилити аналітику», усі основні функції PlanIt залишаться доступними. Обидві кнопки показано одночасно. Жодної не вибрано заздалегідь."
           },
           {
             "type": "bullet",
-            "text": "Вибір щодо аналітики зберігається до 365 днів без унікального ідентифікатора згоди. Його можна будь-коли змінити через постійно доступні «Налаштування cookie» у вебверсії."
+            "text": "Ваш вибір діє до 365 днів. Унікального ідентифікатора згоди немає. Щоб змінити вибір у вебверсії, відкрийте «Налаштування cookie» (розділ 3). Коли ви відкликаєте згоду, вебверсія припиняє збирати аналітичні дані. Файли cookie, які Google Analytics уже встановив для спільного домену, можуть залишатися в браузері до закінчення строку дії або доки ви їх не видалите."
           },
           {
             "type": "bullet",
-            "text": "Сайт PlanIt planitflow.com запитує згоду окремо. Його Firebase Analytics працює лише на українській та англійській головних сторінках після вибору «Дозволити аналітику» на сайті, а змінити цей вибір можна через «Налаштування cookie» у футері сайту."
+            "text": "На вебсайті planitflow.com PlanIt окремо запитує вашу згоду. Firebase Analytics працює лише на українській та англійській головних сторінках і тільки після того, як ви виберете «Дозволити аналітику» на вебсайті. Щоб змінити вибір, відкрийте «Налаштування cookie» внизу сторінки вебсайту."
           },
           {
             "type": "bullet",
-            "text": "На юридичних сторінках PlanIt не вмикає аналітику. Форма видалення акаунта використовує Firebase і тимчасове сховище браузера, щоб підтвердити особу й перевірити, чи прийнято запит."
+            "text": "На сторінках із юридичними документами PlanIt не вмикає аналітику. У формі видалення акаунта Firebase і тимчасове сховище браузера потрібні, щоб підтвердити вашу особу й перевірити, чи прийняв PlanIt ваш запит."
           }
         ]
       },
@@ -3894,99 +6172,99 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ця Політика пояснює використання вебзастосунком і розміщеними сторінками PlanIt файлів cookies та пов’язаних технологій, що зберігають інформацію у браузері чи на пристрої або отримують до неї доступ. До них належать локальне й сеансове сховище, IndexedDB, кеш браузера, ідентифікатори SDK та тимчасовий стан автентифікації."
+            "text": "У цій Політиці пояснено, як вебверсія й сторінки, які розміщує PlanIt, зберігають і зчитують інформацію в браузері чи на пристрої. Політика охоплює файли cookie, локальне й сеансове сховища, IndexedDB, кеш браузера, ідентифікатори SDK і тимчасові дані для входу."
           },
           {
             "type": "paragraph",
-            "text": "Сайт planitflow.com і вебверсія app.planitflow.com зберігають ваш вибір окремо в локальному сховищі. Cookie основного домену можуть бути доступними й на його піддоменах. Згода на аналітику на одному сайті не вмикає її на іншому."
+            "text": "Вебсайт planitflow.com і вебверсія app.planitflow.com зберігають ваш вибір в окремих локальних сховищах. Згода діє лише там, де ви її надали. За замовчуванням Google Analytics установлює файли cookie для спільного домену planitflow.com. Якщо ви дозволили аналітику і на вебсайті, і у вебверсії, в обох випадках можуть використовуватися ті самі файли cookie."
           },
           {
             "type": "paragraph",
-            "text": "Володільцем персональних даних є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Звернення приймаємо на planit.app.support@gmail.com."
+            "text": "Володільцем персональних даних (контролером) є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Пишіть на planit.app.support@gmail.com."
           },
           {
             "type": "paragraph",
-            "text": "Ця Політика доповнює Політику конфіденційності. Остання описує персональні дані, які обробляє PlanIt, цілі й правові підстави, одержувачів, міжнародне передавання, строки зберігання, безпеку та ваші права. Серверні бази даних, журнали хостингу й файли у Firebase не є cookies браузера, хоча пов’язані запити можуть містити описані тут ідентифікатори."
+            "text": "Ця Політика доповнює Політику конфіденційності. У ній описано, які персональні дані обробляє PlanIt, з якою метою й на яких правових підставах, кому їх передає, зокрема за кордон, як довго зберігає та як захищає. Там також викладено ваші права. Серверні бази даних, журнали хостингу й файли у Firebase зберігаються окремо від cookie браузера. Запити до цих сервісів можуть містити описані тут ідентифікатори."
           }
         ]
       },
       {
-        "title": "2. Що таке cookies та подібні технології",
+        "title": "2. Що таке cookie та подібні технології",
         "kind": "section",
         "blocks": [
           {
             "type": "bullet",
-            "text": "Cookies — невеликі текстові значення, пов’язані з вебсайтом і збережені браузером. Власні cookies належать відвідуваному сайту, сторонні — іншому домену."
+            "text": "Файли cookie — це невеликі фрагменти тексту, які браузер зберігає для вебсайту. Власні cookie належать сайту, який ви відвідуєте, а сторонні — іншому домену."
           },
           {
             "type": "bullet",
-            "text": "Локальне сховище зберігає пари ключ–значення для вебджерела й зазвичай залишається після закриття браузера, доки сайт або користувач його не очистить."
+            "text": "Локальне сховище зберігає ключі та їхні значення окремо для кожного поєднання протоколу, домену й порту. Зазвичай записи залишаються й після закриття браузера, доки ви або сайт їх не видалите."
           },
           {
             "type": "bullet",
-            "text": "Сеансове сховище зазвичай обмежене поточною вкладкою чи сеансом браузера."
+            "text": "Сеансове сховище зазвичай діє до закриття вкладки або завершення сеансу браузера."
           },
           {
             "type": "bullet",
-            "text": "IndexedDB — база даних браузера для більших або структурованих записів, наприклад кешованих файлів і певного стану Firebase SDK."
+            "text": "IndexedDB — база даних у браузері для великих або структурованих записів, зокрема кешованих файлів і деяких даних Firebase SDK."
           },
           {
             "type": "bullet",
-            "text": "Кеш браузера може зберігати статичні файли застосунку для підвищення швидкодії. Роботу та строк дії кешу можуть визначати браузер і заголовки відповіді хостингу."
+            "text": "Кеш браузера може зберігати статичні файли застосунку, щоб він завантажувався швидше. Які файли залишаються в кеші та як довго, визначають браузер і заголовки відповідей сервісу хостингу."
           },
           {
             "type": "bullet",
-            "text": "Ідентифікатори SDK чи інсталяції — значення, створені постачальником програмного забезпечення для розрізнення інсталяцій застосунку або екземплярів браузера. Вони можуть виконувати функцію, подібну до cookies, навіть якщо не зберігаються у файлі cookie."
+            "text": "Ідентифікатори SDK чи інсталяції дають постачальникам програмного забезпечення змогу розрізняти інсталяції застосунку чи браузери. Такі ідентифікатори можуть виконувати ту саму функцію, що й файли cookie, навіть якщо зберігаються окремо."
           },
           {
             "type": "paragraph",
-            "text": "Правила конфіденційності можуть поширюватися на всі ці технології, а не лише на файли, буквально названі cookies."
+            "text": "Правила захисту даних можуть поширюватися на кожну з цих технологій незалежно від способу зберігання."
           }
         ]
       },
       {
-        "title": "3. Як працює згода у вебверсії",
+        "title": "3. Як працює згода у вебверсії та на вебсайті",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Якщо для браузера немає чинного вибору, необов’язкова Firebase Analytics залишається вимкненою, а повідомлення пропонує рівнозначні варіанти «Відхилити аналітику» та «Дозволити аналітику». Прокручування, закриття вкладки або подальше користування PlanIt не вважаються згодою. Попередньо вибраного дозволу на аналітику немає."
+            "text": "Якщо в браузері немає чинного запису про ваш вибір для вебверсії, Firebase Analytics залишається вимкненою. У повідомленні є два рівнозначні варіанти — «Відхилити аналітику» та «Дозволити аналітику». Жодного не вибрано заздалегідь. Прокручування сторінки, закриття вкладки чи подальше користування PlanIt не означає згоди."
           },
           {
             "type": "paragraph",
-            "text": "Якщо ви погоджуєтеся, PlanIt вмикає Firebase Analytics і сховище аналітики. Зберігання рекламних даних, використання даних для реклами й персоналізація реклами залишаються вимкненими в налаштуваннях згоди. У разі відмови під час першого відвідування PlanIt не запускає аналітику. Якщо ви відкличете згоду пізніше, PlanIt вимкне збір даних для відповідного сайту. Сховище для функцій, якими ви користуєтеся, продовжить працювати."
+            "text": "За вашою згодою PlanIt вмикає Firebase Analytics і дозволяє зберігати дані для аналітики. Зберігання рекламних даних, використання ваших даних для реклами та її персоналізація залишаються вимкненими. Якщо ви відмовитеся одразу, PlanIt не запустить аналітику. Якщо відкличете згоду згодом, PlanIt припинить збирати аналітичні дані там, де ви відкликали згоду. Сховище для функцій, якими ви користуєтеся, працюватиме й далі."
           },
           {
             "type": "paragraph",
-            "text": "Де застосовуються правила ЄС ePrivacy або британські Privacy and Electronic Communications Regulations, PlanIt отримує згоду до використання необов’язкових аналітичних технологій або доступу до них. Якщо аналітика також обробляє персональні дані за GDPR чи UK GDPR, відповідною правовою підставою є згода. Суворо необхідне сховище не ґрунтується на згоді на cookies; пов’язана обробка персональних даних може бути потрібною для надання замовленого Сервісу, захисту Сервісу та користувачів або виконання юридичних обов’язків, як описано в Політиці конфіденційності. Прийняття Умов PlanIt, створення акаунта чи вибір гостьового режиму не є згодою на аналітику."
+            "text": "Там, де діють правила ЄС ePrivacy або британські Privacy and Electronic Communications Regulations, PlanIt просить згоди, перш ніж зберігати чи зчитувати інформацію для необов’язкової аналітики. За GDPR та UK GDPR згода також є правовою підставою для обробки персональних даних із цією метою. Для суворо необхідного сховища згода на cookie не потрібна. Як пояснено в Політиці конфіденційності, ми можемо обробляти пов’язані персональні дані, якщо це потрібно, щоб надавати Сервіс на ваш запит, захищати Сервіс і його користувачів або виконувати вимоги закону. Прийняття Умов користування, створення акаунта чи користування гостьовим режимом не означають згоди на аналітику."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt зберігає вибір у planit_cookie_consent_v1 до 365 днів. Запис містить лише версію формату запису, прийняття або відхилення аналітики, час вибору та завершення його дії; він не містить ідентифікатора акаунта, електронної адреси, випадкового ідентифікатора згоди чи рекламного ідентифікатора. Якщо сховище браузера недоступне, вибір може діяти лише на поточній сторінці й потребувати повторення."
+            "text": "У вебверсії ваш вибір діє до 365 днів. Запис planit_cookie_consent_v1 містить лише версію формату, рішення про дозвіл чи відмову, час вибору й час закінчення його дії. У ньому немає ідентифікатора акаунта, електронної адреси, випадкового ідентифікатора згоди чи рекламного ідентифікатора. Якщо сховище браузера недоступне, вибір може діяти лише на відкритій сторінці. Під час наступного відвідування вам, можливо, доведеться вибрати ще раз."
           },
           {
             "type": "paragraph",
-            "text": "Згоду на аналітику можна будь-коли надати або відкликати через «Налаштування → Налаштування cookie» у вебверсії. Відкликання вимикає подальший збір аналітики PlanIt та запускає спробу видалити власні cookies Google Analytics, доступні поточному вебджерелу. Воно не стирає заднім числом законно зібрані записи, які вже є у Google; права на видалення й заперечення описано в Політиці конфіденційності."
+            "text": "Щоб надати чи відкликати згоду у вебверсії, увійдіть в акаунт або продовжте як гість. У налаштуваннях виберіть «Налаштування cookie» (на широкому екрані — «Файли cookie»). Відкликати згоду можна й без входу в акаунт чи гостьовий режим. Спершу експортуйте локальні розклади та збережіть потрібні файли, адже під час очищення даних сайту вони можуть зникнути. Потім очистьте дані сайту app.planitflow.com у браузері й перезавантажте сторінку. Якщо чинної згоди немає або ви її відкликали, вебверсія перевіряє назви доступних файлів cookie і намагається видалити аналітичні cookie для app.planitflow.com. Файли cookie для спільного домену planitflow.com, зокрема _ga і _ga_*, можуть залишатися до закінчення строку дії або доки ви їх не видалите (розділ 7). Відкликання згоди не стирає даних, які Google раніше зібрав на законних підставах. Про ваше право на видалення даних і право заперечувати проти обробки йдеться в Політиці конфіденційності."
           },
           {
             "type": "paragraph",
-            "text": "Сайт PlanIt показує подібне повідомлення на українській та англійській головних сторінках: «Відхилити аналітику» і «Дозволити аналітику» рівнозначні, попередньо вибраного варіанта немає. Вибір зберігається в planit-cookie-consent до 365 днів; запис містить лише прийняття чи відмову, версію формату та час вибору. Його можна будь-коли змінити через «Налаштування cookie» у футері сайту. Відкликання вимикає подальший збір аналітики сайту; воно не стирає заднім числом записи, які вже є у Google."
+            "text": "На українській та англійській головних сторінках вебсайту повідомлення пропонує два рівнозначні варіанти — «Відхилити аналітику» та «Дозволити аналітику». Жодного не вибрано заздалегідь. Вебсайт зберігає ваш вибір у записі planit-cookie-consent. Вибір діє до 365 днів. Запис містить лише ваше рішення, версію формату й час вибору. Щоб змінити рішення, відкрийте «Налаштування cookie» внизу сторінки вебсайту. Коли ви відкликаєте згоду, вебсайт припиняє збирати аналітичні дані. Він не видаляє раніше збережені файли cookie Google Analytics чи записи, які вже є в Google."
           }
         ]
       },
       {
-        "title": "4. Суворо необхідне сховище та сховище замовлених функцій",
+        "title": "4. Суворо необхідне сховище та зберігання даних для вибраних вами функцій",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Наведені технології забезпечують безпеку, автентифікацію, запам’ятовування вибору конфіденційності чи явно замовлені функції. Їх блокування може завершити вхід, видалити локальні розклади чи налаштування, перешкодити кешуванню вкладень або зробити частину Сервісу недоступною."
+            "text": "Ці технології захищають Сервіс, підтримують сеанс входу, зберігають ваш вибір щодо конфіденційності та забезпечують роботу вибраних вами функцій. Якщо їх заблокувати, сеанс може завершитися, локальні розклади й налаштування можуть зникнути, а вкладення можуть не зберігатися в кеші. Деякі функції можуть стати недоступними."
           },
           {
             "type": "tableRow",
             "cells": [
               "Технологія або ключ",
-              "Тип / сторона",
+              "Тип і власник",
               "Призначення",
               "Типовий строк"
             ]
@@ -3995,36 +6273,45 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "planit_cookie_consent_v1",
-              "Локальне сховище; власне",
-              "Запам’ятовує прийняття чи відмову, щоб PlanIt поважав вибір і не запитував повторно.",
-              "До 365 днів або до зміни вибору чи очищення даних сайту."
+              "Локальне сховище; вебверсія",
+              "Зберігає ваш вибір щодо аналітики, щоб вебверсія могла застосовувати його без повторного запиту.",
+              "Вибір діє до 365 днів, якщо ви не зміните його чи не очистите дані сайту раніше."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "firebase:authUser:*, firebaseLocalStorageDb / firebaseLocalStorage та пов’язаний стан Firebase Auth",
-              "Локальне сховище й IndexedDB; Google Firebase, що діє для PlanIt",
-              "Безпечно зберігає вхід між вкладками й перезапусками браузера та оновлює токени автентифікації. Суфікс ключа залежить від проєкту Firebase та екземпляра застосунку.",
-              "До явного виходу, видалення акаунта, анулювання SDK чи очищення даних сайту."
+              "Локальне сховище й IndexedDB; Google Firebase за дорученням PlanIt",
+              "Підтримує сеанс входу в різних вкладках і після перезапуску браузера та дає Firebase змогу поновлювати токени входу. Суфікс ключа залежить від проєкту Firebase й екземпляра застосунку.",
+              "До виходу з акаунта, його видалення, очищення даних сайту або завершення сеансу засобами SDK."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "guest_schedule, user_schedule_<uid>, app_device_settings, planit.appIcon",
-              "Локальне сховище вебверсії",
-              "Розклади, незавершені зміни, копії для відновлення, історія розпізнавання, мова, тема й іконка.",
-              "До заміни, видалення під час очищення чи очищення даних браузера. Після виходу локальні копії можуть залишитися."
+              "guest_schedule, user_schedule_<uid>",
+              "Локальне сховище; вебверсія",
+              "Локальні розклади, незбережені зміни, історія розпізнавання та копії для відновлення. До назв пов’язаних ключів додаються суфікси.mirror,.backup,.pending,.recovery,.recognition,.chunks.* та інші.",
+              "До заміни, видалення під час очищення або очищення даних сайту. Після виходу з акаунта локальні копії можуть залишитися на пристрої. Очищення даних акаунта не зачіпає даних гостьового режиму."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "app_device_settings, planit.appIcon",
+              "Локальне сховище; вебверсія",
+              "Вибрані мова, тема, інші налаштування пристрою та іконка застосунку.",
+              "Доки ви не зміните налаштування або не очистите дані сайту. Коли ви видаляєте акаунт у вебверсії, PlanIt намагається очистити налаштування пристрою. Вибір іконки зберігається."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_attachment_cache_v1 / attachments",
-              "IndexedDB; власне",
-              "Кешує двійкові дані вкладень, до яких звертається користувач, для ефективного перегляду й повторного доступу.",
-              "До заміни чи видалення запису кешу, очищення акаунта на поточному пристрої або очищення даних сайту."
+              "IndexedDB; вебверсія",
+              "Файли, збережені лише на пристрої, та копії відкритих вкладень. PlanIt також кешує файли, вибрані для помічника, ще до надсилання повідомлення. Якщо файл збережено лише на пристрої, у хмарі PlanIt його копії немає.",
+              "До видалення, заміни чи очищення даних сайту. Коли вкладення для помічника вже не потрібне, PlanIt намагається видалити його з кешу. Під час очищення даних акаунта PlanIt намагається видалити файли, які може пов’язати з цим акаунтом. Копії файлів, вибраних лише для помічника, можуть залишитися в кеші й після очищення даних акаунта."
             ]
           },
           {
@@ -4032,119 +6319,218 @@ export const LEGAL_DOCUMENTS_UK = {
             "cells": [
               "firebase-heartbeat-database / firebase-heartbeat-store",
               "IndexedDB; Google Firebase SDK",
-              "Зберігає обмежені відомості Firebase SDK і платформи та щоденні службові сигнали для заголовків запитів, сумісності й надійності роботи.",
-              "У черзі зберігається щонайбільше 30 щоденних записів; вони очищаються після передавання заголовків або очищення даних сайту."
+              "Для сумісності й надійної роботи Firebase SDK додає до заголовків запитів обмежені відомості про платформу й сам SDK та щоденні службові сигнали. Щоб перевірити роботу IndexedDB, SDK створює й одразу видаляє порожню базу даних validate-browser-context-for-indexeddb-analytics-module. Така перевірка не вмикає аналітику.",
+              "У черзі — до 30 щоденних записів. SDK видаляє їх після передавання в заголовках запитів. Очищення даних сайту також видаляє ці записи."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "Тимчасовий стан спливного вікна OAuth і технології сеансу постачальника",
-              "Локальне чи сеансове сховище або cookies постачальника; Firebase, Google чи Apple",
-              "Запобігає підробці запитів, пов’язує спробу входу чи приєднання акаунта та завершує автентифікацію Google або Apple, яку користувач активно розпочав.",
-              "Тимчасовий стан PlanIt/Firebase зазвичай діє протягом автентифікації. Cookies постачальника підпорядковуються його налаштуванням і політиці."
+              "firebase-app-check-database / firebase-app-check-store",
+              "IndexedDB; Google Firebase SDK",
+              "Короткостроковий токен допомагає перевірити, чи надходять запити до бази даних, сховища файлів і сервісу входу з вебверсії PlanIt. Для розпізнавання, помічника й панелі адміністратора вебверсія використовує окремі одноразові токени й не зберігає їх.",
+              "SDK створює базу даних на початку перевірки. Збережений токен діє до семи днів. База залишається, доки ви не очистите дані сайту."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "_GRECAPTCHA, rc::a, rc::c, _grecaptcha",
+              "Cookie, локальне й сеансове сховище google.com; _grecaptcha у локальному сховищі вебверсії; Google reCAPTCHA Enterprise",
+              "Google оцінює ризик запиту, щоб відрізнити дії людини від автоматизованого трафіку. Ця перевірка безпеки не залежить від вашого вибору щодо аналітики.",
+              "Файл cookie зазвичай діє близько 180 днів. Запис rc::a може залишатися до очищення даних google.com, а rc::c — до завершення сеансу вкладки. Запис _grecaptcha може залишатися до очищення даних app.planitflow.com."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "Тимчасові дані вікна OAuth та засоби підтримання сеансу в постачальника",
+              "Локальне чи сеансове сховище або cookie постачальника; Firebase, Google чи Apple",
+              "Захищає від підроблених запитів і пов’язує відповідь Google чи Apple з вашою спробою входу або прив’язування акаунта, щоб завершити автентифікацію.",
+              "PlanIt і Firebase зазвичай зберігають тимчасові дані лише під час входу. Строк дії файлів cookie постачальника залежить від його налаштувань і політики."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit-cookie-consent",
-              "Локальне сховище; власне (сайт)",
-              "Запам’ятовує вибір щодо аналітики сайту, щоб сайт його поважав і не запитував повторно.",
-              "До 365 днів або до зміни вибору чи очищення даних сайту."
+              "Локальне сховище; вебсайт",
+              "Зберігає ваш вибір щодо аналітики, щоб вебсайт міг застосовувати його без повторного запиту.",
+              "Вибір діє до 365 днів, якщо ви не зміните його чи не очистите дані сайту раніше."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "theme, planit:locale та cookie NEXT_LOCALE",
-              "Локальне сховище та власний cookie (сайт)",
-              "Запам’ятовують вибрані на сайті тему й мову.",
-              "До зміни вибору чи очищення даних сайту; NEXT_LOCALE діє до 365 днів."
+              "Локальне сховище й власний cookie; вебсайт",
+              "Пам’ятають тему та мову, які ви вибрали на вебсайті.",
+              "Доки ви їх не зміните чи не очистите дані сайту. NEXT_LOCALE діє до 365 днів."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_installation_id_v1",
-              "Локальне сховище вебверсії",
+              "Локальне сховище; вебверсія",
               "Випадковий ідентифікатор для реєстрації пристрою й захисту сеансів.",
-              "До очищення сховища або заміни ідентифікатора. Може залишатися після виходу."
+              "До очищення даних сайту або заміни ідентифікатора. Може залишатися після виходу з акаунта чи його видалення."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_recognition_installation",
+              "Локальне сховище; вебверсія",
+              "Окремий випадковий ідентифікатор, за яким обмежують кількість запитів на хмарне розпізнавання.",
+              "До очищення даних сайту. Може залишатися після видалення акаунта."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_legal_acceptance_v1:*",
-              "Локальне сховище вебверсії",
-              "Версії Умов користування та Політики конфіденційності, мова й час підтвердження.",
+              "Локальне сховище; вебверсія",
+              "Версія Умов користування, які ви прийняли, версія Політики конфіденційності, ознайомлення з якою ви підтвердили, мова й час підтвердження.",
               "Початкове підтвердження діє 24 години. Записи для акаунта й гостьового режиму можуть залишатися до заміни чи очищення."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
+              "planit_ai_adult_v1:*",
+              "Локальне сховище; вебверсія",
+              "Дати й час підтвердження того, що вам виповнилося 18 років, або відкликання цього підтвердження.",
+              "До очищення даних акаунта на цьому пристрої або очищення даних сайту."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "task_assistant:*",
+              "Локальне сховище; вебверсія",
+              "Повідомлення й відповіді в чатах, ненадісланий текст (зокрема надиктований), чернетки, запити в черзі, відомості про файли й уривки з них, скорочення назв предметів, налаштування та дані для скасування змін. Для кожного акаунта й розкладу записи зберігаються окремо.",
+              "До видалення чи заміни відповідного запису, очищення даних акаунта на цьому пристрої або очищення даних сайту. Скасування запиту в черзі припиняє подальші спроби надсилання. Повідомлення залишається в історії чату."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "weekly_plan:*",
+              "Локальне сховище; вебверсія",
+              "Тижневі плани для акаунта чи гостьового режиму, зокрема вільні й зайняті години та час, відведений на завдання.",
+              "До заміни, видалення під час очищення або очищення даних сайту. Очищення даних акаунта не зачіпає даних гостьового режиму."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_local_notifications_v1, planit_notification_feed_v1",
+              "Локальне сховище; вебверсія",
+              "Центр сповіщень показує майбутні події й до 200 подій за останні сім днів. PlanIt також може зберігати час останнього оновлення нагадувань. Сама вебверсія нагадувань не надсилає.",
+              "Записи оновлюються під час перерахунку нагадувань. Вони видаляються після виходу з акаунта, зміни акаунта, очищення даних сайту чи завершення очищення даних акаунта на цьому пристрої."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "task_view_preferences:*, schedule_export_preferences:*",
+              "Локальне сховище; вебверсія",
+              "Розклади, вибрані в розділі «Завдання», фільтри та порядок сортування завдань і параметри експорту розкладу.",
+              "До зміни чи скидання параметрів, очищення даних сайту або завершення очищення даних акаунта на цьому пристрої. Налаштування гостьового режиму можуть залишатися до очищення даних сайту."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_background:*",
+              "Локальне сховище; вебверсія",
+              "Вибрані вами фонові фото, зменшені приблизно до 1,5 МБ або менше.",
+              "Доки ви не приберете фото, до очищення даних акаунта на цьому пристрої або очищення даних сайту."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_premium_until:*, planit_purchase_pending:*, planit_premium_notice:*",
+              "Локальне сховище; вебверсія",
+              "Підтвердження доступу до Orbit для роботи без інтернету, строк очікування перевірки покупки й позначка про останнє показане сповіщення Orbit.",
+              "Підтвердження доступу без інтернету й запис про очікування перевірки покупки діють до 24 годин. Самі записи можуть залишатися довше, до заміни або очищення."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
+              "planit_pending_account_cleanup:*",
+              "Локальне сховище; вебверсія",
+              "Випадковий номер підтвердження або позначка про те, що сервер прийняв запит на видалення акаунта. За цим записом вебверсія може продовжити перерване очищення даних на пристрої.",
+              "До завершення очищення або очищення даних сайту."
+            ]
+          },
+          {
+            "type": "tableRow",
+            "cells": [
               "planit_shared_schedule_import_v1",
-              "Локальне сховище вебверсії",
-              "Код поширення, етап та параметри імпорту для продовження після входу.",
-              "Діє 24 години. Видаляється після завершення, скасування, виявлення спливу строку або очищення."
+              "Локальне сховище; вебверсія",
+              "Код поширення, ідентифікатор копії, час створення запису, етап і параметри для продовження імпорту. Коли відомо, куди імпортувати розклад, запис містить також ідентифікатор акаунта або позначку гостьового режиму.",
+              "Запис діє 24 години. PlanIt видаляє його після завершення чи скасування імпорту, коли виявляє, що строк дії минув, або під час очищення."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit-web-auth-redirect, planit.ownerSession",
-              "Сеансове сховище вебверсії",
-              "Повернення після перенаправлення для входу або облік акаунта й часу входу адміністратора.",
-              "До очищення під час відповідної дії або завершення сеансу вкладки."
+              "Сеансове сховище; вебверсія",
+              "Для перенаправлення до Google або Apple зберігаються назва постачальника, час і дія (вхід, прив’язування акаунта або повторне підтвердження особи). Для адміністратора — ідентифікатор акаунта й час входу.",
+              "Запис про перенаправлення діє 10 хвилин. Обидва записи можуть залишатися, доки застосунок не видалить їх або не завершиться сеанс вкладки."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit-delete-redirect, planit-delete-receipt",
-              "Сеансове сховище сайту",
-              "Позначка часу перенаправлення й випадковий номер для перевірки запиту на видалення. Форма тримає сеанс Firebase у пам’яті.",
-              "Перенаправлення діє 10 хвилин. Номер запиту може залишатися до підтвердження, очищення або завершення сеансу вкладки."
+              "Сеансове сховище; вебсайт",
+              "Час перенаправлення й випадковий номер підтвердження для перевірки стану запиту на видалення. Форма зберігає сеанс Firebase в оперативній пам’яті.",
+              "Запис про перенаправлення діє 10 хвилин. Номер підтвердження може залишатися, доки не з’ясується стан запиту, не буде видалено номер або не завершиться сеанс вкладки."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "planit_orbit_refund_return",
-              "Сеансове сховище вебверсії",
-              "Час закінчення строку для повторного відкриття форми повернення коштів після переходу до Paddle.",
+              "Сеансове сховище; вебверсія",
+              "Час, до якого форму повернення коштів можна відкрити знову після повернення з Paddle.",
               "Діє 30 хвилин. Видаляється після зчитування або завершення сеансу вкладки."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
-              "Кеш статичних ресурсів і мережевих даних",
-              "Кеш браузера; власний / Firebase Hosting",
-              "Ефективно завантажує код, стилі, шрифти та зображення застосунку й забезпечує звичайну вебдоставку.",
-              "Визначається заголовками відповідей, політикою кешу браузера, нестачею місця або ручним очищенням."
+              "Кеш статичних файлів і мережевих даних",
+              "Кеш браузера; PlanIt і Firebase Hosting",
+              "Зберігає в кеші код, стилі, шрифти й зображення, щоб сторінки завантажувалися швидше.",
+              "Залежить від заголовків відповідей, налаштувань кешу в браузері, наявності вільного місця й того, коли ви очищаєте кеш."
             ]
           },
           {
             "type": "paragraph",
-            "text": "PlanIt налаштовує Cloud Firestore у вебверсії з кешем в оперативній пам’яті та не вмикає постійний офлайн-кеш Firestore. Окреме сховище розкладів і вкладень PlanIt описано в таблиці вище."
+            "text": "Ключі із закінченням:* можуть містити ідентифікатор вашого акаунта. У вебверсії кеш Cloud Firestore зберігається лише в оперативній пам’яті. PlanIt не вмикає постійний офлайн-кеш Firestore, а для розкладів і вкладень використовує сховища, зазначені в таблиці."
           },
           {
             "type": "paragraph",
-            "text": "Для хмарного розпізнавання та ШІ-помічника на пристрої фіксуються дати й час, коли ви підтвердили, що вам виповнилося 18 років, або відкликали це підтвердження. Переглянути історію та відкликати підтвердження можна в налаштуваннях акаунта. Історія зберігається окремо для кожного акаунта до очищення локальних даних. Для гостей вибір діє в межах сеансу. Записи про запити на сервері мають окремі строки зберігання. Відкликання підтвердження віку не повертає вже надісланих даних."
+            "text": "Для розпізнавання та помічника пристрій зберігає окремо для кожного акаунта дати й час, коли ви підтвердили, що вам виповнилося 18 років, або відкликали підтвердження. Переглянути історію та відкликати підтвердження можна в налаштуваннях акаунта. Історія зберігається до очищення локальних даних. У гостьовому режимі підтвердження діє протягом сеансу. Для записів про запити на сервері діють окремі строки зберігання. Відкликання підтвердження не скасовує вже здійсненого передавання даних."
           },
           {
             "type": "paragraph",
-            "text": "У локальному сховищі також є тижневі плани (weekly_plan:*), повідомлення, чернетки й черга запитів помічника (task_assistant:*), історія підтверджень віку (planit_ai_adult_v1:*), фонові фото, параметри експорту й підтвердження для завершення очищення акаунта (planit_pending_account_cleanup:*). Вони можуть залишатися до відповідного очищення, заміни чи видалення вручну. Офлайн-доступ до Orbit і незавершені перевірки покупки можуть діяти до 24 годин. Сплив строку дії не завжди означає стирання запису."
+            "text": "Після закінчення строку дії запис може залишатися в браузері до заміни, видалення під час очищення або видалення вручну."
           },
           {
             "type": "paragraph",
-            "text": "PlanIt автоматично зберігає на цьому пристрої останні 10 результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму. Вихідні файли в історію не потрапляють. Окремі результати можна видалити у вікні розпізнавання. Нові результати замінюють найстаріші."
+            "text": "PlanIt автоматично зберігає на цьому пристрої до 10 останніх результатів хмарного розпізнавання окремо для кожного акаунта й гостьового режиму. Вихідних файлів в історії немає. Ви можете видалити окремі результати у вікні розпізнавання. Коли історія заповниться, нові результати замінюватимуть найстаріші."
           },
           {
             "type": "paragraph",
-            "text": "Для обмеження кількості запитів на хмарне розпізнавання використовується окремий випадковий ідентифікатор (planit_recognition_installation). Він може залишатися до очищення даних сайту. Для перевірки запитів на розпізнавання, звернень до помічника й адміністративних дій Firebase App Check використовує в браузері Google reCAPTCHA Enterprise. Перевірка доступного ліміту може запустити перевірку браузера до надсилання вмісту. Google може використовувати технічні дані браузера й захисні cookie незалежно від вашого вибору щодо аналітики."
+            "text": "Для захисту вебверсії PlanIt сервіс Firebase App Check використовує в браузері Google reCAPTCHA Enterprise. Він перевіряє запити на розпізнавання, до помічника й до панелі адміністратора. Перевірка може початися ще до надсилання вмісту, коли застосунок з’ясовує залишок ліміту. Незалежно від вашого вибору щодо аналітики Google може використовувати для перевірки технічні дані браузера й захисні cookie. Браузер завантажує reCAPTCHA з www.google.com і може надіслати також інші збережені файли cookie Google. Google обробляє ці дані за нашим дорученням, щоб запобігати шахрайству й зловживанням."
           }
         ]
       },
@@ -4154,17 +6540,21 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Після згоди вебверсія передає назви екранів до Firebase Analytics. PlanIt вимикає автоматичну реєстрацію першого перегляду, вказує основну адресу вебверсії замість адреси відкритої сторінки й залишає поле попередньої адреси порожнім. Події перегляду екранів не містять тексту розкладу, кодів поширення, файлів, паролів чи токенів входу. Google також може обробляти дані сеансу й активності, відомості про браузер і пристрій, час, ідентифікатори й приблизне місцезнаходження за IP-адресою."
+            "text": "За вашою згодою вебверсія надсилає до Firebase Analytics назви екранів. PlanIt вимикає автоматичний запис першого перегляду сторінки, указує основну адресу вебверсії замість адреси відкритої сторінки й залишає поле попередньої адреси порожнім. Події перегляду екранів, які надсилає PlanIt, не містять тексту розкладу, кодів поширення, файлів, паролів чи токенів входу. Google також може обробляти дані про сеанси й дії, відомості про браузер і пристрій, час подій, ідентифікатори та приблизне місцезнаходження за IP-адресою."
           },
           {
             "type": "paragraph",
-            "text": "На сайті аналітика працює за окремою згодою лише на українській та англійській головних сторінках. Під час автоматичної реєстрації переглядів до Google можуть надходити адреса сторінки, параметри запиту й адреса попередньої сторінки. Три додаткові події фіксують призначення й розташування кнопки для вебверсії, Android або iOS (cta_click), вибрану демонстрацію (demo_interaction) і відкрите запитання (faq_open). Для цих подій дозволені лише наперед визначені значення. Введений у демонстрації текст до них не входить. На сторінках юридичних документів і керування акаунтом на сайті PlanIt не вмикає аналітику."
+            "text": "На вебсайті аналітика працює за окремою згодою лише на українській та англійській головних сторінках. Під час автоматичного запису переглядів Google може отримати адресу сторінки, параметри запиту й адресу попередньої сторінки. Ще три події фіксують, куди веде й де розташована кнопка переходу до вебверсії або застосунку для Android чи iOS (cta_click), якою демоверсією ви скористалися (demo_interaction) і яке запитання відкрили (faq_open). Ці три події містять лише наперед визначені значення. Введений у демоверсії текст до них не потрапляє. Як і у вебверсії, Google може обробляти дані про сеанси й дії, відомості про браузер і пристрій, час подій, ідентифікатори та приблизне місцезнаходження за IP-адресою. На сторінках вебсайту з юридичними документами й на сторінках акаунта PlanIt не вмикає аналітику."
+          },
+          {
+            "type": "paragraph",
+            "text": "У таблиці нижче наведено строки зберігання даних у браузері. У Google Analytics строк зберігання даних про звичайні події становить 2 місяці, а даних користувачів і подій, позначених як ключові, — 14 місяців. Кожна нова подія поновлює відлік 14 місяців лише для ідентифікатора користувача. На стандартні зведені звіти ці строки не поширюються."
           },
           {
             "type": "tableRow",
             "cells": [
               "Технологія або ключ",
-              "Тип / сторона",
+              "Тип і власник",
               "Призначення",
               "Типовий строк"
             ]
@@ -4173,18 +6563,18 @@ export const LEGAL_DOCUMENTS_UK = {
             "type": "tableRow",
             "cells": [
               "_ga",
-              "Власний cookie; Google Analytics for Firebase",
-              "Розрізняє користувачів браузера для аналітичних вимірювань.",
-              "За замовчуванням Google — до 2 років; обмеження браузера можуть скоротити строк."
+              "Власний cookie для домену planitflow.com; Google Analytics for Firebase",
+              "Дає змогу розрізняти користувачів браузера для цілей аналітики.",
+              "За замовчуванням — 2 роки. Повторне відвідування за чинної згоди може поновити цей строк. Браузер може його скоротити, наприклад до 400 днів у Chrome. Після відкликання згоди файли cookie спільного домену можуть залишатися до закінчення строку дії або доки ви їх не видалите."
             ]
           },
           {
             "type": "tableRow",
             "cells": [
               "_ga_<container-id>",
-              "Власний cookie; Google Analytics for Firebase",
-              "Зберігає стан сеансу Analytics для налаштованого контейнера вимірювання.",
-              "За замовчуванням Google — до 2 років; обмеження браузера можуть скоротити строк."
+              "Власний cookie для домену planitflow.com; Google Analytics for Firebase",
+              "Зберігає стан сеансу аналітики для відповідного контейнера вимірювання.",
+              "Строк дії, можливість поновлення та зберігання після відкликання згоди такі самі, як для _ga."
             ]
           },
           {
@@ -4192,13 +6582,13 @@ export const LEGAL_DOCUMENTS_UK = {
             "cells": [
               "firebase-installations-database / firebase-installations-store",
               "IndexedDB; Google Firebase",
-              "Зберігає ідентифікатор інсталяції Firebase та стан токенів для Analytics SDK.",
-              "Зберігається, доки життєвий цикл Firebase не видалить чи оновить запис, користувач не очистить дані сайту або браузер не видалить їх через нестачу місця."
+              "Зберігає ідентифікатор інсталяції Firebase, токени автентифікації й оновлення цієї інсталяції та їхній стан для SDK аналітики.",
+              "Відкликання згоди саме по собі не видаляє запису. Він залишається, доки Firebase не видалить або не оновить його, ви не очистите дані сайту чи браузер не видалить запис, щоб звільнити місце."
             ]
           },
           {
             "type": "paragraph",
-            "text": "Google чи браузер можуть змінити технічну назву cookie або обмежити строк його дії. PlanIt переглядатиме цей перелік під час змін конфігурації SDK. PlanIt навмисно не завантажує вебверсію AdMob або тег Google Ads, а налаштування згоди вебаналітики залишають ad_storage, ad_user_data й ad_personalization забороненими."
+            "text": "Google може змінювати назви файлів cookie, а Google або браузер — обмежувати строк їхньої дії. Коли ми змінюємо конфігурацію SDK, то переглядаємо й цей перелік. У вебверсії та на вебсайті PlanIt не завантажує AdMob чи тег Google Ads. У налаштуваннях згоди на вебаналітику для ad_storage, ad_user_data та ad_personalization завжди встановлено значення «заборонено»."
           }
         ]
       },
@@ -4208,15 +6598,15 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Для показу ціни Orbit сайт може надіслати запит до Paddle без cookie й адреси попередньої сторінки. Paddle отримує IP-адресу, ідентифікатор ціни та кількість. Сайт може повторно використати ціну з пам’яті протягом п’яти хвилин. Для показу пропозицій та оформлення підписки вебверсія використовує RevenueCat. У ній вимкнено події аналітики RevenueCat й автоматичний збір рекламних міток. Paddle може використовувати власні cookie для оплати та захисту порталу. Ці функції працюють незалежно від згоди на аналітику. Докладніше в Політиці конфіденційності Paddle (https://www.paddle.com/legal/privacy)."
+            "text": "Щоб показати ціну Orbit, вебсайт може звернутися до Paddle без передавання cookie й адреси сторінки, яку ви переглядаєте. Paddle отримує вашу IP-адресу, технічні дані запиту, ідентифікатор ціни та кількість. Вебсайт може повторно використовувати ціну з пам’яті протягом п’яти хвилин. У вебверсії PlanIt показує пропозиції та оформлює підписки через RevenueCat. Аналітичні події RevenueCat та автоматичний збір рекламних міток вимкнено. Paddle може використовувати власні файли cookie для оплати й захисту порталу. На своїх сторінках Paddle може застосовувати й інші cookie, зокрема для аналітики чи маркетингу, і запитує згоду, якщо цього вимагає закон. Ці сервіси працюють незалежно від вашого вибору щодо аналітики PlanIt. Докладніше про це йдеться в Політиці конфіденційності Paddle (https://www.paddle.com/legal/privacy)."
           },
           {
             "type": "paragraph",
-            "text": "Коли ви самі відкриваєте вхід через Google або Apple, домен постачальника може читати чи встановлювати власні cookies або подібні технології для автентифікації, запобігання шахрайству, запам’ятовування налаштувань постачальника й захисту сеансу. PlanIt не може перелічити чи контролювати всі cookies, які вже є у вашому сеансі Google або Apple; вони підпорядковуються політиці постачальника:"
+            "text": "У мобільних браузерах і Safari вебверсія одразу після відкриття завантажує з apis.google.com скрипт для входу через Google, ще до вибору способу входу. У цих браузерах скрипт може завантажитись і на вебсайті, коли ви відкриваєте сторінку для підтвердження чи зміни електронної адреси або скидання пароля. Google отримує вашу IP-адресу й технічні дані браузера. Браузер також може надіслати раніше збережені файли cookie Google. Якщо ви входите через Google або Apple, постачальник може зчитувати чи встановлювати власні файли cookie на своєму домені або застосовувати подібні технології для підтвердження вашої особи, запобігання шахрайству, збереження налаштувань і захисту сеансу. PlanIt не може перелічити чи контролювати всі файли cookie, які вже є у вашому сеансі Google або Apple. До них застосовуються політики відповідних постачальників."
           },
           {
             "type": "bullet",
-            "text": "Як Google використовує cookies (https://policies.google.com/technologies/cookies);"
+            "text": "Як Google використовує файли cookie (https://policies.google.com/technologies/cookies);"
           },
           {
             "type": "bullet",
@@ -4224,57 +6614,69 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Політика конфіденційності Apple (https://www.apple.com/legal/privacy/);"
+            "text": "Політика конфіденційності Apple (https://www.apple.com/legal/privacy/en-ww/);"
           },
           {
             "type": "bullet",
-            "text": "Конфіденційність і безпека у Firebase (https://firebase.google.com/support/privacy);"
+            "text": "Конфіденційність і безпека Firebase (https://firebase.google.com/support/privacy);"
           },
           {
             "type": "bullet",
-            "text": "Використання cookies у Google Analytics (https://support.google.com/analytics/answer/11397207)."
+            "text": "Використання файлів cookie в Google Analytics (https://support.google.com/analytics/answer/11397207);"
+          },
+          {
+            "type": "bullet",
+            "text": "Як Google використовує інформацію із сайтів і застосунків, які користуються його послугами (https://policies.google.com/technologies/partner-sites)."
           },
           {
             "type": "paragraph",
-            "text": "Посилання в розкладі, створене користувачем, може відкрити незалежний сторонній сайт. Він може використовувати власні cookies і не контролюється PlanIt. Перевірте призначення перед продовженням."
+            "text": "Посилання в розкладах можуть вести на сторонні вебсайти. Вони можуть установлювати власні файли cookie, які PlanIt не контролює. Перед переходом перевірте, куди веде посилання."
           }
         ]
       },
       {
-        "title": "7. Керування сховищем браузера та його очищення",
+        "title": "7. Як керувати сховищем браузера та очищати його",
         "kind": "section",
         "blocks": [
           {
             "type": "subheading",
-            "text": "Зміна вибору аналітики PlanIt"
+            "text": "Змінити вибір щодо аналітики у вебверсії"
           },
           {
             "type": "bullet",
-            "text": "Відкрийте вебзастосунок PlanIt."
+            "text": "Відкрийте вебверсію PlanIt і ввійдіть в акаунт або продовжте як гість."
           },
           {
             "type": "bullet",
-            "text": "Відкрийте «Налаштування → Налаштування cookie»."
+            "text": "Відкрийте «Налаштування» й виберіть «Налаштування cookie». На широкому екрані цей пункт називається «Файли cookie»."
           },
           {
             "type": "bullet",
-            "text": "Виберіть «Дозволити аналітику» або «Відхилити аналітику». Новий вибір діє для подальшого збору в цьому профілі браузера."
+            "text": "Виберіть «Дозволити аналітику» або «Відхилити аналітику». Вибір стосується подальшого збору аналітичних даних у вебверсії й діє в цьому профілі браузера."
           },
           {
             "type": "subheading",
-            "text": "Зміна вибору аналітики сайту"
+            "text": "Змінити вибір щодо аналітики на вебсайті"
           },
           {
             "type": "bullet",
-            "text": "Відкрийте сайт PlanIt planitflow.com."
+            "text": "Відкрийте вебсайт PlanIt planitflow.com."
           },
           {
             "type": "bullet",
-            "text": "Виберіть «Налаштування cookie» у футері."
+            "text": "Виберіть «Налаштування cookie» внизу сторінки."
           },
           {
             "type": "bullet",
-            "text": "Виберіть «Дозволити аналітику» або «Відхилити аналітику». Новий вибір діє для подальшого збору на сайті в цьому профілі браузера."
+            "text": "Виберіть «Дозволити аналітику» або «Відхилити аналітику». Вибір діє для подальшого збору аналітичних даних на вебсайті в цьому профілі браузера."
+          },
+          {
+            "type": "subheading",
+            "text": "Видалити збережені cookie Google Analytics"
+          },
+          {
+            "type": "paragraph",
+            "text": "Після відкликання згоди спільні файли cookie можуть залишитися. Щоб вимкнути аналітику в обох місцях, відхиліть її окремо у вебверсії й на вебсайті. Щоб видалити файли cookie, у налаштуваннях браузера відкрийте розділ cookie та даних сайтів, знайдіть planitflow.com і видаліть файли, назви яких починаються з _ga. Якщо браузер дозволяє очистити лише всі дані сайту разом, спочатку експортуйте розклади та збережіть потрібні файли. Під час очищення можуть зникнути локальні й гостьові розклади та файли, збережені лише на цьому пристрої. Щоб також видалити локальні копії ідентифікаторів інсталяції Firebase, очистьте окремо дані app.planitflow.com і planitflow.com. Це також видалить збережені рішення щодо аналітики. Доки її вимкнено і у вебверсії, і на вебсайті, PlanIt не встановлює нових аналітичних cookie."
           },
           {
             "type": "subheading",
@@ -4282,37 +6684,37 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Більшість браузерів дозволяють переглядати, блокувати чи видаляти cookies та дані конкретного сайту. Очищення даних PlanIt може видалити запис згоди, збережений вхід Firebase, локальні й гостьові розклади, налаштування та кешовані вкладення. Перед очищенням даних на спільному пристрої експортуйте потрібне й вийдіть з акаунта."
+            "text": "У більшості браузерів можна переглядати, блокувати й видаляти файли cookie та інші дані окремого сайту. Очищення даних PlanIt може видалити запис про ваш вибір щодо аналітики, збережені дані входу Firebase, локальні й гостьові розклади, налаштування, кешовані вкладення та файли, збережені лише на цьому пристрої. На спільному пристрої перед очищенням експортуйте потрібні дані й вийдіть з акаунта."
           },
           {
             "type": "paragraph",
-            "text": "Приватний перегляд, захист від відстеження, розділення сховищ, розширення чи вимкнені cookies або IndexedDB можуть обмежувати аналітику, але також заважати входу через Google/Apple, постійним сеансам, перегляду вкладень або локальним розкладам. Налаштування браузера діють окремо для кожного профілю й пристрою."
+            "text": "Приватний перегляд, захист від відстеження, розділення сховищ, розширення браузера й вимкнення cookie чи IndexedDB можуть обмежити аналітику. Також можуть виникнути труднощі зі входом через Google чи Apple, збереженням сеансу, переглядом вкладень і роботою з локальними розкладами. Налаштування браузера діють окремо для кожного профілю й пристрою."
           },
           {
             "type": "subheading",
-            "text": "Видалення cookies не є видаленням акаунта."
+            "text": "Видалення cookie не видаляє акаунта."
           },
           {
             "type": "paragraph",
-            "text": "Очищення сховища браузера не видаляє хмарний акаунт PlanIt чи хмарні дані. Для цього скористайтеся сторінкою «Видалення акаунта й даних»."
+            "text": "Після очищення сховища браузера ваш акаунт PlanIt і дані в хмарі залишаються. Щоб видалити їх, перейдіть на сторінку «Видалення акаунта й даних»."
           }
         ]
       },
       {
-        "title": "8. Нативні застосунки Android та iOS",
+        "title": "8. Нативні застосунки для Android та iOS",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Нативні застосунки PlanIt не використовують cookies браузера так само, як вебверсія. Вони використовують сховище застосунку, захищений стан автентифікації, ідентифікатори екземпляра чи інсталяції Firebase, локальні дані сповіщень, кешовані вкладення та, де застосовно, мобільні рекламні ідентифікатори чи сховище SDK постачальників. У версіях із перемикачем «Налаштування» → «Про PlanIt» → «Аналітика застосунку» аналітику вимкнено, доки ви її не ввімкнете. PlanIt зберігає вашу згоду на пристрої за ключем planit_mobile_analytics_v1. Firebase також запам’ятовує налаштування збору. Коли ви вимикаєте аналітику, PlanIt видаляє запис про згоду й зупиняє подальший збір. Старі версії без перемикача можуть збирати дані аналітики автоматично."
+            "text": "Застосунки PlanIt для Android та iOS зберігають дані входу, ідентифікатори екземпляра застосунку чи інсталяції Firebase, локальні дані сповіщень і кешовані вкладення у сховищі застосунку. Вони також можуть використовувати мобільні рекламні ідентифікатори або сховища сторонніх SDK. Файли cookie браузера в цих застосунках використовуються інакше, ніж у вебверсії. Firebase Analytics залишається вимкненою, доки ви не ввімкнете її в розділі «Налаштування» → «Про PlanIt» → «Аналітика застосунку». PlanIt зберігає згоду на пристрої за ключем planit_mobile_analytics_v1. Firebase також запам’ятовує налаштування збору даних. Коли ви вимикаєте аналітику, PlanIt видаляє запис про згоду й припиняє збирати аналітичні дані."
           },
           {
             "type": "paragraph",
-            "text": "Застосунок для Android та iOS може запитувати неперсоналізовані банери AdMob поза Expo Go. Перед рекламним запитом Google User Messaging Platform оновлює застосовні вимоги конфіденційності та за потреби показує повідомлення Google; застосунок не запитує банер без дозволу платформи. Цю обробку й доступні нативні параметри рекламної конфіденційності описано в Політиці конфіденційності."
+            "text": "Застосунки для Android та iOS можуть запитувати неперсоналізовані банери AdMob. Під час запуску з увімкненою рекламою застосунок звертається до Google User Messaging Platform, щоб оновити відомості про згоду на рекламу. Поява форми Google залежить від застосунку, вашого регіону й попереднього вибору. Якщо оновити статус не вдалося, платформа може врахувати рішення з попереднього сеансу. Застосунок запитує банери лише з дозволу платформи. У розділі 8 Політики конфіденційності пояснено, де доступна форма, як обробляються дані для реклами та як змінити свій вибір."
           },
           {
             "type": "paragraph",
-            "text": "Вебналаштування cookies керує лише вебверсією Firebase Analytics у профілі браузера, де зроблено вибір. Воно не змінює автоматично налаштування нативного застосунку чи акаунтів Google/Apple."
+            "text": "Вибір щодо cookie у вебверсії стосується лише її Firebase Analytics і діє в тому профілі браузера, де ви його зробили. Він не змінює налаштувань застосунків для Android та iOS чи ваших акаунтів Google або Apple."
           }
         ]
       },
@@ -4322,11 +6724,11 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Ми переглядатимемо цей перелік під час додавання чи видалення сховища браузера, зміни постачальників або цілей, а також отримання істотних правових чи технічних рекомендацій. Дату й версію вище буде оновлено. Якщо зміна додає нову необов’язкову ціль або третю сторону, що потребує згоди, PlanIt запросить новий вибір до її ввімкнення."
+            "text": "Ми переглядаємо цей перелік, коли починаємо чи припиняємо використовувати певний вид сховища браузера або змінюємо постачальників чи цілі обробки. Нову версію публікуємо на цій сторінці із зазначенням дати й номера версії. Про істотні зміни та дату набрання ними чинності повідомляємо заздалегідь ще принаймні одним способом — на вебсайті, електронною поштою або в Сервісі. Перш ніж обробляти дані з новою необов’язковою метою або залучати нову третю сторону, для якої потрібна згода, PlanIt запропонує вам знову зробити вибір."
           },
           {
             "type": "paragraph",
-            "text": "Технічні назви та строки зберігання постачальників можуть змінюватися незалежно. Якщо виявлений cookie істотно відрізняється від цього переліку, повідомте нам, щоб ми дослідили його та виправили Політику."
+            "text": "Постачальники можуть самостійно змінювати технічні назви й строки зберігання. Якщо ви помітили істотну розбіжність між файлом cookie і його описом у цій Політиці, повідомте нам. Ми перевіримо інформацію та внесемо необхідні виправлення."
           }
         ]
       },
@@ -4336,15 +6738,20 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Володілець персональних даних — фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Звернення приймаємо на planit.app.support@gmail.com. Див. реєстраційні відомості."
+            "text": "Володільцем персональних даних є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Пишіть на planit.app.support@gmail.com."
+          },
+          {
+            "type": "link",
+            "documentType": "provider",
+            "text": "Реквізити надавача послуг"
           },
           {
             "type": "paragraph",
-            "text": "Ви можете запитувати про використані технології, відкликати згоду, заперечувати, де застосовно, або здійснювати права з Політики конфіденційності. Ви також можете поскаржитися компетентному органу захисту даних. Для використання «Налаштувань cookie» або засобів очищення браузера звертатися до нас не потрібно."
+            "text": "Ви можете запитати про технології, які ми використовуємо, відкликати згоду, заперечити проти обробки, якщо маєте таке право, та скористатися іншими правами, описаними в Політиці конфіденційності. Ви також можете подати скаргу до компетентного органу із захисту персональних даних. Щоб відкрити «Налаштування cookie» або очистити дані в браузері, звертатися до нас не потрібно."
           },
           {
             "type": "paragraph",
-            "text": "Якщо надано переклад, англійська версія має перевагу в дозволених законом межах, якщо в перекладі прямо не зазначено інше. Обов’язкові вимоги щодо місцевої мови та захисту даних залишаються чинними."
+            "text": "Ця Політика доступна українською та англійською мовами. У разі розбіжностей перевагу має англійська версія, якщо це дозволяє закон. Ви завжди можете посилатися на версію, яка краще захищає ваші права. Обов’язкові вимоги законодавства щодо мови й захисту персональних даних залишаються чинними."
           }
         ]
       }
@@ -4356,12 +6763,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Видалення акаунта",
     "summary": "Виберіть спосіб, що відповідає вашій ситуації",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "25 грудня 2026 року",
-    "version": "2.7",
-    "translationSourceHash": "97286ba5684eb4c6ec546ab9feb196455865edebff6652cf5382f5cb00f7a01a",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "26 грудня 2026 року",
+    "version": "2.9",
+    "translationSourceHash": "00e2a423a5a707664400676faa14011554880f2bf446214863a7868b9ec49777",
     "type": "delete",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 25 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
     "sourceFile": "content/legal/uk/delete.mdx",
     "sections": [
       {
@@ -4370,19 +6777,19 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Видалення акаунта PlanIt не скасовує підписку Orbit. Щоб припинити списання за вебпідпискою, скасуйте поновлення на порталі Paddle. До видалення акаунта відкрийте портал у розділі «PlanIt Orbit». Навіть після видалення можна перейти на портал за посиланням у листі від Paddle про оформлення підписки. Підписку, оформлену в App Store або Google Play, скасуйте в тому самому магазині."
+            "text": "Видалення акаунта PlanIt не скасовує підписки Orbit. Якщо ви оформили підписку у вебверсії, скасуйте поновлення на порталі Paddle, щоб припинити списання. До видалення акаунта відкрийте портал у розділі «PlanIt Orbit» вебверсії. Після видалення скористайтеся посиланням у листі від Paddle з підтвердженням підписки. Якщо ви оформили підписку в App Store або Google Play, скасуйте поновлення в тому самому магазині."
           },
           {
             "type": "bullet",
-            "text": "На сайті відкрийте planitflow.com/delete, увійдіть і підтвердьте незворотне видалення. Якщо до акаунта прив’язано Apple, сайт вимагає підтвердження через Apple. Якщо воно недоступне, скористайтеся застосунком або зверніться до підтримки."
+            "text": "На вебсайті відкрийте planitflow.com/delete, увійдіть і підтвердьте остаточне видалення. Якщо ви прив’язали акаунт Apple, вебсайт вимагатиме підтвердження особи через Apple. Якщо ця функція недоступна, скористайтеся застосунком або напишіть у підтримку."
           },
           {
             "type": "bullet",
-            "text": "У застосунку PlanIt: відкрийте «Налаштування» → «Налаштування акаунта» → «Видалити акаунт», підтвердьте особу через пов’язаний спосіб входу та підтвердьте незворотне видалення."
+            "text": "У застосунку PlanIt увійдіть в акаунт і відкрийте «Налаштування» → «Налаштування акаунта» → «Видалити акаунт». Підтвердьте особу запропонованим способом, а потім підтвердьте остаточне видалення."
           },
           {
             "type": "bullet",
-            "text": "Лише гостьовий режим: хмарного акаунта для видалення немає. Очистьте дані PlanIt на кожному пристрої та в кожному браузері, де ви ним користувалися."
+            "text": "Якщо ви користувалися лише гостьовим режимом, хмарного акаунта PlanIt у вас немає. Очистьте дані PlanIt на кожному пристрої та в кожному браузері, де ви ним користувалися."
           }
         ]
       },
@@ -4392,33 +6799,41 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Після видалення акаунта ви можете втратити розклади, завдання, налаштування, файли, поширення, історію пристроїв і доступ до акаунта. Зазвичай відновити це неможливо. Перед продовженням збережіть потрібну інформацію."
+            "text": "Збережіть потрібні дані, перш ніж продовжити. Щойно сервер прийме запит, ви втратите доступ до акаунта, зокрема до розкладів, завдань, налаштувань, файлів, поширень і списку пристроїв. Ви втратите право користуватися Orbit через цей акаунт і доступ до форми повернення коштів у PlanIt. Якщо ви платили через Paddle й хочете скористатися формою, подайте заявку до видалення акаунта. Якщо ви також вибрали скасування поновлення, підтвердьте його в Paddle. Після видалення ви й далі можете звернутися безпосередньо до продавця."
+          },
+          {
+            "type": "paragraph",
+            "text": "На іншому пристрої можуть залишитися локальні дані. Без інтернету окремі функції Orbit можуть працювати там до 24 годин від останньої успішної перевірки, якщо строк доступу не спливе раніше."
           }
         ]
       },
       {
-        "title": "1. Видалення акаунта на сайті",
+        "title": "1. Видалення акаунта на вебсайті",
         "kind": "section",
         "blocks": [
           {
             "type": "bullet",
-            "text": "Відкрийте форму видалення акаунта PlanIt (https://planitflow.com/delete) у браузері з увімкненим JavaScript. Встановлювати застосунок не потрібно."
+            "text": "Відкрийте форму видалення акаунта PlanIt (https://planitflow.com/delete) у браузері з увімкненим JavaScript. Установлювати застосунок не потрібно."
           },
           {
             "type": "bullet",
-            "text": "Увійдіть в акаунт, який потрібно видалити, за допомогою електронної пошти й пароля, акаунта Google або Apple. Якщо пароль забуто, скористайтеся відновленням пароля у формі входу."
+            "text": "Увійдіть в акаунт, який хочете видалити. Введіть електронну адресу й пароль або ввійдіть через Google чи, якщо цей спосіб доступний, через Apple. Якщо забули пароль, спершу скиньте його у формі входу."
           },
           {
             "type": "bullet",
-            "text": "Якщо прив’язано Apple, підтвердьте особу через Apple на запит сайту. Якщо строк підтвердження минув, увійдіть знову."
+            "text": "Якщо ви прив’язали акаунт Apple, підтвердьте особу через Apple на запит вебсайту. Якщо строк дії підтвердження сплив, увійдіть знову."
           },
           {
             "type": "bullet",
-            "text": "Прочитайте попередження, поставте позначку підтвердження та натисніть «Видалити акаунт назавжди»."
+            "text": "Прочитайте попередження, поставте позначку на підтвердження згоди й натисніть «Видалити акаунт назавжди»."
           },
           {
             "type": "paragraph",
-            "text": "Видалення на сайті використовує той самий серверний механізм очищення, що й застосунок, і вимагає нещодавньої автентифікації Firebase протягом останніх п’яти хвилин. Якщо до акаунта прив’язано Apple, підтвердження через Apple потрібне навіть після входу через пошту або Google, щоб PlanIt міг відкликати токен доступу Apple перед видаленням даних."
+            "text": "Сервер обробляє запити на видалення з вебсайту й застосунку однаково. На вебсайті ви маєте п’ять хвилин від входу через Firebase, щоб підтвердити видалення. Якщо ви прив’язали акаунт Apple, підтвердити особу через Apple потрібно й після входу за електронною адресою або через Google. Так PlanIt може відкликати токен доступу Apple до надсилання запиту на видалення."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви використовуєте у формі акаунт Google або Apple, з яким не пов’язано жодного акаунта PlanIt, Firebase може створити порожній акаунт. Форма одразу намагається його видалити. Інші акаунти PlanIt при цьому залишаються."
           }
         ]
       },
@@ -4428,7 +6843,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "bullet",
-            "text": "Відкрийте PlanIt, увійшовши в акаунт, який потрібно видалити."
+            "text": "Відкрийте PlanIt і перевірте, чи ви ввійшли саме в той акаунт, який хочете видалити."
           },
           {
             "type": "bullet",
@@ -4444,27 +6859,47 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Підтвердьте особу за допомогою пов’язаного пароля, акаунта Google або Apple."
+            "text": "Коли застосунок попросить підтвердити особу, скористайтеся паролем, Google або Apple."
           },
           {
             "type": "bullet",
-            "text": "Прочитайте останнє попередження та підтвердьте незворотне видалення."
+            "text": "Прочитайте останнє попередження та підтвердьте остаточне видалення."
           },
           {
             "type": "paragraph",
-            "text": "Підтвердження особи діє п’ять хвилин. Якщо ви прив’язали Apple і можете підтвердити особу через Apple на цьому пристрої, PlanIt відкличе дозвіл перед видаленням. Якщо цей спосіб недоступний, підтвердьте особу прив’язаним паролем або через Google. Після видалення відкрийте налаштування акаунта Apple і видаліть PlanIt зі списку «Вхід з Apple»."
+            "text": "Щоб ніхто інший не міг видалити ваш акаунт, застосунок просить повторно підтвердити особу через Firebase. Підтвердження діє п’ять хвилин. Google та Apple відкривають власні екрани входу."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви прив’язали акаунт Apple і пристрій підтримує підтвердження через Apple, застосунок вимагатиме саме його. Інакше скористайтеся паролем або Google, якщо раніше додали цей спосіб входу. Якщо інших способів входу немає, скористайтеся пристроєм із підтримкою входу через Apple або напишіть у підтримку. Якщо акаунт Apple було прив’язано, але ви видалили акаунт PlanIt без підтвердження через Apple, приберіть PlanIt зі списку «Вхід з Apple» у налаштуваннях акаунта Apple."
           },
           {
             "type": "subheading",
-            "text": "Як працює автоматичне серверне видалення"
+            "text": "Що відбувається після підтвердження"
           },
           {
             "type": "paragraph",
-            "text": "Після перевірки особи й підтвердження видалення сервер реєструє запит і блокує звичайний доступ до акаунта. Відкликати прийнятий запит неможливо. Підтвердження свідчить про прийняття запиту. Очищення триває й після закриття застосунку чи сайту. Сервер припиняє сеанси, видаляє дані акаунта, розклади, створені вами поширення, записи про участь у чужих розкладах, фото, хмарні вкладення та ключі відновлення Android. Потім видаляє користувача Firebase Authentication. У разі помилки можливі автоматичні повторні спроби. Строк завершення залежить від перебігу очищення. Якщо стан запиту залишається незрозумілим, зверніться до підтримки. Якщо сайт не підтвердив отримання запиту, перед повторним надсиланням натисніть «Перевірити запит». Для допомоги напишіть на planit.app.support@gmail.com."
+            "text": "Щойно сервер зареєструє запит, він блокує звичайний доступ до акаунта. З цього моменту відкликати запит уже не можна. Підтвердження свідчить лише про те, що сервер прийняв запит. Видалення ще може тривати."
           },
           {
             "type": "paragraph",
-            "text": "Коли ви запускаєте видалення в застосунку, PlanIt також намагається очистити на цьому пристрої локальні розклади акаунта, кеш вкладень, історію розпізнавання, чати й чергу запитів помічника, тижневі плани, налаштування, нагадування та дані віджета. Після переривання очищення може продовжитися під час запуску застосунку після перевірки прийняття запиту. Сайт не може очистити сховище застосунку. Гостьові розклади зберігаються окремо."
+            "text": "Сервер продовжує роботу, навіть якщо ви закриєте застосунок чи вебсайт. Він завершує сеанси й видаляє дані акаунта, розклади, створені вами поширення, записи про вашу участь у чужих розкладах, фото, хмарні вкладення й записи про реєстрацію ключів відновлення Android. Потім він видаляє ваш акаунт Firebase Authentication. У разі помилки сервер може автоматично повторити спробу, тому видалення іноді триває довше."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо на вебсайті з’явиться кнопка «Перевірити запит», натисніть її в тій самій вкладці, перш ніж закривати вкладку чи повторювати запит. Якщо ви не знаєте, чи отримав сервер запит із застосунку або вебсайту, напишіть у підтримку на planit.app.support@gmail.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви почали видалення в застосунку, PlanIt також намагається стерти локальні дані акаунта на цьому пристрої. До них належать розклади, кеш вкладень, файли, що зберігаються лише в застосунку, історія розпізнавання, чати й черга запитів помічника, тижневі плани, налаштування, фонові фото, нагадування та дані віджетів. Якщо очищення перерветься, під час наступного запуску застосунок зможе його продовжити, щойно пересвідчиться, що сервер прийняв запит. Вебсайт не може очистити сховище застосунку."
+          },
+          {
+            "type": "paragraph",
+            "text": "На пристрої залишаються дані гостьового режиму й файли, які ви окремо зберегли чи експортували. Якщо ви вибрали файли для чату з помічником, але не зберегли їх у бібліотеці файлів, копії можуть залишитися в кеші."
+          },
+          {
+            "type": "paragraph",
+            "text": "Також можуть залишитися випадкові ідентифікатори інсталяції, кешовані фото профілю, технічні записи Firebase, reCAPTCHA й модуля покупок RevenueCat, вибрана іконка застосунку, налаштування аналітики, cookie та конфіденційності реклами, а на Android ще й вибір папки для збереження файлів. Якщо ви дозволили аналітику в браузері, там можуть залишитися cookie Google Analytics. Як очистити локальні дані, пояснює розділ 5."
           },
           {
             "type": "subheading",
@@ -4472,7 +6907,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "На сайті та у вебверсії PlanIt просить Firebase відкликати токен доступу Apple перед видаленням акаунта. В iOS PlanIt надсилає код авторизації на свій сервер, який обмінює його на токен і відкликає дозвіл. Якщо автоматичне відкликання не вдалося, повторіть підтвердження через Apple. Видалення PlanIt зі списку «Вхід з Apple» відкликає дозвіл. Щоб видалити акаунт PlanIt, підтвердьте видалення в застосунку або на вебсайті."
+            "text": "Якщо ви підтвердили особу через Apple на вебсайті чи у вебверсії, перед надсиланням запиту на видалення PlanIt просить Firebase відкликати токен доступу Apple. На iOS PlanIt надсилає код авторизації від Apple на свій сервер, який обмінює код на токен і відкликає дозвіл. Якщо застосунку чи вебсайту не вдалося відкликати дозвіл Apple, запит на видалення не буде надіслано. Ще раз підтвердьте особу через Apple, а потім підтвердьте видалення."
+          },
+          {
+            "type": "paragraph",
+            "text": "Якщо ви приберете PlanIt зі списку «Вхід з Apple», дозвіл теж буде відкликано. Саме по собі відкликання дозволу не видаляє акаунт PlanIt і не засвідчує, що сервер отримав запит на видалення. Щоб видалити акаунт, підтвердьте видалення в застосунку або на вебсайті."
           }
         ]
       },
@@ -4482,123 +6921,143 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "З урахуванням передбачених законом винятків видалення акаунта охоплює:"
+            "text": "Разом з акаунтом PlanIt видаляє наведені нижче дані, за винятком випадків, передбачених законом."
           },
           {
             "type": "bullet",
-            "text": "акаунт Firebase Authentication, електронну адресу, відображуване ім’я та зв’язки з постачальниками входу;"
+            "text": "Акаунт Firebase Authentication, електронну адресу, ім’я в профілі та зв’язки з постачальниками входу."
           },
           {
             "type": "bullet",
-            "text": "хмарні розклади, завдання у складі даних розкладу, налаштування, теми, нагадування та записи синхронізації у каталогах акаунта PlanIt у Firestore;"
+            "text": "Хмарні розклади із завданнями, налаштування, теми, нагадування й записи синхронізації, які зберігаються у Firestore у вашому акаунті PlanIt."
           },
           {
             "type": "bullet",
-            "text": "записи зареєстрованих пристроїв, історію входів із публічними IP-адресами, push-токени та збережені сповіщення акаунта;"
+            "text": "Записи про зареєстровані пристрої та сеанси, зокрема публічні IP-адреси й токени доставки, а також збережені в акаунті сповіщення."
           },
           {
             "type": "bullet",
-            "text": "хмарні вкладення, фото профілю й пов’язані метадані, ключі відновлення Android, сеанси віджетів і приватні налаштування підписки;"
+            "text": "Хмарні вкладення, фото профілю й пов’язані з ними метадані, записи про реєстрацію ключів відновлення Android, сеанси віджетів і приватний запис акаунта про підписку."
           },
           {
             "type": "bullet",
-            "text": "копії для поширення, які ще пов’язані з вашим акаунтом, посилання на розклади з оновленнями, записи про підписки на розклади та запити вашого акаунта на доступ."
+            "text": "Поширені копії, які ще пов’язані з вашим акаунтом, посилання на ваші розклади з оновленнями, записи про розклади, на які ви підписані, і ваші запити на доступ."
           },
           {
             "type": "paragraph",
-            "text": "Запис про видалення містить ідентифікатор користувача Firebase, час запиту, ознаку серверної обробки, випадковий номер підтвердження, якщо його видано, а після завершення також час виконання. У записі немає електронної адреси, профілю, розкладів чи файлів. Строк автоматичного видалення цього запису не встановлено. Він запобігає відновленню даних зі старих сеансів. Прийняття запиту підтверджує окремий запис. Через 400 днів після завершення очищення на сервері спливає строк зберігання підтвердження. Firestore видаляє його автоматично, іноді із затримкою. Публічний ID залишається зарезервованим без зв’язку з активним акаунтом."
+            "text": "Коли ви видаляєте акаунт, підписники втрачають доступ до ваших розкладів «Наживо», зокрема до власних завдань, посилань і позначок про виконання в цих розкладах. Попередьте підписників заздалегідь, щоб вони встигли зберегти потрібні дані окремо. Раніше збережені копії залишаються в них."
           },
           {
             "type": "paragraph",
-            "text": "Журнали дій адміністратора зберігаються після видалення для розслідування інцидентів. Також можуть залишитися окремі справи про повернення коштів, листи до підтримки, записи магазинів і платіжних сервісів. Видалення акаунта не стирає скарг, пов’язаних із чужим фото, сповіщень, які вже отримали інші, та тимчасових записів для протидії зловживанням і обліку запитів до ШІ. Строки зберігання наведено в розділі 9 Політики конфіденційності."
+            "text": "Ми зберігаємо запис про видалення, щоб старі сеанси не могли відновити видалені дані. Запис містить ідентифікатор користувача Firebase, час запиту, позначку про те, що видалення виконує сервер, випадковий номер підтвердження, якщо його видано, а згодом і час завершення видалення. У записі немає електронної адреси, профілю, розкладів чи файлів. Дати його автоматичного видалення не встановлено. Публічний ID залишається зарезервованим без прив’язки до активного акаунта."
           },
           {
             "type": "paragraph",
-            "text": "Ми можемо зберігати мінімум відомостей, необхідних для дотримання законодавства, врегулювання або захисту від правових вимог, запобігання шахрайству чи повторним зловживанням і підтвердження дотримання вимог законодавства про захист даних. Такі дані не використовуватимуться для продовження роботи видаленого акаунта."
+            "text": "Окреме підтвердження доступне без входу в акаунт кожному, хто знає його випадковий номер. У ньому є лише позначка про прийняття запиту. Коли сервер завершує очищення, він додає дату запланованого видалення підтвердження — через 400 днів після завершення очищення. Firestore видаляє підтвердження автоматично, іноді із затримкою. До фактичного видалення воно доступне за номером."
+          },
+          {
+            "type": "paragraph",
+            "text": "Ми зберігаємо журнал дій адміністратора для розслідування інцидентів. Також можуть залишитися матеріали справ про повернення коштів, листування з підтримкою, записи магазинів і платіжних сервісів. Видалення акаунта не стирає записів про ваші скарги на чуже фото й тимчасових записів, за якими ми запобігаємо зловживанням і рахуємо запити до ШІ. Строки зберігання наведено в розділі 9 Політики конфіденційності."
+          },
+          {
+            "type": "paragraph",
+            "text": "Видалення акаунта не стирає сповіщень, які вже отримали інші люди. Сповіщення про ваш запит на доступ до розкладу може містити ваше ім’я, публічний ID, посилання на фото й коментар. Строк дії сповіщення спливає через 90 днів або одночасно зі строком дії поширеної копії, якщо той спливає раніше."
+          },
+          {
+            "type": "paragraph",
+            "text": "Ми можемо зберігати мінімум відомостей, необхідних для виконання вимог закону, врегулювання правових претензій чи захисту від них, запобігання шахрайству або повторним зловживанням і підтвердження дотримання законодавства про захист даних. Ми не використовуємо ці відомості для подальшої роботи видаленого акаунта."
           }
         ]
       },
       {
-        "title": "4. Що неможливо видалити віддалено",
+        "title": "4. Які дані не можна стерти віддалено разом з акаунтом",
         "kind": "section",
         "blocks": [
           {
             "type": "bullet",
-            "text": "Локальні дані поза поточним очищенням: розклади гостьового режиму, завантажені файли, резервні копії операційної системи чи браузера, сховище автентифікації під керуванням постачальників і дані на інших пристроях або в інших браузерах."
+            "text": "Локальні дані можуть охоплювати дані гостьового режиму, ідентифікатори й налаштування з розділу 2, збережені файли, резервні копії операційної системи чи браузера, дані для входу, які зберігають постачальники, та дані на інших пристроях або в інших браузерах."
           },
           {
             "type": "bullet",
-            "text": "Копії під контролем одержувачів: розклади, які інша особа імпортувала, скопіювала, зберегла на знімках екрана, завантажила або отримала через код поширення чи системне меню поширення."
+            "text": "В одержувачів залишаються копії розкладів, які вони імпортували, скопіювали, зафіксували на знімках екрана, зберегли на пристрій або отримали за кодом поширення чи через системне меню поширення."
           },
           {
             "type": "bullet",
-            "text": "Завантажені та експортовані файли: копії в завантаженнях пристрою, фототеках, папках документів, резервних копіях, хмарних дисках, електронній пошті чи інших застосунках."
+            "text": "Збережені й експортовані файли можуть залишитися в папці завантажень, фототеці, папках документів, резервних копіях, на хмарних дисках, в електронній пошті чи інших застосунках. У календарі також залишаються додані вами події."
           },
           {
             "type": "bullet",
-            "text": "Залишкові дані постачальників: зашифровані резервні копії, незмінні журнали безпеки, записи запобігання шахрайству й аналітика або діагностика під контролем постачальників до завершення їхніх строків зберігання."
+            "text": "Постачальники можуть зберігати зашифровані резервні копії, незмінні журнали безпеки, записи для запобігання шахрайству, аналітичні й діагностичні дані протягом установлених ними строків. Після видалення акаунта PlanIt не надсилає до Firebase автоматичного запиту на видалення ідентифікаторів інсталяції. Вони можуть зберігатися до запиту розробника. Firebase також може змінити або видалити їх, зокрема після тривалого періоду бездіяльності."
           },
           {
             "type": "bullet",
-            "text": "Знеособлена або агрегована статистика: відомості, які більше неможливо обґрунтовано пов’язати з вами, можуть зберігатися."
+            "text": "Ми можемо зберігати знеособлену або зведену статистику, якщо її вже не можна обґрунтовано пов’язати з вами."
           },
           {
             "type": "paragraph",
-            "text": "Після спливу строку дії посилання доступ за ним припиняється. Firestore автоматично видаляє запис власника про поширення й копію для показу за посиланням. Ці записи можуть зникнути в різний час, тому копія може тимчасово залишитися у сховищі й після видалення акаунта. Копії, які одержувачі зберегли в іншому місці, залишаються в них."
+            "text": "Щойно спливає строк дії посилання на поширену копію, доступ за ним припиняється. Firestore автоматично видаляє запис власника про поширення й саму копію окремо. Якщо запис власника зникне першим, копія може ще деякий час залишатися у сховищі навіть після видалення акаунта. Копії, які одержувачі зберегли деінде, залишаються в них."
           },
           {
             "type": "paragraph",
-            "text": "За чинними налаштуваннями Firestore зберігає попередні версії записів протягом семи днів, а кожну планову резервну копію протягом семи днів від її створення. Видалені зі сховища Cloud Storage файли й фото можна відновити на рівні сховища протягом семи днів від видалення. Ці копії призначені для аварійного відновлення системи. Через застосунок відновити видалений акаунт неможливо."
+            "text": "За чинними налаштуваннями Firestore зберігає попередні версії записів сім днів. Щодня Firestore також створює резервну копію й зберігає її сім днів від дати створення. Файли й фото в Cloud Storage можна відновити протягом семи днів після видалення. Ці копії призначені для відновлення системи після збою. Відновити за їхньою допомогою видалений акаунт у застосунку неможливо."
           },
           {
             "type": "paragraph",
-            "text": "Firebase зазначає, що трасування збоїв Crashlytics і пов’язані ідентифікатори зберігаються 90 днів до початку видалення. Строк зберігання даних користувачів і подій Google Analytics визначається налаштуваннями ресурсу, а агреговані звіти можуть зберігатися довше. Видалення акаунта не дає змоги автоматично визначити кожен запис інсталяції Analytics, якщо немає потрібного ідентифікатора екземпляра застосунку."
+            "text": "За даними Firebase, сервіс Firebase Authentication зберігає IP-адреси в журналах кілька тижнів, а решту даних автентифікації видаляє з робочих і резервних систем протягом 180 днів після видалення акаунта. Crashlytics зберігає дані про збої й пов’язані з ними ідентифікатори 90 днів, а потім починає їх видаляти."
+          },
+          {
+            "type": "paragraph",
+            "text": "У Google Analytics строк зберігання даних про звичайні події становить 2 місяці, а даних користувачів і подій, позначених як ключові, — 14 місяців. Кожна нова подія поновлює відлік 14 місяців лише для ідентифікатора користувача. Раз на місяць Google видаляє дані, строк зберігання яких сплив. Стандартні зведені звіти можуть залишатися доступними довше. Без ідентифікатора екземпляра застосунку під час видалення акаунта ми не завжди можемо автоматично знайти всі записи цієї інсталяції в Analytics."
           }
         ]
       },
       {
-        "title": "5. Очищення локальних даних або гостьового режиму",
+        "title": "5. Як очистити локальні дані, зокрема дані гостьового режиму",
         "kind": "section",
         "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Спочатку збережіть потрібні дані. Очищення сховища PlanIt стирає гостьові дані й локальні копії даних усіх акаунтів на цьому пристрої або в цьому профілі браузера. Хмарний акаунт зберігається."
+          },
           {
             "type": "subheading",
             "text": "Android або iOS"
           },
           {
             "type": "bullet",
-            "text": "Видаліть усі файли, завантажені чи експортовані з PlanIt."
+            "text": "Видаліть файли, які ви зберегли чи експортували з PlanIt, а також події, які ви додали з PlanIt до календаря."
           },
           {
             "type": "bullet",
-            "text": "Скористайтеся засобами скидання та очищення PlanIt, де вони доступні."
+            "text": "Щоб стерти лише локальні дані, вийдіть з акаунта й не користуйтеся командами видалення розкладів. У гостьовому режимі команда «Видалити всі розклади» в розділі «Налаштування» → «Керування даними» переносить розклади до списку «Видалені розклади». Після входу команда «Видалити розклади акаунта» переносить ваші розклади до цього списку на всіх пристроях і скасовує підписки на чужі розклади. Команда «Очистити всі розклади» додатково назавжди стирає гостьові розклади й історію розпізнавання гостя на цьому пристрої. Після цих дій на пристрої можуть залишитися файли й чати."
           },
           {
             "type": "bullet",
-            "text": "У налаштуваннях застосунків пристрою очистьте сховище або дані PlanIt, якщо платформа надає таку можливість."
+            "text": "Якщо ви ще не вийшли з акаунта, зробіть це. У налаштуваннях пристрою очистьте сховище або дані PlanIt, якщо пристрій це дозволяє. Так ви видалите ідентифікатори інсталяції й налаштування, які зберігаються в цьому сховищі."
           },
           {
             "type": "bullet",
-            "text": "Видаліть PlanIt з кожного пристрою. Перевірте резервні копії пристрою та хмарні копії, якщо їх також потрібно видалити."
+            "text": "Видаліть PlanIt з кожного пристрою. На iPhone та iPad деякі технічні ідентифікатори можуть залишитися в Keychain навіть після видалення застосунку. Перевірте резервні копії на пристрої та в хмарі, якщо хочете видалити й ці копії."
           },
           {
             "type": "subheading",
             "text": "Вебверсія"
           },
           {
-            "type": "bullet",
-            "text": "Вийдіть з акаунта та закрийте всі вкладки PlanIt."
+            "type": "paragraph",
+            "text": "Якщо хочете лише змінити згоду на необов’язкову вебаналітику, відкрийте «Налаштування cookie» у PlanIt (на широкому екрані «Файли cookie») або «Налаштування cookie» внизу вебсайту. Докладніше читайте в Політиці щодо файлів cookie та подібних технологій."
           },
           {
             "type": "bullet",
-            "text": "Очистьте дані сайтів app.planitflow.com і planitflow.com окремо, зокрема локальне сховище, IndexedDB, cookie й кеш. Повторіть дію в кожному профілі браузера, яким користувалися."
+            "text": "Вийдіть з акаунта й закрийте всі вкладки PlanIt."
           },
           {
             "type": "bullet",
-            "text": "Ознайомтеся з Політикою щодо файлів cookie та подібних технологій і скористайтеся «Налаштуваннями cookie» у PlanIt, якщо хочете лише змінити згоду на необов’язкову вебаналітику."
+            "text": "У кожному профілі браузера, яким ви користувалися, окремо очистьте дані сайтів app.planitflow.com і planitflow.com. Очистьте локальне сховище, IndexedDB, cookie та кеш. Так ви видалите локальні ідентифікатори інсталяції та cookie Google Analytics для цих сайтів. Дані reCAPTCHA на google.com зберігаються окремо."
           },
           {
             "type": "bullet",
-            "text": "Окремо видаліть завантажені або експортовані файли."
+            "text": "Окремо видаліть файли й події в календарі, які ви зберегли чи експортували з PlanIt."
           },
           {
             "type": "subheading",
@@ -4606,7 +7065,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Гостьовий режим не створює хмарного акаунта PlanIt, тому PlanIt не може віддалено визначити або стерти гостьовий розклад на вашому пристрої. Для видалення такого вмісту очистьте дані застосунку чи браузера та видаліть застосунок. Технічні дані, які вже перебувають у постачальників реклами, аналітики, звітів про збої, хостингу, оновлень або мережевих послуг, обробляються за правилами Політики конфіденційності."
+            "text": "У гостьовому режимі хмарний акаунт PlanIt не створюється. Ми не можемо віддалено знайти чи стерти гостьові розклади на вашому пристрої. Щоб видалити їх, очистьте дані застосунку чи сайту PlanIt, як описано вище. Якщо ви встановлювали застосунок, видаліть його. Очищення локального сховища не стирає записів про запити на хмарне розпізнавання й технічних даних, які вже отримали постачальники реклами, аналітики, звітів про збої, хостингу, оновлень або мережевих послуг. Як обробляються ці записи, пояснює Політика конфіденційності."
           }
         ]
       },
@@ -4616,25 +7075,25 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Видалений акаунт неможливо відновити. Пізніше ви можете створити новий акаунт із тією самою електронною адресою, якщо це дозволяють Firebase і постачальник входу, але він матиме інший ідентифікатор користувача, а видалені дані не повернуться автоматично. Імпортований одержувачем розклад залишається в його акаунті, доки він сам його не видалить."
+            "text": "Видалений акаунт неможливо відновити. Якщо Firebase і постачальник входу дозволяють, згодом ви можете створити новий акаунт із тією самою електронною адресою. Він матиме інший ідентифікатор користувача. Видалені дані автоматично не повернуться. Якщо одержувач імпортував розклад у свій акаунт, копія залишиться там, доки він її не видалить."
           }
         ]
       },
       {
-        "title": "7. Питання щодо приватності та скарги",
+        "title": "7. Питання щодо конфіденційності та скарги",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Контакт із питань приватності: planit.app.support@gmail.com"
+            "text": "Контакт із питань конфіденційності planit.app.support@gmail.com"
           },
           {
             "type": "paragraph",
-            "text": "Використовуйте цю адресу для запитань щодо приватності або скарг стосовно обробки даних. Ви також можете подати скаргу органу захисту даних за місцем проживання чи роботи. Перелік органів ЄЕЗ оприлюднено Європейською радою із захисту даних (https://www.edpb.europa.eu/about-edpb/our-members_en); в Україні відповідним наглядовим органом є Уповноважений Верховної Ради України з прав людини (https://ombudsman.gov.ua/)."
+            "text": "Пишіть на цю адресу із запитаннями про конфіденційність або скаргами на обробку ваших даних. Ви також можете подати скаргу до органу захисту даних. У ЄЕЗ можна звернутися до органу за місцем вашого звичайного проживання, роботи чи ймовірного порушення. Перелік цих органів публікує Європейська рада із захисту даних (https://www.edpb.europa.eu/about-edpb/our-members_en). В Україні звертайтеся до Уповноваженого Верховної Ради України з прав людини (https://ombudsman.gov.ua/). У Великій Британії звертайтеся до ICO (https://ico.org.uk/make-a-complaint/)."
           },
           {
             "type": "paragraph",
-            "text": "Докладніше про категорії даних, постачальників, строки зберігання, міжнародне передавання та права читайте в Політиці конфіденційності PlanIt."
+            "text": "У Політиці конфіденційності PlanIt описано категорії даних, які ми обробляємо, наших постачальників, строки зберігання, міжнародне передавання та ваші права."
           }
         ]
       }
@@ -4644,35 +7103,39 @@ export const LEGAL_DOCUMENTS_UK = {
     "slug": "licenses",
     "title": "Повідомлення про стороннє програмне забезпечення",
     "navigationTitle": "Стороннє програмне забезпечення",
-    "summary": "Повідомлення про стороннє програмне забезпечення коротко",
+    "summary": "Коротко про стороннє програмне забезпечення",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-25",
-    "effectiveDateDisplay": "25 грудня 2026 року",
-    "version": "1.6",
-    "translationSourceHash": "c3f4a7f8d86374f85e6bc6591cf64cc6ede061f5621133367502a25ed76411cb",
+    "effectiveDate": "2026-12-26",
+    "effectiveDateDisplay": "26 грудня 2026 року",
+    "version": "1.8",
+    "translationSourceHash": "c986cb7b5885b957daa660fc139488c8f60fdf90f4e8ec9d3907b9159a1a0e85",
     "type": "licenses",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 25 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
     "sourceFile": "content/legal/uk/licenses.mdx",
     "sections": [
       {
-        "title": "Повідомлення про стороннє програмне забезпечення коротко",
+        "title": "Коротко про стороннє програмне забезпечення",
         "kind": "summary",
         "blocks": [
           {
             "type": "bullet",
-            "text": "PlanIt містить сторонні програмні компоненти. Авторські та інші права на них залишаються у відповідних авторів, учасників розробки й інших правовласників."
+            "text": "До складу PlanIt входить стороннє програмне забезпечення. Автори, учасники розробки та інші правовласники зберігають свої авторські й інші права на нього."
           },
           {
             "type": "bullet",
-            "text": "Перелік охоплює всі 70 пакетів із розділу dependencies у кореневому файлі package.json PlanIt. Версії відповідають файлу package-lock.json для PlanIt 0.3.9."
+            "text": "У таблиці є всі 70 пакетів із розділу dependencies кореневого файлу package.json PlanIt. Версії взято з package-lock.json для PlanIt 0.3.9."
           },
           {
             "type": "bullet",
-            "text": "Кожен компонент регулюється власною ліцензією. Це повідомлення не передає PlanIt право власності на сторонній компонент і не змінює умов відповідної ліцензії."
+            "text": "У розділах 4 і 5 наведено повідомлення про авторські права й умови ліцензій для прямих і виявлених непрямих залежностей, а також для компонентів, які вебсайт передає браузеру."
           },
           {
             "type": "bullet",
-            "text": "Залежності лише для розробки та транзитивні залежності не входять до цього переліку прямих залежностей. Межі й винятки пояснено нижче."
+            "text": "Згадка про компонент на цій сторінці не передає PlanIt прав власності на нього й не змінює умов його ліцензії."
+          },
+          {
+            "type": "bullet",
+            "text": "До таблиці не входять пакети, зазначені лише в devDependencies. Перелік нативних бібліотек Android та iOS неповний. Межі переліку описано в розділі 6."
           }
         ]
       },
@@ -4682,23 +7145,27 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Це повідомлення визначає прямі JavaScript-залежності робочої версії, які використовуються в мобільному та вебзастосунку PlanIt. Назви пакетів узято з кореневого package.json; версії — із записів прямих пакетів у package-lock.json; ідентифікатори ліцензій перевірено за метаданими відповідних установлених пакетів."
+            "text": "У таблиці наведено прямі npm-залежності мобільних застосунків і вебверсії PlanIt. Назви взято з кореневого файлу package.json, а версії — з package-lock.json. Позначення ліцензій звірено з даними встановлених пакетів."
           },
           {
             "type": "paragraph",
-            "text": "Описи нижче узагальнюють поточну технічну роль кожного компонента в PlanIt. Вони не означають спонсорства, схвалення, пов’язаності або власності. Дозволи, умови й обмеження використання визначає ліцензія пакета, а не цей опис."
+            "text": "Розділ 4 також охоплює непрямі залежності, виявлені в коді JavaScript вебверсії та застосунків PlanIt 0.3.9 для Android та iOS, і компоненти вебсайту planitflow.com (https://planitflow.com)."
           },
           {
             "type": "paragraph",
-            "text": "Пропрієтарне програмне забезпечення PlanIt із закритим вихідним кодом, його брендинг і вміст захищені окремо відповідно до Умов користування. За сторонніми компонентами зберігаються всі повідомлення та права, надані або застережені їхніми правовласниками."
+            "text": "Описи пояснюють, як PlanIt використовує кожен пакет. Вони не означають, що авторам пакетів належить PlanIt, що вони пов’язані з ним, спонсорують або схвалюють його. Дозволені способи використання, умови й обмеження визначає ліцензія відповідного пакета."
           },
           {
             "type": "paragraph",
-            "text": "Бібліотека іконок Phosphor має власну ліцензію. Назви й логотипи позначають сервіси, магазини й адресатів посилань. Права на торговельні марки належать їхнім власникам. Використання марки не означає схвалення з боку власника."
+            "text": "Власне програмне забезпечення PlanIt є пропрієтарним і має закритий вихідний код. Захист програми, фірмової символіки й вмісту PlanIt описано в Умовах користування. Для сторонніх компонентів залишаються чинними всі повідомлення, дозволи й застереження правовласників."
           },
           {
             "type": "paragraph",
-            "text": "Це повідомлення не надає доступу до оригінального вихідного коду PlanIt чи дозволу копіювати, змінювати, повторно поширювати або створювати похідні твори з оригінального програмного забезпечення PlanIt."
+            "text": "Іконки Phosphor мають ліцензію MIT. PlanIt використовує їх і як малюнки у візерунках предметів. Назви й логотипи брендів показують, про який сервіс, магазин чи адресу йдеться. Кожен знак належить своєму власнику, і його використання не означає, що власник схвалює PlanIt. Частину знаків відтворено за контурами Simple Icons, опублікованими на умовах CC0 1.0."
+          },
+          {
+            "type": "paragraph",
+            "text": "Тимчасовий публічний доступ до репозиторію для роботи з документацією не поширює на оригінальний код PlanIt дію відкритої ліцензії. Ці повідомлення не надають права копіювати, змінювати чи поширювати цей код або створювати на його основі похідні твори. Зберігаються права, надані обов’язковими нормами законодавства, окремими ліцензіями та умовами платформи розміщення репозиторію для дій у межах цієї платформи."
           }
         ]
       },
@@ -4708,7 +7175,7 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Таблиця фіксує точні версії залежностей, використані для цієї перевірки. Посилання ведуть до відповідних записів npm із репозиторієм, домашньою сторінкою, вихідним кодом і відомостями опублікованого пакета."
+            "text": "Назва кожного пакета веде на його сторінку в npm. Там можна переглянути історію версій, посилання на репозиторій чи вебсайт та інші відомості, які опублікував розробник."
           },
           {
             "type": "tableRow",
@@ -4725,7 +7192,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@bacons/apple-targets (https://www.npmjs.com/package/@bacons/apple-targets)",
               "5.0.0",
               "MIT",
-              "Налаштовує цілі збірки віджетів iOS."
+              "Додає віджети до збірки для iOS і передає їм дані."
             ]
           },
           {
@@ -4734,7 +7201,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@expo/metro-runtime (https://www.npmjs.com/package/@expo/metro-runtime)",
               "58.0.19",
               "MIT",
-              "Забезпечує підтримку середовища Expo для коду, зібраного Metro, зокрема можливості вебсередовища."
+              "Поєднує середовище Expo з пакувальником Metro у збірках для розробки."
             ]
           },
           {
@@ -4743,7 +7210,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@expo/ui (https://www.npmjs.com/package/@expo/ui)",
               "58.2.1",
               "MIT",
-              "Надає нативні елементи інтерфейсу."
+              "Показує нативні елементи керування SwiftUI на iOS."
             ]
           },
           {
@@ -4752,7 +7219,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@gorhom/bottom-sheet (https://www.npmjs.com/package/@gorhom/bottom-sheet)",
               "5.2.14",
               "MIT",
-              "Надає інтерактивні нижні панелі для імпорту розкладу та інших модальних елементів."
+              "Відповідає за панелі, що висуваються знизу, наприклад для імпорту розкладу."
             ]
           },
           {
@@ -4761,7 +7228,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-async-storage/async-storage (https://www.npmjs.com/package/@react-native-async-storage/async-storage)",
               "2.2.0",
               "MIT",
-              "Локально зберігає розклади, налаштування, стан сповіщень, дані віджета й записи кешу вкладень."
+              "Зберігає на пристрої розклади, налаштування, стан сповіщень, дані віджетів і записи про кешовані вкладення."
             ]
           },
           {
@@ -4770,7 +7237,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-community/datetimepicker (https://www.npmjs.com/package/@react-native-community/datetimepicker)",
               "9.2.1",
               "MIT",
-              "Надає нативні елементи вибору дати й часу для редагування розкладу та початкового налаштування."
+              "Відкриває системний вибір дати й часу, коли ви налаштовуєте або редагуєте розклад."
             ]
           },
           {
@@ -4779,7 +7246,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-community/netinfo (https://www.npmjs.com/package/@react-native-community/netinfo)",
               "12.0.1",
               "MIT",
-              "Визначає доступність мережі, щоб синхронізація реагувала на зміни з’єднання."
+              "Виявляє зміни мережевого з’єднання, щоб PlanIt міг відновити синхронізацію."
             ]
           },
           {
@@ -4788,7 +7255,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-firebase/analytics (https://www.npmjs.com/package/@react-native-firebase/analytics)",
               "24.1.1",
               "Apache-2.0",
-              "Підключає нативні збірки до Google Analytics for Firebase."
+              "Підключає застосунки для Android та iOS до Google Analytics for Firebase."
             ]
           },
           {
@@ -4797,7 +7264,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-firebase/app (https://www.npmjs.com/package/@react-native-firebase/app)",
               "24.1.1",
               "Apache-2.0",
-              "Надає основну нативну інтеграцію Firebase, потрібну його модулям."
+              "Основний модуль Firebase, на який спираються інші його нативні модулі."
             ]
           },
           {
@@ -4806,7 +7273,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-firebase/app-check (https://www.npmjs.com/package/@react-native-firebase/app-check)",
               "24.1.1",
               "Apache-2.0",
-              "Перевіряє запити на розпізнавання, звернення до помічника й адміністративні дії."
+              "Підтверджує, що запити на розпізнавання, до помічника й на адміністративний доступ надходять із застосунку."
             ]
           },
           {
@@ -4815,7 +7282,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-firebase/crashlytics (https://www.npmjs.com/package/@react-native-firebase/crashlytics)",
               "24.1.1",
               "Apache-2.0",
-              "Передає звіти про нативні збої та вибрані некритичні діагностичні події через Firebase Crashlytics."
+              "Надсилає через Firebase Crashlytics звіти про нативні збої та окремі некритичні помилки."
             ]
           },
           {
@@ -4824,7 +7291,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-native-google-signin/google-signin (https://www.npmjs.com/package/@react-native-google-signin/google-signin)",
               "16.1.5",
               "MIT",
-              "Забезпечує автентифікацію Google та приєднання акаунтів у нативних збірках."
+              "Відповідає за вхід через Google і приєднання акаунтів Google у нативних застосунках."
             ]
           },
           {
@@ -4833,7 +7300,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-navigation/bottom-tabs (https://www.npmjs.com/package/@react-navigation/bottom-tabs)",
               "7.22.1",
               "MIT",
-              "Реалізує структуру нижньої навігації із вкладками."
+              "Відповідає за панель вкладок унизу застосунку."
             ]
           },
           {
@@ -4842,7 +7309,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-navigation/native (https://www.npmjs.com/package/@react-navigation/native)",
               "7.5.3",
               "MIT",
-              "Надає контейнер навігації, стан маршрутів і навігаційні хуки."
+              "Керує станом навігації й надає екранам доступ до навігаційних функцій."
             ]
           },
           {
@@ -4851,7 +7318,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@react-navigation/native-stack (https://www.npmjs.com/package/@react-navigation/native-stack)",
               "7.21.2",
               "MIT",
-              "Надає нативну стекову навігацію для екранів застосунку й налаштувань."
+              "Перемикає екрани застосунку й налаштувань із нативними переходами."
             ]
           },
           {
@@ -4860,7 +7327,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "@revenuecat/purchases-js (https://www.npmjs.com/package/@revenuecat/purchases-js)",
               "1.83.0",
               "MIT",
-              "Показує ціни вебпідписки й відкриває сторінку оплати Paddle."
+              "Показує ціни підписки у вебверсії та відкриває оплату через Paddle."
             ]
           },
           {
@@ -4878,7 +7345,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo (https://www.npmjs.com/package/expo)",
               "58.1.5",
               "MIT",
-              "Надає середовище виконання Expo, систему модулів і реєстрацію кореневого компонента."
+              "Забезпечує роботу середовища Expo, системи модулів і запуск застосунку."
             ]
           },
           {
@@ -4887,7 +7354,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-alternate-app-icons (https://www.npmjs.com/package/expo-alternate-app-icons)",
               "11.0.0",
               "MIT",
-              "Змінює іконку застосунку."
+              "Перемикає іконку застосунку на Android."
             ]
           },
           {
@@ -4896,7 +7363,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-apple-authentication (https://www.npmjs.com/package/expo-apple-authentication)",
               "58.0.3",
               "MIT",
-              "Підтримує вхід з Apple, приєднання акаунта, повторну автентифікацію та дозвіл на видалення."
+              "Забезпечує вхід через Apple, прив’язування акаунта, повторну перевірку особи й отримання коду для відкликання авторизації під час видалення акаунта."
             ]
           },
           {
@@ -4914,7 +7381,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-background-task (https://www.npmjs.com/package/expo-background-task)",
               "58.0.16",
               "MIT",
-              "Планує фонові оновлення."
+              "Планує фонові завдання, зокрема оновлення віджетів і надсилання запитів до помічника з черги."
             ]
           },
           {
@@ -4923,7 +7390,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-blur (https://www.npmjs.com/package/expo-blur)",
               "58.0.7",
               "MIT",
-              "Відображає розмиті поверхні інтерфейсу на підтримуваних платформах."
+              "Розмиває частини інтерфейсу там, де це підтримує платформа."
             ]
           },
           {
@@ -4932,7 +7399,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-build-properties (https://www.npmjs.com/package/expo-build-properties)",
               "58.0.12",
               "MIT",
-              "Налаштовує нативні збірки."
+              "Задає параметри нативних збірок."
             ]
           },
           {
@@ -4941,7 +7408,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-clipboard (https://www.npmjs.com/package/expo-clipboard)",
               "58.0.4",
               "MIT",
-              "Копіює дані поширеного розкладу та інші запитані значення до буфера обміну."
+              "Копіює в буфер обміну посилання на розклад та інші дані, коли ви про це просите."
             ]
           },
           {
@@ -4950,7 +7417,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-constants (https://www.npmjs.com/package/expo-constants)",
               "58.0.16",
               "MIT",
-              "Надає метадані застосунку, збірки, власника й конфігурації середовища виконання."
+              "Надає параметри застосунку, дані збірки й відомості про середовище виконання."
             ]
           },
           {
@@ -4959,7 +7426,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-crypto (https://www.npmjs.com/package/expo-crypto)",
               "58.0.9",
               "MIT",
-              "Генерує криптографічно стійкі ідентифікатори й випадкові значення для локальних функцій та акаунта."
+              "Створює захищені ідентифікатори й випадкові значення для локальних даних та акаунта."
             ]
           },
           {
@@ -4968,7 +7435,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-dev-client (https://www.npmjs.com/package/expo-dev-client)",
               "58.0.23",
               "MIT",
-              "Підтримує спеціальні збірки Expo для розробки; його включено, оскільки він оголошений прямою залежністю робочої версії, хоча його поточне призначення пов’язане з розробкою."
+              "Потрібен для збірок, на яких ми розробляємо PlanIt. У таблиці він є, бо входить до розділу dependencies."
             ]
           },
           {
@@ -4977,7 +7444,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-device (https://www.npmjs.com/package/expo-device)",
               "58.0.5",
               "MIT",
-              "Надає характеристики пристрою для реєстрації та записів безпеки акаунта."
+              "Визначає модель, бренд і систему пристрою для списку пристроїв та захисту акаунта, а також обсяг пам’яті, щоб спростити ефекти на слабших пристроях."
             ]
           },
           {
@@ -4986,7 +7453,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-document-picker (https://www.npmjs.com/package/expo-document-picker)",
               "58.0.5",
               "MIT",
-              "Відкриває системний вибір документів для додавання вкладення."
+              "Відкриває системний вибір файлів для вкладень, імпорту й розпізнавання розкладу."
             ]
           },
           {
@@ -4995,7 +7462,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-file-system (https://www.npmjs.com/package/expo-file-system)",
               "58.0.18",
               "MIT",
-              "Керує локальними файлами вкладень, завантаженнями та нативним кешем вкладень."
+              "Керує вкладеннями, збереженими й експортованими файлами та файловим кешем на пристрої."
             ]
           },
           {
@@ -5004,7 +7471,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-glass-effect (https://www.npmjs.com/package/expo-glass-effect)",
               "58.0.6",
               "MIT",
-              "Відображає системні ефекти скла."
+              "Показує системний ефект скла на iOS."
             ]
           },
           {
@@ -5013,7 +7480,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-haptics (https://www.npmjs.com/package/expo-haptics)",
               "58.0.8",
               "MIT",
-              "Забезпечує тактильний відгук для підтримуваних взаємодій."
+              "Додає вібровідгук на пристроях, які його підтримують."
             ]
           },
           {
@@ -5022,7 +7489,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-image (https://www.npmjs.com/package/expo-image)",
               "58.0.19",
               "MIT",
-              "Відображає зображення."
+              "Показує зображення."
             ]
           },
           {
@@ -5031,7 +7498,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-image-manipulator (https://www.npmjs.com/package/expo-image-manipulator)",
               "58.0.16",
               "MIT",
-              "Змінює розмір, стискає й перекодовує вибрані зображення-вкладення."
+              "Змінює розмір вибраних зображень, стискає та перетворює їх."
             ]
           },
           {
@@ -5040,7 +7507,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-image-picker (https://www.npmjs.com/package/expo-image-picker)",
               "58.0.10",
               "MIT",
-              "Дозволяє вибирати зображення для вкладень або фотографувати камерою пристрою."
+              "Дає вибрати фото й відео або зробити знімок камерою."
             ]
           },
           {
@@ -5049,7 +7516,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-intent-launcher (https://www.npmjs.com/package/expo-intent-launcher)",
               "58.0.3",
               "MIT",
-              "Відкриває системні екрани Android."
+              "Відкриває вкладення в інших застосунках Android і форму нової події в календарі."
             ]
           },
           {
@@ -5058,7 +7525,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-linear-gradient (https://www.npmjs.com/package/expo-linear-gradient)",
               "58.0.4",
               "MIT",
-              "Відображає градієнтні теми, тло й елементи вибору кольору розкладу."
+              "Малює градієнти в темах, на тлі та в налаштуваннях кольору."
             ]
           },
           {
@@ -5067,7 +7534,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-linking (https://www.npmjs.com/package/expo-linking)",
               "58.0.18",
               "MIT",
-              "Створює й обробляє глибокі посилання, посилання поширення та переходи з віджета."
+              "Створює й відкриває посилання на розклади та екрани застосунку, зокрема з віджетів."
             ]
           },
           {
@@ -5076,7 +7543,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-localization (https://www.npmjs.com/package/expo-localization)",
               "58.0.5",
               "MIT",
-              "Читає мовні налаштування пристрою для вибору мови PlanIt."
+              "Визначає мову пристрою для початкового вибору мови застосунку."
             ]
           },
           {
@@ -5085,7 +7552,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-navigation-bar (https://www.npmjs.com/package/expo-navigation-bar)",
               "58.0.4",
               "MIT",
-              "Налаштовує навігаційну панель Android."
+              "Налаштовує панель навігації Android."
             ]
           },
           {
@@ -5094,7 +7561,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-notifications (https://www.npmjs.com/package/expo-notifications)",
               "58.1.12",
               "MIT",
-              "Планує локальні нагадування та обробляє ввімкнені push-сповіщення."
+              "Планує нагадування на пристрої та обробляє push-сповіщення, якщо їх увімкнено."
             ]
           },
           {
@@ -5103,7 +7570,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-print (https://www.npmjs.com/package/expo-print)",
               "58.0.9",
               "MIT",
-              "Готує розклади до друку."
+              "Створює PDF із розкладом на телефонах і планшетах."
             ]
           },
           {
@@ -5112,7 +7579,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-sharing (https://www.npmjs.com/package/expo-sharing)",
               "58.0.25",
               "MIT",
-              "Відкриває системне меню поширення для вибраних файлів."
+              "Відкриває системне меню, щоб поділитися вибраними файлами."
             ]
           },
           {
@@ -5121,7 +7588,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-splash-screen (https://www.npmjs.com/package/expo-splash-screen)",
               "58.0.16",
               "MIT",
-              "Керує нативною заставкою під час запуску застосунку."
+              "Показує стартовий екран, доки застосунок не готовий."
             ]
           },
           {
@@ -5130,7 +7597,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-status-bar (https://www.npmjs.com/package/expo-status-bar)",
               "58.0.6",
               "MIT",
-              "Узгоджує вигляд рядка стану з активною темою та макетом PlanIt."
+              "Узгоджує рядок стану з темою та компонуванням екрана."
             ]
           },
           {
@@ -5139,7 +7606,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-system-ui (https://www.npmjs.com/package/expo-system-ui)",
               "58.0.7",
               "MIT",
-              "Налаштовує вигляд системного інтерфейсу."
+              "Задає колір тла системного інтерфейсу."
             ]
           },
           {
@@ -5148,7 +7615,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-task-manager (https://www.npmjs.com/package/expo-task-manager)",
               "58.0.17",
               "MIT",
-              "Реєструє фонові завдання."
+              "Реєструє завдання, які працюють у фоні."
             ]
           },
           {
@@ -5157,7 +7624,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-updates (https://www.npmjs.com/package/expo-updates)",
               "58.0.25",
               "MIT",
-              "Отримує й керує оновленнями застосунку та ресурсами, розміщеними в EAS."
+              "Шукає оновлення PlanIt на серверах Expo (EAS) і встановлює їх разом із потрібними файлами."
             ]
           },
           {
@@ -5166,7 +7633,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "expo-video-thumbnails (https://www.npmjs.com/package/expo-video-thumbnails)",
               "58.0.3",
               "MIT",
-              "Виділяє кадр відео для локального розпізнавання тексту в помічнику."
+              "Виділяє кадр із відео, щоб помічник міг розпізнати текст на пристрої."
             ]
           },
           {
@@ -5175,7 +7642,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "firebase (https://www.npmjs.com/package/firebase)",
               "11.10.0",
               "Apache-2.0",
-              "Надає веб- і JavaScript-доступ до Firebase Authentication, Firestore, Storage та Analytics."
+              "Підключає PlanIt до Firebase Authentication, Firestore і Storage, а у вебверсії ще й до Analytics та App Check."
             ]
           },
           {
@@ -5184,7 +7651,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "jszip (https://www.npmjs.com/package/jszip)",
               "3.10.1",
               "(MIT OR GPL-3.0-or-later)",
-              "Пакує електронні таблиці розкладу."
+              "Формує файл електронної таблиці під час експорту розкладу."
             ]
           },
           {
@@ -5193,7 +7660,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "pdfmake (https://www.npmjs.com/package/pdfmake)",
               "0.3.11",
               "MIT",
-              "Створює PDF із розкладом у вебверсії."
+              "Формує у вебверсії PDF-файли з розкладом."
             ]
           },
           {
@@ -5202,7 +7669,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "phosphor-react-native (https://www.npmjs.com/package/phosphor-react-native)",
               "3.0.6",
               "MIT",
-              "Надає набір іконок для екранів і елементів керування PlanIt."
+              "Містить іконки для екранів та елементів керування."
             ]
           },
           {
@@ -5211,7 +7678,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react (https://www.npmjs.com/package/react)",
               "19.3.0",
               "MIT",
-              "Надає модель компонентів і стану для побудови інтерфейсу."
+              "Будує інтерфейс із компонентів і стежить за їхнім станом."
             ]
           },
           {
@@ -5220,7 +7687,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-dom (https://www.npmjs.com/package/react-dom)",
               "19.3.0",
               "MIT",
-              "Відображає компоненти React у браузері у складі вебзбірки PlanIt."
+              "Показує компоненти React у браузері."
             ]
           },
           {
@@ -5229,7 +7696,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native (https://www.npmjs.com/package/react-native)",
               "0.88.2",
               "MIT",
-              "Надає кросплатформні нативні компоненти, стилізацію та платформні API."
+              "Надає нативні компоненти, стилі та доступ до функцій платформи."
             ]
           },
           {
@@ -5238,7 +7705,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-android-widget (https://www.npmjs.com/package/react-native-android-widget)",
               "0.20.3",
               "MIT",
-              "Реалізує віджет розкладу PlanIt на головному екрані Android."
+              "Малює віджет розкладу PlanIt на головному екрані Android."
             ]
           },
           {
@@ -5247,7 +7714,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-gesture-handler (https://www.npmjs.com/package/react-native-gesture-handler)",
               "3.3.0",
               "MIT",
-              "Забезпечує нативну обробку жестів для панелей, навігації та перегляду вкладень."
+              "Розпізнає жести на панелях, у навігації та під час перегляду вкладень."
             ]
           },
           {
@@ -5256,7 +7723,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-google-mobile-ads (https://www.npmjs.com/package/react-native-google-mobile-ads)",
               "16.5.0",
               "Apache-2.0",
-              "Інтегрує Google Mobile Ads і показує налаштовані нативні рекламні банери."
+              "Підключає PlanIt до Google Mobile Ads і показує рекламні банери в нативних застосунках."
             ]
           },
           {
@@ -5265,7 +7732,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-pager-view (https://www.npmjs.com/package/react-native-pager-view)",
               "9.0.7",
               "MIT",
-              "Надає нативні подання зі сторінками для перегляду вкладень на Android."
+              "Гортає сторінки під час перегляду вкладень на Android."
             ]
           },
           {
@@ -5274,7 +7741,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-passkey (https://www.npmjs.com/package/react-native-passkey)",
               "3.7.1",
               "MIT",
-              "Дає змогу підтверджувати дії адміністратора системним ключем доступу на iOS та Android."
+              "Відкриває системний запит ключа доступу, яким адміністратор підтверджує дії на iOS та Android."
             ]
           },
           {
@@ -5283,7 +7750,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-purchases (https://www.npmjs.com/package/react-native-purchases)",
               "11.1.1",
               "MIT",
-              "Перевіряє та відновлює підписки в мобільних магазинах."
+              "Проводить купівлю Orbit у мобільних магазинах, перевіряє підписку та відновлює її."
             ]
           },
           {
@@ -5292,7 +7759,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-reanimated (https://www.npmjs.com/package/react-native-reanimated)",
               "4.7.1",
               "MIT",
-              "Виконує анімації й переходи панелей, налаштувань та елементів розкладу."
+              "Відтворює анімації та переходи в інтерфейсі."
             ]
           },
           {
@@ -5301,7 +7768,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-safe-area-context (https://www.npmjs.com/package/react-native-safe-area-context)",
               "5.11.1",
               "MIT",
-              "Розміщує екрани й елементи з урахуванням вирізів пристрою, системних ділянок та інших безпечних відступів."
+              "Розміщує екрани й елементи так, щоб їх не перекривали виріз камери, рядок стану та інші системні ділянки."
             ]
           },
           {
@@ -5310,7 +7777,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-screens (https://www.npmjs.com/package/react-native-screens)",
               "4.31.0",
               "MIT",
-              "Надає нативні примітиви екранів для стеку React Navigation."
+              "Надає нативні екрани для React Navigation."
             ]
           },
           {
@@ -5319,7 +7786,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-svg (https://www.npmjs.com/package/react-native-svg)",
               "15.16.0",
               "MIT",
-              "Відображає масштабовану векторну графіку анімованого індикатора завантаження PlanIt."
+              "Відтворює векторні зображення на картках занять, ілюстрації Orbit, попередній перегляд іконок застосунку, символ помічника, знаки брендів та індикатор завантаження."
             ]
           },
           {
@@ -5328,7 +7795,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-web (https://www.npmjs.com/package/react-native-web)",
               "0.21.4",
               "MIT",
-              "Відображає компоненти й API React Native у браузері для вебзбірки PlanIt."
+              "Дає змогу компонентам і функціям React Native працювати в браузері."
             ]
           },
           {
@@ -5337,7 +7804,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "react-native-worklets (https://www.npmjs.com/package/react-native-worklets)",
               "0.13.3",
               "MIT",
-              "Надає середовище worklet та інтеграцію збирання для React Native Reanimated."
+              "Виконує код анімацій React Native Reanimated поза основним потоком JavaScript."
             ]
           },
           {
@@ -5346,7 +7813,7 @@ export const LEGAL_DOCUMENTS_UK = {
               "tinycolor2 (https://www.npmjs.com/package/tinycolor2)",
               "1.6.0",
               "MIT",
-              "Розбирає й перетворює кольори для тем, градієнтів, розкладів і завдань."
+              "Читає та змінює кольори в темах, градієнтах, розкладах і завданнях."
             ]
           }
         ]
@@ -5357,15 +7824,19 @@ export const LEGAL_DOCUMENTS_UK = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Із 70 пакетів 63 мають ліцензію MIT, а шість — Apache-2.0. Для JSZip можна вибрати одну з двох ліцензій, зазначених нижче."
+            "text": "Із 70 прямих залежностей 63 мають ліцензію MIT, а шість — Apache-2.0. Для пакета JSZip можна вибрати MIT або GPL-3.0-or-later. PlanIt використовує JSZip на умовах MIT."
           },
           {
             "type": "paragraph",
-            "text": "Для розпізнавання розкладу на пристрої PlanIt містить PDFium через @hyzyla/pdfium, Tesseract.js, tesseract.js-core, дані української й англійської мов, fflate, saxes та xmlchars. У каталозі licenses архіву recognition.zip є повідомлення про пакети та сторонні компоненти PDFium. На мобільних пристроях також використовуються Expo Asset і Expo DOM WebView."
+            "text": "Перелік непрямих залежностей охоплює 80 пакетів. Два з них представлено у двох версіях кожен. Для цих пакетів діють ліцензії MIT, Apache-2.0, ISC, BSD-3-Clause та 0BSD."
           },
           {
             "type": "paragraph",
-            "text": "JSZip пропонує на вибір MIT або GPL-3.0-or-later. В опублікованих метаданих зазначено обидва варіанти."
+            "text": "Для розпізнавання розкладу на пристрої PlanIt використовує PDFium (через @hyzyla/pdfium), Tesseract.js, tesseract.js-core, дані англійської та української мов, fflate, saxes і xmlchars. Каталог licenses в архіві recognition.zip, який постачається із застосунком, містить файли ліцензій більшості цих пакетів і власний перелік сторонніх компонентів PDFium. Решту повідомлень наведено в розділі 4. На телефонах і планшетах розпізнавання використовує ще й Expo Asset та Expo DOM WebView."
+          },
+          {
+            "type": "paragraph",
+            "text": "У PDF-файлах із розкладом, створених у вебверсії, використано шрифт Roboto, який постачається з pdfmake. Його опубліковано за ліцензією SIL Open Font License 1.1, повідомлення про нього є в розділі 4."
           },
           {
             "type": "subheading",
@@ -5373,43 +7844,1528 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Ідентифікатори в переліку описують самі npm-пакети. Пакет може пов’язувати PlanIt з окремо наданим нативним SDK, розміщеним сервісом, операційною системою чи магазином застосунків, для яких діють додаткові ліцензійні повідомлення або умови. Ці зовнішні умови тут не замінюються й не перелічуються вичерпно."
+            "text": "Назви ліцензій на цій сторінці стосуються самих npm-пакетів. Пакет може з’єднувати PlanIt з окремим нативним SDK, хмарним сервісом, операційною системою чи магазином застосунків, які мають власні ліцензійні повідомлення або умови. Ця сторінка не замінює тих умов і не перелічує їх усіх."
           },
           {
             "type": "paragraph",
-            "text": "Повні тексти ліцензій, повідомлення про авторські права, файли зазначення авторства й застосовні матеріали NOTICE, що поширюються з пакетом або опубліковані в його пов’язаному джерелі, зберігають визначальне значення. Особа, яка має право повторно поширювати сторонній компонент або копію PlanIt із ним, повинна зберігати й відтворювати ці матеріали, коли цього вимагає ліцензія."
+            "text": "Якщо ця сторінка відрізняється від тексту ліцензії, повідомлення про авторські права, файлу з авторством або файлу NOTICE, який постачається з пакетом чи опублікований у його репозиторії, визначальним є оригінал. PlanIt сам поширює ці компоненти у складі застосунку й вебсайту, тому наводить повідомлення про них нижче. Усі інші, хто має право передавати такий компонент далі, теж повинні зберігати матеріали, яких вимагає його ліцензія."
           }
         ]
       },
       {
-        "title": "4. Винятки та підтримка актуальності",
+        "title": "4. Повідомлення про авторські права",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "У таблиці наведено залежності з кореневого файлу конфігурації. До неї не входить розділ devDependencies, зокрема засоби збирання та пакети для підготовки модуля розпізнавання, описаного вище. Пакет expo-dev-client включено, бо його вказано в розділі dependencies. Перелік не охоплює окремі набори залежностей сайту та Firebase Functions."
+            "text": "У переліках за ліцензіями назви без версій відповідають прямим залежностям із розділу 2. Версія поряд із назвою вказує на непряму залежність. Окремо наведено вбудовані бібліотеки, шрифти, мовні дані, нативний код і компоненти вебсайту."
+          },
+          {
+            "type": "subheading",
+            "text": "За ліцензією MIT"
+          },
+          {
+            "type": "bullet",
+            "text": "abort-controller 3.0.0: Copyright (c) 2017 Toru Nagashima"
+          },
+          {
+            "type": "bullet",
+            "text": "@babel/runtime 7.29.7: Copyright (c) 2014-present Sebastian McKenzie and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@bacons/apple-targets: Copyright (c) 2025 Evan Bacon"
+          },
+          {
+            "type": "bullet",
+            "text": "badgin 1.2.3: Copyright (c) 2019 Julian Hundeloh"
+          },
+          {
+            "type": "bullet",
+            "text": "base64-js 1.5.1: Copyright (c) 2014 Jameson Little"
+          },
+          {
+            "type": "bullet",
+            "text": "color 4.2.3: Copyright (c) 2012 Heather Arthur"
+          },
+          {
+            "type": "bullet",
+            "text": "color-convert 2.0.1: Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "color-name 1.1.4: Copyright (c) 2015 Dmitry Ivanov"
+          },
+          {
+            "type": "bullet",
+            "text": "color-string 1.9.1: Copyright (c) 2011 Heather Arthur <fayearthur@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "css-in-js-utils 3.1.0: Copyright (c) 2017 Robin Frischmann"
+          },
+          {
+            "type": "bullet",
+            "text": "dequal 2.0.3: Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "docx: Copyright (c) 2016 Dolan"
+          },
+          {
+            "type": "bullet",
+            "text": "error-stack-parser 2.1.4, stack-generator 2.0.10, stackframe 1.3.4, stacktrace-gps 3.1.2, stacktrace-js 2.0.2: Copyright (c) 2017 Eric Wendelin and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "escape-string-regexp 4.0.0: Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "event-target-shim 5.0.1: Copyright (c) 2015 Toru Nagashima"
+          },
+          {
+            "type": "bullet",
+            "text": "expo-alternate-app-icons: Copyright (c) 2023 Petr Chalupa"
+          },
+          {
+            "type": "bullet",
+            "text": "@expo/metro-runtime, @expo/ui, expo, expo-apple-authentication, expo-application, expo-background-task, expo-blur, expo-build-properties, expo-clipboard, expo-constants, expo-crypto, expo-dev-client, expo-device, expo-document-picker, expo-file-system, expo-glass-effect, expo-haptics, expo-image, expo-image-manipulator, expo-image-picker, expo-intent-launcher, expo-linear-gradient, expo-linking, expo-localization, expo-navigation-bar, expo-notifications, expo-print, expo-sharing, expo-splash-screen, expo-status-bar, expo-system-ui, expo-task-manager, expo-updates, expo-video-thumbnails, @expo/cli 58.1.27, @expo/dom-webview 58.0.2, expo-asset 58.0.21, expo-modules-core 58.2.4: Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)"
+          },
+          {
+            "type": "bullet",
+            "text": "fast-deep-equal 3.1.3: Copyright (c) 2017 Evgeny Poberezkin"
+          },
+          {
+            "type": "bullet",
+            "text": "fbjs 3.0.5, invariant 2.2.4: Copyright (c) 2013-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "fflate 0.8.4: Copyright (c) 2026 Arjun Barrett"
+          },
+          {
+            "type": "bullet",
+            "text": "flow-enums-runtime 0.0.6: Copyright (c) Facebook, Inc. and its affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "@gorhom/bottom-sheet, @gorhom/portal 1.0.14: Copyright (c) 2020 Mo Gorhom"
+          },
+          {
+            "type": "bullet",
+            "text": "inline-style-prefixer 7.0.1: Copyright (c) 2015 Robin Frischmann"
+          },
+          {
+            "type": "bullet",
+            "text": "is-arrayish 0.3.4: Copyright (c) 2015 JD Ballard"
+          },
+          {
+            "type": "bullet",
+            "text": "is-plain-obj 2.1.0: Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "jszip: Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso"
+          },
+          {
+            "type": "bullet",
+            "text": "memoize-one 5.2.1, memoize-one 6.0.0: Copyright (c) 2019 Alexander Reardon"
+          },
+          {
+            "type": "bullet",
+            "text": "merge-options 3.0.4: Copyright (c) Michael Mayer <michael@schnittstabil.de>"
+          },
+          {
+            "type": "bullet",
+            "text": "nanoid 3.3.20: Copyright 2017 Andrey Sitnik <andrey@sitnik.ru>"
+          },
+          {
+            "type": "bullet",
+            "text": "nullthrows 1.1.1: Copyright (c) 2016 Andres Suarez"
+          },
+          {
+            "type": "bullet",
+            "text": "pdfmake: Copyright (c) 2014-2015 bpampuch"
+          },
+          {
+            "type": "bullet",
+            "text": "phosphor-react-native: Copyright (c) 2020 Dustin Do"
+          },
+          {
+            "type": "bullet",
+            "text": "Phosphor Icons: Copyright (c) 2023 Phosphor Icons"
+          },
+          {
+            "type": "bullet",
+            "text": "postcss-value-parser 4.2.0: Copyright (c) Bogdan Chadkin <trysound@yandex.ru>"
+          },
+          {
+            "type": "bullet",
+            "text": "promise 8.3.0: Copyright (c) 2014 Forbes Lindesay"
+          },
+          {
+            "type": "bullet",
+            "text": "react, react-dom, react-native, @react-native/asset-utils 0.88.2, @react-native/js-polyfills 0.88.2, @react-native/normalize-colors 0.74.89, @react-native/normalize-colors 0.88.2, @react-native/virtualized-lists 0.88.2, metro-runtime 0.88.2, react-is 19.3.1, scheduler 0.28.0, use-sync-external-store 1.7.0: Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "react-freeze 1.0.4: Copyright (c) 2021 Software Mansion"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-android-widget: Copyright (c) 2022 Stefan Aleksovski"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-async-storage/async-storage, @react-native-community/netinfo: Copyright (c) 2015-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-community/datetimepicker: Copyright (c) 2019 React Native Community"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-gesture-handler, react-native-reanimated: Copyright (c) 2016 Software Mansion <swmansion.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-google-signin/google-signin: Copyright (c) 2015 Apptailor"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-is-edge-to-edge 1.3.1: Copyright (c) 2024 Mathieu Acthernoene"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-pager-view: Copyright (c) 2021 Callstack"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-passkey: Copyright (c) 2022 mtrx0"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-safe-area-context: Copyright (c) 2019 Th3rd Wave"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-screens: Copyright (c) 2018 Software Mansion <swmansion.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-svg: Copyright (c) [2015-2016] [Horcrux]"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-web: Copyright (c) Nicolas Gallagher. Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-worklets: Copyright (c) 2024 nobody"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-navigation/bottom-tabs, @react-navigation/native, @react-navigation/native-stack, @react-navigation/core 7.25.1, @react-navigation/elements 2.9.47, @react-navigation/routers 7.6.6: Copyright (c) 2017 React Navigation Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "regenerator-runtime 0.13.11: Copyright (c) 2014-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "@revenuecat/purchases-js, react-native-purchases: Copyright (c) 2023 RevenueCat"
+          },
+          {
+            "type": "bullet",
+            "text": "@revenuecat/purchases-js-hybrid-mappings 20.16.0, @revenuecat/purchases-typescript-internal 20.16.0: Copyright (c) 2019 RevenueCat, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "simple-swizzle 0.2.4: Copyright (c) 2015 Josh Junon"
+          },
+          {
+            "type": "bullet",
+            "text": "stacktrace-parser 0.1.11: Copyright (c) 2014-2019 Georg Tavonius"
+          },
+          {
+            "type": "bullet",
+            "text": "styleq 0.1.3: Copyright (c) Nicolas Gallagher"
+          },
+          {
+            "type": "bullet",
+            "text": "superstruct 2.0.2: Copyright © 2017, Ian Storm Taylor"
+          },
+          {
+            "type": "bullet",
+            "text": "tinycolor2: Copyright (c), Brian Grinstead, http://briangrinstead.com"
+          },
+          {
+            "type": "bullet",
+            "text": "ua-parser-js 0.7.41: Copyright (c) 2012-2025 Faisal Salman <<f@faisalman.com>>"
+          },
+          {
+            "type": "bullet",
+            "text": "use-deep-compare-effect 1.8.1: Copyright (c) 2020 Kent C. Dodds"
+          },
+          {
+            "type": "bullet",
+            "text": "use-latest-callback 0.2.6: Copyright (c) 2023 Satyajit Sahoo"
+          },
+          {
+            "type": "bullet",
+            "text": "warn-once 0.1.1: Copyright (c) 2022 Satyajit Sahoo"
+          },
+          {
+            "type": "bullet",
+            "text": "whatwg-fetch 3.6.20: Copyright (c) 2014-2023 GitHub, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "whatwg-url-minimum 0.2.0: Copyright (c) Phil Pluckthun. Copyright (c) 650 Industries, Inc. (aka Expo). Copyright (c) Sebastian Mayr"
+          },
+          {
+            "type": "subheading",
+            "text": "За ліцензією Apache 2.0"
+          },
+          {
+            "type": "bullet",
+            "text": "firebase, @firebase/analytics 0.10.17, @firebase/app 0.13.2, @firebase/app-check 0.10.1, @firebase/auth 1.10.8, @firebase/component 0.6.18, @firebase/firestore 4.8.0, @firebase/installations 0.6.18, @firebase/logger 0.4.4, @firebase/storage 0.13.14, @firebase/util 1.12.1: Copyright 2017-2025 Google LLC"
+          },
+          {
+            "type": "bullet",
+            "text": "@firebase/webchannel-wrapper 1.0.3: Copyright The Closure Library Authors."
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-firebase/analytics, @react-native-firebase/app-check, @react-native-firebase/crashlytics: Copyright (c) 2016-present Invertase Limited <oss@invertase.io> & Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@react-native-firebase/app: Copyright (c) 2016-present Invertase Limited <oss@invertase.io>"
+          },
+          {
+            "type": "bullet",
+            "text": "react-native-google-mobile-ads: Copyright (c) 2021-present Invertase Limited <oss@invertase.io>. Copyright (c) 2016-present Invertase Limited <oss@invertase.io>"
+          },
+          {
+            "type": "subheading",
+            "text": "За ліцензією ISC"
+          },
+          {
+            "type": "bullet",
+            "text": "idb 7.1.1: Copyright (c) 2016, Jake Archibald <jaffathecake@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "semver 7.8.6: Copyright (c) Isaac Z. Schlueter and Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@ungap/structured-clone 1.4.0: Copyright (c) 2021, Andrea Giammarchi, @WebReflection"
+          },
+          {
+            "type": "subheading",
+            "text": "За ліцензією BSD 3-Clause"
+          },
+          {
+            "type": "bullet",
+            "text": "hyphenate-style-name 1.1.0: Copyright (c) 2015, Espen Hovlandsdal All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "source-map 0.5.6: Copyright (c) 2009-2011, Mozilla Foundation and contributors All rights reserved."
+          },
+          {
+            "type": "subheading",
+            "text": "За ліцензією 0BSD"
+          },
+          {
+            "type": "bullet",
+            "text": "tslib 2.8.1: Copyright (c) Microsoft Corporation."
+          },
+          {
+            "type": "subheading",
+            "text": "Бібліотеки всередині інших пакетів"
           },
           {
             "type": "paragraph",
-            "text": "Транзитивні npm-залежності, згенеровані дерева нативних залежностей на кшталт Gradle чи CocoaPods, бібліотеки операційної системи, розміщені сервіси та програмне забезпечення магазинів не входять до заявленого обсягу документа. Це не означає відсутності ліцензійних зобов’язань чи вимог щодо повідомлень."
+            "text": "У деякі пакети вже вбудовано чужий код, наприклад у docx, JSZip, pdfmake, Tesseract.js, tesseract.js-core, @revenuecat/purchases-js, expo, expo-updates, react-native, react-native-reanimated, react-native-worklets і source-map. Ми визначили його за файлами цих пакетів і додали бібліотеки модуля розпізнавання. Пакети не завжди називають код, який містять, а RevenueCat називає лише частину, тому цей перелік може бути неповним."
+          },
+          {
+            "type": "bullet",
+            "text": "ASN1Decoder (MIT): Copyright © 2017-2020 Filippo Maguolo. Copyright © 2020 Alexander Heinrich & Filippo Maguolo."
+          },
+          {
+            "type": "bullet",
+            "text": "assert, events, util (MIT): Copyright Joyent, Inc. and other Node contributors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "available-typed-arrays (MIT): Copyright (c) 2020 Inspect JS"
+          },
+          {
+            "type": "bullet",
+            "text": "base64-arraybuffer (MIT): Copyright (c) 2012 Niklas von Hertzen"
+          },
+          {
+            "type": "bullet",
+            "text": "base64-js (MIT): Copyright (c) 2014 Jameson Little"
+          },
+          {
+            "type": "bullet",
+            "text": "Base 64 VLQ, Closure Compiler (BSD-3-Clause): Copyright 2011 The Closure Compiler Authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "BezierEasing (MIT): Copyright 2014-2015 Gaëtan Renaudeau"
+          },
+          {
+            "type": "bullet",
+            "text": "Код, зазначений у @expo/cli/LICENSE-third-party (MIT): Copyright (c) 2018 Drifty Co"
+          },
+          {
+            "type": "bullet",
+            "text": "Поділ кривих Безьє в react-native-svg (BSD-3-Clause): (c) 2004 Alastair J. Houghton. All Rights Reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "BlurHash (MIT): Copyright (c) 2018 Wolt Enterprises"
+          },
+          {
+            "type": "bullet",
+            "text": "bmp-js (MIT): Copyright (c) 2014 @丝刀口"
+          },
+          {
+            "type": "bullet",
+            "text": "brotli (MIT, Apache-2.0): Copyright 2013 Google Inc. All Rights Reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "bspatch (BSD-2-Clause): Copyright 2003-2005 Colin Percival. All rights reserved"
+          },
+          {
+            "type": "bullet",
+            "text": "browserify-zlib (MIT): Copyright (c) 2014-2015 Devon Govett <devongovett@gmail.com>. Copyright Node.js contributors. Copyright Joyent, Inc. and other Node contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "buffer (MIT): Copyright (c) Feross Aboukhadijeh, and other contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "bzip2 (ліцензія bzip2): copyright (C) 1996-2019 Julian R Seward. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "call-bind, get-intrinsic (MIT): Copyright (c) 2020 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "call-bind-apply-helpers, call-bound, es-define-property, es-errors, es-object-atoms, possible-typed-array-names (MIT): Copyright (c) 2024 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "clone (MIT): Copyright © 2011-2015 Paul Vorbach <paul@vorba.ch>"
+          },
+          {
+            "type": "bullet",
+            "text": "CompressionInterceptor (Apache-2.0): Copyright (C) 2025 Square, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "core-js (MIT): Copyright (c) 2013-2025 Denis Pushkarev (zloirock.ru). Copyright (c) 2025-2026 CoreJS Company (core-js.io)"
+          },
+          {
+            "type": "bullet",
+            "text": "culori (MIT): Copyright (c) 2018 Dan Burzo"
+          },
+          {
+            "type": "bullet",
+            "text": "define-data-property (MIT): Copyright (c) 2023 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "define-properties, is-callable, is-typed-array, which-typed-array (MIT): Copyright (c) 2015 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "dijkstrajs (MIT): Copyright (C) 2008 Wyatt Baldwin <self@wyattbaldwin.com>. All rights reserved"
+          },
+          {
+            "type": "bullet",
+            "text": "dunder-proto, math-intrinsics (MIT): Copyright (c) 2024 ECMAScript Shims"
+          },
+          {
+            "type": "bullet",
+            "text": "EaselJS (MIT): Copyright (c) 2010 gskinner.com, inc."
+          },
+          {
+            "type": "bullet",
+            "text": "expose-loader (MIT): Copyright JS Foundation and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "fast-deep-equal (MIT): Copyright (c) 2017 Evgeny Poberezkin"
+          },
+          {
+            "type": "bullet",
+            "text": "fflate (MIT): Copyright (c) 2026 Arjun Barrett"
+          },
+          {
+            "type": "bullet",
+            "text": "file-saver (MIT): Copyright © 2016 Eli Grey"
+          },
+          {
+            "type": "bullet",
+            "text": "Flutter (BSD-3-Clause): Copyright 2014 The Flutter Authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "fontkit, linebreak (MIT): Copyright (c) 2014-present Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "for-each (MIT): Copyright (c) 2012 Raynos."
+          },
+          {
+            "type": "bullet",
+            "text": "function-bind (MIT): Copyright (c) 2013 Raynos."
+          },
+          {
+            "type": "bullet",
+            "text": "generator-function (MIT): Copyright (c) 2015 Tiancheng “Timothy” Gu"
+          },
+          {
+            "type": "bullet",
+            "text": "get-proto (MIT): Copyright (c) 2025 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "gopd, safe-regex-test (MIT): Copyright (c) 2022 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "has-property-descriptors (MIT): Copyright (c) 2022 Inspect JS"
+          },
+          {
+            "type": "bullet",
+            "text": "has-symbols (MIT): Copyright (c) 2016 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "has-tostringtag (MIT): Copyright (c) 2021 Inspect JS"
+          },
+          {
+            "type": "bullet",
+            "text": "hash.js (MIT): Copyright Fedor Indutny, 2014."
+          },
+          {
+            "type": "bullet",
+            "text": "hasown, set-function-length (MIT): Copyright (c) Jordan Harband and contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "HeadlessJsTaskWorker (MIT): Copyright (c) 2022 Jay Kim"
+          },
+          {
+            "type": "bullet",
+            "text": "@hyzyla/pdfium (MIT): Copyright (c) 2023 Yevhenii Hyzyla"
+          },
+          {
+            "type": "bullet",
+            "text": "idb-keyval (Apache-2.0): Copyright 2016, Jake Archibald"
+          },
+          {
+            "type": "bullet",
+            "text": "ieee754 (BSD-3-Clause): Copyright 2008 Fair Oaks Labs, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "immediate (MIT): Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier"
+          },
+          {
+            "type": "bullet",
+            "text": "inherits (ISC): Copyright (c) Isaac Z. Schlueter"
+          },
+          {
+            "type": "bullet",
+            "text": "is-arguments, is-generator-function, is-nan, is-regex, object-is, object.assign (MIT): Copyright (c) 2014 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "js-md5 (MIT): Copyright 2014-2023 Chen, Yi-Cyuan"
+          },
+          {
+            "type": "bullet",
+            "text": "lie (MIT): Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "minimalistic-assert (ISC): Copyright 2015 Calvin Metcalf"
+          },
+          {
+            "type": "bullet",
+            "text": "murmurhash-js (MIT): Copyright (c) 2011 Gary Court"
+          },
+          {
+            "type": "bullet",
+            "text": "nanoid (MIT): Copyright 2017 Andrey Sitnik <andrey@sitnik.es>"
+          },
+          {
+            "type": "bullet",
+            "text": "narwhal.js (MIT): Copyright (c) 2009 Thomas Robinson <280north.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "@noble/ciphers (MIT): Copyright (c) 2022 Paul Miller (https://paulmillr.com). Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>"
+          },
+          {
+            "type": "bullet",
+            "text": "@noble/hashes (MIT): Copyright (c) 2022 Paul Miller (https://paulmillr.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "object-keys (MIT): Copyright (C) 2013 Jordan Harband"
+          },
+          {
+            "type": "bullet",
+            "text": "@oxc-project/runtime (MIT): Copyright (c) 2014-present Sebastian McKenzie and other contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "pako (MIT, Zlib): Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn. (C) 1995-2013 Jean-loup Gailly and Mark Adler"
+          },
+          {
+            "type": "bullet",
+            "text": "@parcel/node-resolver-core (MIT): Copyright (c) 2017-present Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "@payrails/web-sdk (MIT): Copyright (c) 2023 Payrails (https://www.payrails.com/)"
+          },
+          {
+            "type": "bullet",
+            "text": "pdfkit (MIT): Copyright (c) 2014 Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "PerformanceBezier (CC BY 3.0 US, http://creativecommons.org/licenses/by/3.0/us/): Adam Wulf for Loose Leaf app, https://getlooseleaf.com/opensource/, https://github.com/adamwulf/PerformanceBezier"
+          },
+          {
+            "type": "bullet",
+            "text": "png-js (MIT): Copyright (c) 2017 Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "process (MIT): Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "qrcode (MIT): Copyright (c) 2012 Ryan Day"
+          },
+          {
+            "type": "bullet",
+            "text": "readable-stream, string_decoder (MIT): Copyright Node.js contributors. All rights reserved. Copyright Joyent, Inc. and other Node contributors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "regenerator-runtime (MIT): Copyright (c) 2014-present, Facebook, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "regex-weburl.js (MIT): Copyright (c) 2010-2018 Diego Perini (http://www.iport.it)"
+          },
+          {
+            "type": "bullet",
+            "text": "restructure, tiny-inflate (MIT): Copyright (c) 2015-present Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "@revenuecat/purchases-ui-js (MIT): Copyright (c) 2024 RevenueCat"
+          },
+          {
+            "type": "bullet",
+            "text": "safe-buffer (MIT): Copyright (c) Feross Aboukhadijeh"
+          },
+          {
+            "type": "bullet",
+            "text": "sax у складі docx (ISC, MIT): Copyright (c) Isaac Z. Schlueter and Contributors. Copyright Mathias Bynens <https://mathiasbynens.be/>"
+          },
+          {
+            "type": "bullet",
+            "text": "saxes (ISC): Copyright (c) Contributors. Copyright (c) Isaac Z. Schlueter and Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "ScaleGestureDetector (Apache-2.0): Copyright (C) 2010 The Android Open Source Project"
+          },
+          {
+            "type": "bullet",
+            "text": "setimmediate (MIT): Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, and Domenic Denicola"
+          },
+          {
+            "type": "bullet",
+            "text": "stream-browserify (MIT): Copyright (c) James Halliday"
+          },
+          {
+            "type": "bullet",
+            "text": "@stripe/stripe-js (MIT): Copyright (c) 2017 Stripe"
+          },
+          {
+            "type": "bullet",
+            "text": "svelte (MIT): Copyright (c) 2016-2026 Svelte Contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "svg-parser (MIT): Copyright (c) 2016 Rich Harris"
+          },
+          {
+            "type": "bullet",
+            "text": "svg-to-pdfkit (MIT): Copyright (c) 2019 SVG-to-PDFKit contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "@swc/helpers (Apache-2.0): Copyright 2024 SWC contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "ThreadSafeQueue (BSD-2-Clause): Copyright (c) 2013 Juan Palacios juan.palacios.puyana@gmail.com"
+          },
+          {
+            "type": "bullet",
+            "text": "ThumbHash (MIT): Copyright (c) 2023 Evan Wallace"
+          },
+          {
+            "type": "bullet",
+            "text": "tslib (0BSD): Copyright (c) Microsoft Corporation."
+          },
+          {
+            "type": "bullet",
+            "text": "unicode-properties, unicode-trie (MIT): Copyright 2018"
+          },
+          {
+            "type": "bullet",
+            "text": "util-deprecate (MIT): Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>"
+          },
+          {
+            "type": "bullet",
+            "text": "vite-plugin-node-polyfills (MIT): Copyright (c) 2022 David R. Myers"
+          },
+          {
+            "type": "bullet",
+            "text": "wasm-feature-detect (Apache-2.0): Copyright 2017 Google Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "web-streams-polyfill 4.1.0 (MIT): Copyright 2024 Mattias Buelens, Diwank Singh Tomer and other contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "xml (MIT): Copyright (c) 2011-2016 Dylan Greene <dylang@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "xml-js (MIT): Copyright (c) 2016-2017 Yousuf Almarzooqi"
+          },
+          {
+            "type": "bullet",
+            "text": "xmlchars (MIT): Copyright Louis-Dominique Dubeau and contributors to xmlchars"
+          },
+          {
+            "type": "bullet",
+            "text": "xmldoc (MIT): Copyright 2012 Nick Farina."
+          },
+          {
+            "type": "bullet",
+            "text": "Код xxHash у react-native (MIT): Copyright (c) 2015 Daniel Kirchner"
+          },
+          {
+            "type": "bullet",
+            "text": "zlibjs (MIT): Copyright (c) 2012 imaya"
+          },
+          {
+            "type": "subheading",
+            "text": "Бібліотеки всередині tesseract.js-core"
           },
           {
             "type": "paragraph",
-            "text": "Цей перелік є знімком стану. Його слід повторно генерувати й перевіряти після зміни залежностей PlanIt, оновлення визначених версій, зміни нативної збірки або підготовки дистрибутива, вміст якого відрізняється від перевірених записів залежностей."
+            "text": "This software is based in part on the work of the Independent JPEG Group."
+          },
+          {
+            "type": "bullet",
+            "text": "GIFLIB (MIT): Copyright (c) 1997 Eric S. Raymond"
+          },
+          {
+            "type": "bullet",
+            "text": "Leptonica (BSD-2-Clause): Copyright (C) 2001-2020 Leptonica. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libjpeg (ліцензія IJG): This software is copyright (C) 1991-2014, Thomas G. Lane, Guido Vollbeding."
+          },
+          {
+            "type": "bullet",
+            "text": "libpng (ліцензія libpng): Copyright (c) 1995-2020 The PNG Reference Library Authors. Copyright (c) 2018-2020 Cosmin Truta. Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson. Copyright (c) 1996-1997 Andreas Dilger. Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "LibTIFF (ліцензія libtiff): Copyright (c) 1988-1997 Sam Leffler. Copyright (c) 1991-1997 Silicon Graphics, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "libwebp (BSD-3-Clause): Copyright (c) 2010, Google Inc. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "OpenLibm (MIT, ISC, BSD-2-Clause, FDLIBM): Copyright (c) 2011-14 The Julia Project. Copyright (c) 2008 Stephen L. Moshier <steve@moshier.net>. Copyright 1992-2011 The FreeBSD Project. All rights reserved. Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved."
+          },
+          {
+            "type": "bullet",
+            "text": "Tesseract OCR (Apache-2.0): (C) Copyright 2006, Google Inc. Ray Smith та інші автори, https://github.com/tesseract-ocr/tesseract"
+          },
+          {
+            "type": "bullet",
+            "text": "zlib (Zlib): Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler"
+          },
+          {
+            "type": "subheading",
+            "text": "Без рядка про авторські права"
+          },
+          {
+            "type": "paragraph",
+            "text": "Ці пакети опубліковано без рядка про авторські права, тому ми вказуємо автора або проєкт, названий у пакеті. Tesseract.js і tesseract.js-core входять до модуля розпізнавання."
+          },
+          {
+            "type": "bullet",
+            "text": "@iabtcf/core 1.5.6 (Apache-2.0): Chris Paterson, InteractiveAdvertisingBureau/iabtcf-es"
+          },
+          {
+            "type": "bullet",
+            "text": "@paddle/paddle-js (Apache-2.0): Paddle.com Market Ltd."
+          },
+          {
+            "type": "bullet",
+            "text": "dfa (MIT): Devon Govett"
+          },
+          {
+            "type": "bullet",
+            "text": "http-status-codes (MIT): Bryce Neal"
+          },
+          {
+            "type": "bullet",
+            "text": "is-url (MIT): segmentio/is-url"
+          },
+          {
+            "type": "bullet",
+            "text": "sax у складі pdfmake (BlueOak-1.0.0): Isaac Z. Schlueter"
+          },
+          {
+            "type": "bullet",
+            "text": "tesseract.js 7.0.0 (Apache-2.0): jeromewu, naptha/tesseract.js"
+          },
+          {
+            "type": "bullet",
+            "text": "tesseract.js-core 7.0.0 (Apache-2.0): antimatter15, jeromewu"
+          },
+          {
+            "type": "subheading",
+            "text": "Шрифт і мовні дані"
+          },
+          {
+            "type": "bullet",
+            "text": "Roboto (SIL Open Font License 1.1): Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic). Roboto є торговельною маркою Google."
+          },
+          {
+            "type": "bullet",
+            "text": "Дані англійської та української мов для Tesseract.js є цілочисловою версією набору tessdata_best проєкту Tesseract OCR, опублікованого за ліцензією Apache-2.0. В npm-пакетах із цими даними, @tesseract.js-data/eng і @tesseract.js-data/ukr, указано ліцензію MIT."
+          },
+          {
+            "type": "subheading",
+            "text": "Нативні бібліотеки в застосунках для Android та iOS"
+          },
+          {
+            "type": "paragraph",
+            "text": "Gradle і CocoaPods додають до застосунків нативні бібліотеки. Нижче наведено ті, які ми звірили з першоджерелами. Перелік неповний. GIFLIB, libpng і libwebp також входять до нативного коду, а повідомлення про них наведено вище."
+          },
+          {
+            "type": "bullet",
+            "text": "dav1d (BSD-2-Clause): Copyright © 2018-2019, VideoLAN and dav1d authors"
+          },
+          {
+            "type": "bullet",
+            "text": "double-conversion (BSD-3-Clause): Copyright 2006-2011, the V8 project authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "fast_float (MIT): Copyright (c) 2021 The fast_float authors"
+          },
+          {
+            "type": "bullet",
+            "text": "{fmt} (MIT): Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors"
+          },
+          {
+            "type": "bullet",
+            "text": "Folly (Apache-2.0): Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "Fresco, Hermes (MIT): Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "Glide 5.0.5 (BSD-2-Clause): Copyright 2014 Google, Inc. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "Glide, third_party/disklrucache (Apache-2.0): Copyright 2012 Jake Wharton. Copyright 2011 The Android Open Source Project"
+          },
+          {
+            "type": "bullet",
+            "text": "Glide, third_party/gif_decoder (MIT): Copyright (c) 2013 Xcellent Creations, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "glog (BSD-3-Clause): Copyright (c) 2008, Google Inc. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libavif (BSD-2-Clause): Copyright 2019 Joe Drago. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libjpeg-turbo (IJG, BSD-3-Clause): Copyright (C)2009-2023 D. R. Commander. All Rights Reserved. Copyright (C)2015 Viktor Szathmáry. All Rights Reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "libyuv (BSD-3-Clause): Copyright 2011 The LibYuv Project Authors. All rights reserved."
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImage (MIT): Copyright (c) 2009-2020 Olivier Poitrey rs@dailymotion.com"
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImageAVIFCoder (MIT): Copyright (c) 2019 lizhuoli1126@126.com <lizhuoli1126@126.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImageSVGCoder (MIT): Copyright (c) 2018 lizhuoli1126@126.com <lizhuoli1126@126.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "SDWebImageWebPCoder (MIT): Copyright (c) 2018 Bogdan Poplauschi"
+          },
+          {
+            "type": "bullet",
+            "text": "Zstandard (BSD-3-Clause): Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved."
+          },
+          {
+            "type": "subheading",
+            "text": "Вебсайт planitflow.com"
+          },
+          {
+            "type": "paragraph",
+            "text": "Ці пакети вебсайт передає у ваш браузер. Ті, що без версії, входять до самого Next.js. Знак Google на вебсайті взято з набору Flat Color Icons від Icons8 (MIT). Знак Apple на вебсайті відтворює з незначною зміною контур із Font Awesome Free компанії Fonticons, Inc. (https://fontawesome.com) на умовах CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)."
+          },
+          {
+            "type": "bullet",
+            "text": "clsx 2.1.1 (MIT): Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)"
+          },
+          {
+            "type": "bullet",
+            "text": "core-js 3.38.1 (MIT): Copyright (c) 2014-2024 Denis Pushkarev (zloirock.ru)"
+          },
+          {
+            "type": "bullet",
+            "text": "@edge-runtime/cookies 6.0.0 (MIT): Copyright (c) 2024 Vercel, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "firebase 12.15.0, @firebase/analytics 0.10.22, @firebase/app 0.15.0, @firebase/auth 1.13.3, @firebase/component 0.7.3, @firebase/firestore 4.16.0, @firebase/installations 0.6.22, @firebase/logger 0.5.1, @firebase/util 1.15.1 (Apache-2.0): Copyright 2017-2025 Google LLC"
+          },
+          {
+            "type": "bullet",
+            "text": "@firebase/webchannel-wrapper 1.0.6 (Apache-2.0): Copyright The Closure Library Authors."
+          },
+          {
+            "type": "bullet",
+            "text": "@formatjs/fast-memoize 3.1.6, @formatjs/icu-messageformat-parser 3.5.11, @formatjs/icu-skeleton-parser 2.1.10 (MIT): Copyright (c) 2023 FormatJS"
+          },
+          {
+            "type": "bullet",
+            "text": "framer-motion 12.40.0 (MIT): Copyright (c) 2018 Framer B.V."
+          },
+          {
+            "type": "bullet",
+            "text": "idb 7.1.1 (ISC): Copyright (c) 2016, Jake Archibald <jaffathecake@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "intl-messageformat 11.2.8 (BSD-3-Clause): Copyright (c) 2023, Oath Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "motion-dom 12.40.0, motion-utils 12.39.0 (MIT): Copyright (c) 2024 Motion (https://motion.dev) B.V."
+          },
+          {
+            "type": "bullet",
+            "text": "next 16.2.9 (MIT): Copyright (c) 2025 Vercel, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "next-intl 4.13.0, use-intl 4.13.0 (MIT): Copyright (c) 2024 Jan Amann"
+          },
+          {
+            "type": "bullet",
+            "text": "@phosphor-icons/react 2.1.10 (MIT): Copyright (c) 2020 Phosphor Icons"
+          },
+          {
+            "type": "bullet",
+            "text": "process (MIT): Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>"
+          },
+          {
+            "type": "bullet",
+            "text": "react, react-dom, react-server-dom-turbopack, scheduler (MIT): Copyright (c) Meta Platforms, Inc. and affiliates."
+          },
+          {
+            "type": "bullet",
+            "text": "react-icons 5.6.0 (MIT): Copyright 2018 kamijin_fanta <kamijin@live.jp>"
+          },
+          {
+            "type": "bullet",
+            "text": "@swc/helpers 0.5.15 (Apache-2.0): Copyright 2024 SWC contributors."
+          },
+          {
+            "type": "bullet",
+            "text": "tailwind-merge 3.6.0 (MIT): Copyright (c) 2021 Dany Castillo"
+          },
+          {
+            "type": "bullet",
+            "text": "tailwindcss 4.3.1 (MIT): Copyright (c) Tailwind Labs, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "Дані Unicode CLDR (Unicode License V3, https://www.unicode.org/license.txt): Copyright © 2015-2024 Unicode, Inc."
+          },
+          {
+            "type": "bullet",
+            "text": "whatwg-fetch (MIT): Copyright (c) 2014-2023 GitHub, Inc."
           }
         ]
       },
       {
-        "title": "5. Контакти",
+        "title": "5. Тексти ліцензій",
         "kind": "section",
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Надавач послуг — фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Звернення приймаємо на planit.app.support@gmail.com. Див. реєстраційні відомості."
+            "text": "Тексти наведено мовою оригіналу. Кожен діє разом із повідомленнями про авторські права, які розділ 4 наводить для тієї самої ліцензії."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія MIT"
           },
           {
             "type": "paragraph",
-            "text": "Це повідомлення надане для зазначення авторства та прозорості. Воно не змінює жодної сторонньої ліцензії й не обмежує жодних прав або обов’язків за застосовним законодавством, від яких не можна відмовитися."
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія Apache 2.0"
+          },
+          {
+            "type": "paragraph",
+            "text": "Apache License Version 2.0, January 2004 http://www.apache.org/licenses/"
+          },
+          {
+            "type": "paragraph",
+            "text": "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Definitions."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"License\" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Licensor\" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Legal Entity\" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, \"control\" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"You\" (or \"Your\") shall mean an individual or Legal Entity exercising permissions granted by this License."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Source\" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Object\" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Work\" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below)."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Derivative Works\" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Contribution\" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, \"submitted\" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as \"Not a Contribution.\""
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Contributor\" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form."
+          },
+          {
+            "type": "paragraph",
+            "text": "3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed."
+          },
+          {
+            "type": "paragraph",
+            "text": "4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "(a) You must give any other recipients of the Work or Derivative Works a copy of this License; and"
+          },
+          {
+            "type": "paragraph",
+            "text": "(b) You must cause any modified files to carry prominent notices stating that You changed the files; and"
+          },
+          {
+            "type": "paragraph",
+            "text": "(c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and"
+          },
+          {
+            "type": "paragraph",
+            "text": "(d) If the Work includes a \"NOTICE\" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License."
+          },
+          {
+            "type": "paragraph",
+            "text": "You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License."
+          },
+          {
+            "type": "paragraph",
+            "text": "5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions."
+          },
+          {
+            "type": "paragraph",
+            "text": "6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file."
+          },
+          {
+            "type": "paragraph",
+            "text": "7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License."
+          },
+          {
+            "type": "paragraph",
+            "text": "8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages."
+          },
+          {
+            "type": "paragraph",
+            "text": "9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability."
+          },
+          {
+            "type": "paragraph",
+            "text": "END OF TERMS AND CONDITIONS"
+          },
+          {
+            "type": "paragraph",
+            "text": "APPENDIX: How to apply the Apache License to your work."
+          },
+          {
+            "type": "paragraph",
+            "text": "To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets \"[]\" replaced with your own identifying information. (Don't include the brackets!) The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same \"printed page\" as the copyright notice for easier identification within third-party archives."
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright [yyyy] [name of copyright owner]"
+          },
+          {
+            "type": "paragraph",
+            "text": "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at"
+          },
+          {
+            "type": "paragraph",
+            "text": "http://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "type": "paragraph",
+            "text": "Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія ISC"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія BSD 3-Clause"
+          },
+          {
+            "type": "paragraph",
+            "text": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."
+          },
+          {
+            "type": "paragraph",
+            "text": "3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission."
+          },
+          {
+            "type": "paragraph",
+            "text": "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+          },
+          {
+            "type": "paragraph",
+            "text": "У ліцензіях source-map, Base 64 VLQ, Flutter, glog, libwebp та intl-messageformat третя умова називає відповідно Mozilla Foundation, Google Inc., Google Inc., Google Inc., Google та Oath Inc."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія BSD 2-Clause"
+          },
+          {
+            "type": "paragraph",
+            "text": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."
+          },
+          {
+            "type": "paragraph",
+            "text": "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+          },
+          {
+            "type": "paragraph",
+            "text": "У частині OpenLibm від FreeBSD застереження називає FreeBSD Project замість правовласників."
+          },
+          {
+            "type": "subheading",
+            "text": "Glide 5.0.5"
+          },
+          {
+            "type": "paragraph",
+            "text": "License for everything not in third_party and not otherwise marked:"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright 2014 Google, Inc. All rights reserved."
+          },
+          {
+            "type": "paragraph",
+            "text": "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer."
+          },
+          {
+            "type": "paragraph",
+            "text": "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."
+          },
+          {
+            "type": "paragraph",
+            "text": "THIS SOFTWARE IS PROVIDED BY GOOGLE, INC. ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL GOOGLE, INC. OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+          },
+          {
+            "type": "paragraph",
+            "text": "The views and conclusions contained in the software and documentation are those of the authors and should not be interpreted as representing official policies, either expressed or implied, of Google, Inc."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/disklrucache:"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright 2012 Jake Wharton Copyright 2011 The Android Open Source Project"
+          },
+          {
+            "type": "paragraph",
+            "text": "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy of the License at"
+          },
+          {
+            "type": "paragraph",
+            "text": "http://www.apache.org/licenses/LICENSE-2.0"
+          },
+          {
+            "type": "paragraph",
+            "text": "Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/gif_decoder:"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright (c) 2013 Xcellent Creations, Inc."
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/gif_encoder/AnimatedGifEncoder.java and third_party/gif_encoder/LZWEncoder.java:"
+          },
+          {
+            "type": "paragraph",
+            "text": "No copyright asserted on the source code of this class. May be used for any purpose, however, refer to the Unisys LZW patent for restrictions on use of the associated LZWEncoder class. Please forward any corrections to kweiner@fmsware.com."
+          },
+          {
+            "type": "paragraph",
+            "text": "License for third_party/gif_encoder/NeuQuant.java"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright (c) 1994 Anthony Dekker"
+          },
+          {
+            "type": "paragraph",
+            "text": "NEUQUANT Neural-Net quantization algorithm by Anthony Dekker, 1994. See \"Kohonen neural networks for optimal colour quantization\" in \"Network: Computation in Neural Systems\" Vol. 5 (1994) pp 351-367. for a discussion of the algorithm."
+          },
+          {
+            "type": "paragraph",
+            "text": "Any party obtaining a copy of these files from the author, directly or indirectly, is granted, free of charge, a full and unrestricted irrevocable, world-wide, paid up, royalty-free, nonexclusive right and license to deal in this software and documentation files (the \"Software\"), including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons who receive copies from any such party to do so, with the only requirement being that this copyright notice remain intact."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія LibTIFF"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission to use, copy, modify, distribute, and sell this software and its documentation for any purpose is hereby granted without fee, provided that (i) the above copyright notices and this permission notice appear in all copies of the software and related documentation, and (ii) the names of Sam Leffler and Silicon Graphics may not be used in any advertising or publicity relating to the software without the specific, prior written permission of Sam Leffler and Silicon Graphics."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS-IS\" AND WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR OTHERWISE, INCLUDING WITHOUT LIMITATION, ANY WARRANTY OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE."
+          },
+          {
+            "type": "paragraph",
+            "text": "IN NO EVENT SHALL SAM LEFFLER OR SILICON GRAPHICS BE LIABLE FOR ANY SPECIAL, INCIDENTAL, INDIRECT OR CONSEQUENTIAL DAMAGES OF ANY KIND, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER OR NOT ADVISED OF THE POSSIBILITY OF DAMAGE, AND ON ANY THEORY OF LIABILITY, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "Ліцензія BSD Zero Clause (0BSD)"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007"
+          },
+          {
+            "type": "paragraph",
+            "text": "PREAMBLE"
+          },
+          {
+            "type": "paragraph",
+            "text": "The goals of the Open Font License (OFL) are to stimulate worldwide development of collaborative font projects, to support the font creation efforts of academic and linguistic communities, and to provide a free and open framework in which fonts may be shared and improved in partnership with others."
+          },
+          {
+            "type": "paragraph",
+            "text": "The OFL allows the licensed fonts to be used, studied, modified and redistributed freely as long as they are not sold by themselves. The fonts, including any derivative works, can be bundled, embedded, redistributed and/or sold with any software provided that any reserved names are not used by derivative works. The fonts and derivatives, however, cannot be released under any other type of license. The requirement for fonts to remain under this license does not apply to any document created using the fonts or their derivatives."
+          },
+          {
+            "type": "paragraph",
+            "text": "DEFINITIONS"
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Font Software\" refers to the set of files released by the Copyright Holder(s) under this license and clearly marked as such. This may include source files, build scripts and documentation."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Reserved Font Name\" refers to any names specified as such after the copyright statement(s)."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Original Version\" refers to the collection of Font Software components as distributed by the Copyright Holder(s)."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Modified Version\" refers to any derivative made by adding to, deleting, or substituting -- in part or in whole -- any of the components of the Original Version, by changing formats or by porting the Font Software to a new environment."
+          },
+          {
+            "type": "paragraph",
+            "text": "\"Author\" refers to any designer, engineer, programmer, technical writer or other person who contributed to the Font Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "PERMISSION & CONDITIONS"
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software, to use, study, copy, merge, embed, modify, redistribute, and sell modified and unmodified copies of the Font Software, subject to the following conditions:"
+          },
+          {
+            "type": "paragraph",
+            "text": "1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself."
+          },
+          {
+            "type": "paragraph",
+            "text": "2) Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license. These can be included either as stand-alone text files, human-readable headers or in the appropriate machine-readable metadata fields within text or binary files as long as those fields can be easily viewed by the user."
+          },
+          {
+            "type": "paragraph",
+            "text": "3) No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder. This restriction only applies to the primary font name as presented to the users."
+          },
+          {
+            "type": "paragraph",
+            "text": "4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font Software shall not be used to promote, endorse or advertise any Modified Version, except to acknowledge the contribution(s) of the Copyright Holder(s) and the Author(s) or with their explicit written permission."
+          },
+          {
+            "type": "paragraph",
+            "text": "5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license, and must not be distributed under any other license. The requirement for fonts to remain under this license does not apply to any document created using the Font Software."
+          },
+          {
+            "type": "paragraph",
+            "text": "TERMINATION"
+          },
+          {
+            "type": "paragraph",
+            "text": "This license becomes null and void if any of the above conditions are not met."
+          },
+          {
+            "type": "paragraph",
+            "text": "DISCLAIMER"
+          },
+          {
+            "type": "paragraph",
+            "text": "THE FONT SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE."
+          },
+          {
+            "type": "subheading",
+            "text": "UNICODE LICENSE V3"
+          },
+          {
+            "type": "paragraph",
+            "text": "COPYRIGHT AND PERMISSION NOTICE"
+          },
+          {
+            "type": "paragraph",
+            "text": "Copyright © 2015-2024 Unicode, Inc."
+          },
+          {
+            "type": "paragraph",
+            "text": "NOTICE TO USER: Carefully read the following legal agreement. BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE."
+          },
+          {
+            "type": "paragraph",
+            "text": "Permission is hereby granted, free of charge, to any person obtaining a copy of data files and any associated documentation (the \"Data Files\") or software and any associated documentation (the \"Software\") to deal in the Data Files or Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, and/or sell copies of the Data Files or Software, and to permit persons to whom the Data Files or Software are furnished to do so, provided that either (a) this copyright and permission notice appear with all copies of the Data Files or Software, or (b) this copyright and permission notice appear in associated Documentation."
+          },
+          {
+            "type": "paragraph",
+            "text": "THE DATA FILES AND SOFTWARE ARE PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS."
+          },
+          {
+            "type": "paragraph",
+            "text": "IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA FILES OR SOFTWARE."
+          },
+          {
+            "type": "paragraph",
+            "text": "Except as contained in this notice, the name of a copyright holder shall not be used in advertising or otherwise to promote the sale, use or other dealings in these Data Files or Software without prior written authorization of the copyright holder."
+          },
+          {
+            "type": "paragraph",
+            "text": "SPDX-License-Identifier: Unicode-3.0"
+          },
+          {
+            "type": "subheading",
+            "text": "Інші ліцензії"
+          },
+          {
+            "type": "paragraph",
+            "text": "Ліцензію Blue Oak Model License 1.0.0, яка діє для копії sax у складі pdfmake, можна прочитати на blueoakcouncil.org (https://blueoakcouncil.org/license/1.0.0), а SIL Open Font License 1.1, яка діє для Roboto, — на openfontlicense.org (https://openfontlicense.org). Тексти ліцензій IJG (https://spdx.org/licenses/IJG.html), libpng (https://spdx.org/licenses/libpng-2.0.html), zlib (https://spdx.org/licenses/Zlib.html) і bzip2 (https://spdx.org/licenses/bzip2-1.0.6.html) опубліковано на вебсайті SPDX."
+          }
+        ]
+      },
+      {
+        "title": "6. Винятки й оновлення переліку",
+        "kind": "section",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Таблицю в розділі 2 складено за переліком dependencies у кореневому файлі package.json. До неї не ввійшли пакети лише з розділу devDependencies, зокрема засоби збирання й пакети для підготовки архіву розпізнавання, описаного в розділі 3. Пакет expo-dev-client призначений для розробки, але він є в таблиці, оскільки його зазначено в dependencies."
+          },
+          {
+            "type": "paragraph",
+            "text": "Gradle і CocoaPods додають нативні бібліотеки до застосунків для Android та iOS. Розділ 4 охоплює лише частину бібліотек, які PlanIt поширює в такий спосіб. Перелік не охоплює бібліотек операційних систем, хмарних сервісів, програмного забезпечення магазинів застосунків і пакетів, які працюють лише в серверних функціях PlanIt. Вимоги ліцензій і правила зазначення авторства діють і для компонентів, яких немає в переліку."
+          },
+          {
+            "type": "paragraph",
+            "text": "Перелік стосується PlanIt 0.3.9. Склад компонентів в інших версіях може відрізнятися. Повідомте нам про помилки чи пропуски, щоб ми могли їх виправити."
+          }
+        ]
+      },
+      {
+        "title": "7. Контакти",
+        "kind": "section",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Надавачем послуг є фізична особа — підприємець Коваль Артем Ярославович (Україна), який працює під назвою Artomk. Пишіть на planit.app.support@gmail.com."
+          },
+          {
+            "type": "link",
+            "documentType": "provider",
+            "text": "Реквізити надавача послуг"
+          },
+          {
+            "type": "paragraph",
+            "text": "Ця сторінка вказує авторів і показує, з чого складається PlanIt. Вона не змінює жодної сторонньої ліцензії та не обмежує прав чи обов’язків, від яких за законом не можна відмовитися."
           }
         ]
       }

@@ -4,163 +4,134 @@ export const legalMetadata = {
   "navigationTitle": "Account Deletion",
   "summary": "Choose the path that matches your situation",
   "effectiveDateLabel": "Effective and last updated:",
-  "effectiveDate": "2026-12-25",
-  "effectiveDateDisplay": "December 25, 2026",
-  "version": "2.7"
+  "effectiveDate": "2026-12-26",
+  "effectiveDateDisplay": "December 26, 2026",
+  "version": "2.9"
 };
 
 <div className="summary">
   <strong>{legalMetadata.summary}</strong>
   <ul>
-    <li>Deleting your PlanIt account does not cancel Orbit billing. To stop charges for a web subscription, cancel renewal in the Paddle portal. Open it from PlanIt Orbit before deleting your account. You can still reach the portal through your Paddle subscription confirmation email after deletion. If you subscribed through the App Store or Google Play, cancel in that store.</li>
-    <li><strong>On the website</strong>, open planitflow.com/delete, sign in and confirm permanent deletion. If Apple is linked, the website requires Apple verification. If that option is unavailable, use the app or contact support.</li>
-    <li><strong>Inside the PlanIt app:</strong> open Settings, Account Settings, and Delete Account while signed
-      in, verify with your linked sign-in method, and confirm permanent deletion.</li>
-    <li><strong>Guest Mode only:</strong> there is no cloud account to delete. Clear PlanIt data from every
-      device/browser where you used it.</li>
+    <li><strong>Deleting your PlanIt account does not cancel your Orbit subscription.</strong> If you subscribed on the web, cancel renewal in the Paddle portal to stop future charges. Before deletion, open the portal from “PlanIt Orbit” in the web app. Afterwards, use the link in your subscription confirmation email from Paddle. For an App Store or Google Play subscription, cancel renewal in the store where you subscribed.</li>
+    <li><strong>On the website</strong>, go to planitflow.com/delete, sign in and confirm permanent deletion. If you linked your Apple Account, the website requires you to verify your identity with Apple. If that option is unavailable, use the app or contact support.</li>
+    <li><strong>In the PlanIt app</strong>, sign in and go to “Settings” → “Account settings” → “Delete account”. Verify your identity using the sign-in method shown, then confirm permanent deletion.</li>
+    <li>If you only used <strong>Guest Mode</strong>, you have no PlanIt cloud account to delete. Clear PlanIt’s data on each device and in each browser you used.</li>
   </ul>
 </div>
 
 <div className="danger">
   <strong>Deletion is permanent.</strong>
-  <p>After an account is deleted, you may lose schedules, tasks, settings, files, shares, device history, and
-    account access. This generally cannot be undone. Save any information you need before continuing.</p>
+  <p>Save anything you need before you continue. Once the server accepts your request, you lose access to the account, including its schedules, tasks, settings, files, shares and list of devices. You lose the right to use Orbit through that account and access to the refund form in PlanIt. If you paid through Paddle and want to use that form, submit your request before deleting the account. If you also choose to cancel renewal, confirm the cancellation in Paddle. You can still contact the seller directly afterwards.</p>
+  <p>Local data may remain on another device. While offline, some Orbit features can still work there for up to 24 hours after the last successful check, unless access expires sooner.</p>
 </div>
 
 <section id="on-website">
   <h2>1. Delete an account on the website</h2>
   <ol className="steps">
-    <li>Open <a href="https://planitflow.com/delete" target="_blank" rel="noopener noreferrer">the PlanIt deletion form</a> in a browser with JavaScript enabled. You do not need the app.</li>
-    <li>Sign in to the account you want to delete with your email and password, Google account, or Apple
-      account. If you forgot your password, use the password reset option on the sign-in form first.</li>
-    <li>If Apple is linked, verify with Apple when prompted. If verification has expired, sign in again.</li>
-    <li>Review the warning, check the confirmation box, and select <strong>Delete account permanently</strong>.</li>
+    <li>Open <a href="https://planitflow.com/delete" target="_blank" rel="noopener noreferrer">PlanIt’s account deletion form</a> in a browser with JavaScript enabled. You can use the form without installing the app.</li>
+    <li>Sign in to the account you want to delete. Use your email address and password, Google or, if available, Apple. If you forgot your password, reset it in the sign-in form first.</li>
+    <li>If you linked your Apple Account, verify your identity with Apple when prompted. If your verification expires, sign in again.</li>
+    <li>Read the warning, check the confirmation box and select <strong>Delete account permanently</strong>.</li>
   </ol>
-  <p>Website deletion uses the same server-side deletion pipeline as the app and requires recent Firebase
-    authentication within the last five minutes. If Apple is linked to your account, Apple verification is
-    required even when you signed in with email or Google so PlanIt can revoke the Apple access token before
-    deleting your data.</p>
+  <p>The website and the app use the same deletion process on the server. The website requires a Firebase sign-in within the past five minutes. If Apple is linked, you must verify your identity with Apple even if you signed in by email or with Google. This allows PlanIt to revoke the Apple access token before submitting the deletion request.</p>
+  <p>If you use Google or Apple on this form without an existing PlanIt account for that sign-in, Firebase may create an empty account. The form tries to delete that new account immediately. This does not delete any existing PlanIt account.</p>
 </section>
 
 <section id="in-app">
   <h2>2. Delete an account in the app</h2>
   <ol className="steps">
-    <li>Open PlanIt while signed in to the account you want to delete.</li>
+    <li>Open PlanIt and check that you are signed in to the account you want to delete.</li>
     <li>Open <strong>Settings</strong>.</li>
-    <li>Select <strong>Account Settings</strong>.</li>
-    <li>Select <strong>Delete Account</strong>.</li>
-    <li>Verify with your linked password, Google account, or Apple account.</li>
-    <li>Review the final warning and confirm permanent deletion.</li>
+    <li>Select <strong>Account settings</strong>.</li>
+    <li>Select <strong>Delete account</strong>.</li>
+    <li>Verify your identity with your password, Google or Apple, as prompted.</li>
+    <li>Read the final warning and confirm permanent deletion.</li>
   </ol>
-  <p>The app uses recent Firebase reauthentication to protect against unauthorized deletion. A successful
-    verification remains usable for five minutes. Google and Apple verification opens the applicable provider
-    flow. When Apple is linked and verification through Apple is available, PlanIt uses it to revoke the
-    authorization. If Apple verification is unavailable on your device, you can verify with a linked password
-    or Google account. After deletion, remove PlanIt under Sign in with Apple in your Apple Account settings.</p>
+  <p>To prevent someone else from deleting your account, the app asks you to verify your identity again through Firebase. This verification lasts five minutes. Google and Apple use their own sign-in screens.</p>
+  <p>If you linked your Apple Account and this device supports verification through Apple, the app requires that method. Otherwise, use a password or Google if you previously linked that method. If you have no other way to sign in, try a device that supports Apple verification or contact support. If Apple was linked but you deleted the account without verifying through Apple, remove PlanIt from the “Sign in with Apple” list in your Apple Account settings.</p>
 
   <div className="notice">
-    <strong>How automatic server-side deletion works</strong>
-    <p>After you verify your identity and confirm deletion, the server records the request and blocks normal account access. Acceptance is irreversible. The receipt confirms that the request was accepted. Cleanup continues after you close the app or website. The server revokes sessions and removes account records, schedules, owned shares, memberships, photos, cloud attachments and Android restore credentials before deleting the Firebase Authentication user. Failed operations can be retried automatically. Completion time can vary. Contact support if the status remains unclear. If the website cannot confirm receipt, select <strong>Check request status</strong> before trying again. For help, email <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
-    <p>When deletion starts in the app, PlanIt also tries to clear the current account’s local schedules, attachment cache, recognition history, assistant chats, queued requests, weekly plans, settings, reminders and widget data on this device. If interrupted, cleanup can resume when the app starts and confirms the receipt. The website cannot clear app data. Guest schedules are separate.</p>
+    <strong>What happens after you confirm</strong>
+    <p>Once the server records your request, it blocks normal access to your account. You can no longer withdraw the request. A receipt confirms that the server accepted it. Cleanup may still be in progress.</p>
+    <p>The server continues deleting your data even if you close the app or website. It ends your sessions and removes account data, schedules, shares you created, records of your participation in other people’s schedules, photos, cloud attachments and Android restore key registrations. It then deletes your Firebase Authentication account. If a step fails, the server can retry it automatically, which may delay completion.</p>
+    <p>If the website shows <strong>Check request status</strong>, select it in the same tab before closing the tab or trying again. If you are unsure whether the server received your request from the app or website, contact support at <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a>.</p>
+    <p>If you start deletion in the app, PlanIt also tries to clear the account’s local data on that device. This includes schedules, cached attachments, files stored only in the app, recognition history, assistant chats and queued requests, weekly plans, settings, background photos, reminders and widget data. If interrupted, the app can resume cleanup on the next launch once it confirms that the server accepted the request. The website cannot clear the app’s storage.</p>
+    <p>Guest Mode data and files you saved or exported separately remain on the device. If you selected files for an assistant chat but did not save them to the file library, copies may remain in the cache.</p>
+    <p>Other items may remain too, including random installation IDs, cached profile photos, technical records from Firebase, reCAPTCHA and the RevenueCat purchase SDK, your choice of app icon, your preferences for analytics, cookies and ad privacy, and your choice of download folder on Android. If you allowed analytics in a browser, Google Analytics cookies can remain there. Section 5 explains how to clear local data.</p>
   </div>
 
   <div className="warning">
     <strong>Sign in with Apple authorization</strong>
-    <p>On the website and in the web app, PlanIt asks Firebase to revoke the Apple access token obtained during
-      sign-in or reauthentication before deletion starts. Native iOS returns an authorization code whose secure
-      exchange requires a trusted server-side Apple credential. PlanIt sends that code to its configured secure
-      revocation endpoint. If automatic revocation fails, retry Apple verification. Removing PlanIt from your
-      Apple Account settings revokes Apple's authorization for the app. To delete your PlanIt account, also
-      confirm deletion in the app or on the website.</p>
+    <p>When you verify your identity with Apple on the website or in the web app, PlanIt asks Firebase to revoke the Apple access token before submitting the deletion request. On iOS, PlanIt sends the authorization code from Apple to its server, which exchanges the code for a token and revokes the authorization. If the app or website cannot revoke Apple authorization, it does not send the deletion request. Verify your identity with Apple again and confirm deletion.</p>
+    <p>Removing PlanIt from the “Sign in with Apple” list also revokes the authorization. Revocation alone does not delete your PlanIt account or confirm that the server received a deletion request. To delete your account, confirm deletion in the app or on the website.</p>
   </div>
 </section>
 
 <section id="scope">
   <h2>3. What deletion covers</h2>
-  <p>Subject to applicable legal exceptions, account deletion removes:</p>
+  <p>Subject to the exceptions allowed by law, PlanIt deletes the following data with your account.</p>
   <ul>
-    <li>the Firebase Authentication account, email, display name, and provider links;</li>
-    <li>cloud schedules, tasks embedded in schedule data, settings, themes, reminders, and synchronization
-      records stored in PlanIt's Firestore account paths;</li>
-    <li>registered-device records, public-IP login history, push tokens, and stored account notifications;</li>
-    <li>cloud attachments, profile photos, associated file metadata, Android restore keys, widget sessions and private subscription settings, and</li>
-    <li>shared copies still linked to your account, live schedule links, membership and access request records associated with your account.</li>
+    <li>Your Firebase Authentication account, email address, display name and links to sign-in providers.</li>
+    <li>Cloud schedules and their tasks, settings, themes, reminders and sync records stored under your PlanIt account in Firestore.</li>
+    <li>Records of registered devices and sessions, including public IP addresses and delivery tokens, and the notifications saved in your account.</li>
+    <li>Cloud attachments, profile photos and related metadata, Android restore key registrations, widget sessions and the account’s private subscription record.</li>
+    <li>Shared copies still linked to your account, links to your live schedules, records of schedules you follow and your requests for access.</li>
   </ul>
-  <p>The deletion record contains the Firebase user ID, request time, server-processing flag, random receipt ID if issued and completion time once recorded. It contains no email, profile, schedules or files. It has no scheduled expiry and prevents old sessions from restoring deleted data. A separate receipt confirms acceptance. The server sets the receipt to expire 400 days after cleanup finishes. Firestore removes expired receipts automatically. Removal may take additional time. The public ID remains reserved without an active account link.</p>
-  <p>Administrator audit logs survive deletion for security investigations. Separate refund files, support messages, store and payment records can also remain. Deletion does not remove reports stored with someone else’s profile photo, notifications already delivered to others, or short-lived abuse prevention and AI request records. See <a href="./privacy#retention">section 9 of the Privacy Policy</a> for retention periods.</p>
-  <p>We may retain the minimum information needed to comply with law, resolve or defend legal claims, prevent
-    fraud or repeated abuse, and document compliance with applicable privacy laws. Such retained data will not
-    be used to continue the deleted account.</p>
+  <p>When you delete your account, followers lose access to your live schedules, including their own tasks, links and completion marks in those schedules. Let followers know in advance so they can save anything they need separately. Copies they have already saved remain available to them.</p>
+  <p>We keep a deletion record to prevent old sessions from restoring deleted data. It contains your Firebase user ID, the time of the request, a flag indicating that the server handles deletion, the random receipt number if issued and, once deletion is complete, the time it finished. It contains no email address, profile, schedules or files. There is no automatic deletion date for this record. Your public ID stays reserved without a link to an active account.</p>
+  <p>Anyone with the random receipt number can check the separate receipt without signing in. It shows only that the server accepted the request and, once cleanup is complete, the date set for deleting the receipt. That date is 400 days after the server finishes cleanup. Firestore deletes the receipt automatically, sometimes with a delay. It remains available by number until Firestore removes it.</p>
+  <p>We keep the administrator activity log to investigate incidents. Refund cases, correspondence with support and records held by stores and payment services may also remain. Deleting your account does not erase records of reports you made about someone else’s photo or temporary records used to prevent abuse and count AI requests. See <a href="./privacy#retention">section 9 of the Privacy Policy</a> for retention periods.</p>
+  <p>Deleting your account does not remove notifications from other people’s accounts. A notification about your request for access to a schedule may include your name, public ID, a link to your photo and your comment. It expires after 90 days or when the shared copy expires, whichever comes first.</p>
+  <p>We may retain the minimum information necessary to comply with the law, settle or defend legal claims, prevent fraud or repeated abuse and demonstrate compliance with data protection laws. We do not use this information to keep the deleted account active.</p>
 </section>
 
 <section id="not-remote">
-  <h2>4. What cannot be erased remotely</h2>
+  <h2>4. What account deletion cannot erase remotely</h2>
   <ul>
-    <li><strong>Local data outside the current cleanup:</strong> Guest Mode schedules, downloaded files,
-      operating-system or browser backups, provider-managed authentication storage, and data on another
-      device/browser.</li>
-    <li><strong>Recipient-controlled copies:</strong> schedules another person imported, copied, screenshotted,
-      downloaded, or received through a share code or system share sheet.</li>
-    <li><strong>Downloaded/exported files:</strong> copies in device downloads, photo libraries, document
-      folders, backups, cloud drives, email, or other apps.</li>
-    <li><strong>Provider residuals:</strong> encrypted backups, immutable security logs, fraud-prevention
-      records, and provider-controlled analytics or diagnostics until their retention cycles expire.</li>
-    <li><strong>De-identified or aggregated statistics:</strong> information that can no longer reasonably be
-      linked to you may be retained.</li>
+    <li><strong>Local data</strong> can include Guest Mode data, the identifiers and preferences listed in section 2, saved files, operating system or browser backups, sign-in data stored by providers and data on other devices or in other browsers.</li>
+    <li><strong>Recipients keep their own copies</strong> of schedules they imported, copied, captured in screenshots, saved to a device or received through a share code or the system share menu.</li>
+    <li><strong>Saved and exported files</strong> may be in your downloads, photo library, document folders, backups, cloud drives, email or other apps. Events you added to a calendar remain there too.</li>
+    <li><strong>Providers</strong> may keep encrypted backups, unalterable security logs, fraud prevention records, analytics and diagnostics for their own retention periods. PlanIt does not automatically ask Firebase to delete installation IDs when you delete your account. These IDs can remain until the developer requests deletion. Firebase may also change or delete them, for example after prolonged inactivity.</li>
+    <li>We may keep <strong>de-identified or aggregated statistics</strong> if they can no longer reasonably be linked to you.</li>
   </ul>
-  <p>When a shared link expires, access ends. Firestore then removes the owner’s sharing record and the separate copy displayed through the link. These deletions can finish at different times. The stored copy may remain after the account is deleted until automatic cleanup finishes. This process cannot erase copies that recipients saved elsewhere.</p>
-  <p>Under our current settings, Firestore keeps previous record versions for seven days and each scheduled backup for seven days from its creation. Files and photos deleted from Cloud Storage remain recoverable at the storage level for seven days after removal. These copies support disaster recovery. You cannot use them to restore a deleted account through the app.</p>
-  <p>Firebase states that Crashlytics crash traces and associated identifiers are retained for 90 days before
-    removal begins. Google Analytics user/event-level retention follows the configured property setting, while
-    aggregated reports may remain longer. Account deletion does not automatically identify every Analytics
-    installation record unless the necessary app-instance identifier is available.</p>
+  <p>A link to a shared copy stops working as soon as it expires. Firestore automatically deletes the owner’s sharing record and the copy behind the link separately. If the owner’s record disappears first, the copy may remain in storage for a time, even after account deletion. Recipients keep any copies they saved elsewhere.</p>
+  <p>Under the current settings, Firestore keeps previous versions of records for seven days. It also makes a daily backup and keeps each backup for seven days from its creation. Cloud Storage allows recovery of deleted files and photos for seven days after deletion. These copies are for system recovery after a failure. You cannot use them to restore a deleted account through the app.</p>
+  <p>According to Firebase, Firebase Authentication keeps logged IP addresses for a few weeks and removes other authentication data from live and backup systems within 180 days of account deletion. Crashlytics keeps crash traces and related identifiers for 90 days before it starts deleting them.</p>
+  <p>In Google Analytics, the retention period is 2 months for ordinary event data and 14 months for user-level data and any events marked as key events. Each new event restarts the 14-month period for the user identifier only. Google removes expired data once a month. Standard aggregated reports may remain available longer. Without the app instance ID, we may be unable to find every Analytics record for that installation automatically when you delete your account.</p>
 </section>
 
 <section id="local-data">
-  <h2>5. Clear local or Guest Mode data</h2>
+  <h2>5. Clear local data, including Guest Mode data</h2>
+  <p>Save anything you need first. Clearing PlanIt’s storage removes local copies for all accounts and guests on this device or in this browser profile. It does not delete your cloud account.</p>
   <h3>Android or iOS</h3>
   <ol>
-    <li>Delete any files you downloaded or exported from PlanIt.</li>
-    <li>Use PlanIt's reset/cleanup controls where available.</li>
-    <li>In the device's application settings, clear PlanIt storage/data if the platform offers that option.</li>
-    <li>Uninstall PlanIt from every device. Review device or cloud backups if you need those copies removed too.</li>
+    <li>Delete files you saved or exported from PlanIt and any events you added to your calendar from PlanIt.</li>
+    <li><strong>To clear only local data, sign out and skip the schedule deletion commands.</strong> In Guest Mode, “Delete all schedules” under “Settings” → “Manage data” moves schedules to “Deleted schedules”. When signed in, “Delete account schedules” moves your own schedules to “Deleted schedules” across devices and stops you following other people’s schedules. “Wipe all schedules” does both and permanently erases guest schedules and guest recognition history on this device. These commands do not clear all local files and chats.</li>
+    <li>Sign out if you are still signed in. In your device settings, clear PlanIt’s storage or app data if the device offers that option. This removes the installation IDs and preferences held in that storage.</li>
+    <li>Uninstall PlanIt from each device. On iPhone and iPad, some technical identifiers may remain in Keychain even after you uninstall the app. Check your device and cloud backups if you want to remove those copies too.</li>
   </ol>
 
   <h3>Web</h3>
+  <p>If you only want to change your consent to optional web analytics, open “Cookie settings” in PlanIt (“Cookies” on a wide screen) or “Cookie preferences” at the bottom of the website. See the <a href="./cookies">Cookie &amp; Similar Technologies Policy</a>.</p>
   <ol>
     <li>Sign out and close all PlanIt tabs.</li>
-    <li>Clear site data separately for app.planitflow.com and planitflow.com, including local storage, IndexedDB, cookies and cache. Repeat this in each browser profile you used.</li>
-    <li>Review the <a href="./cookies">Cookie &amp; Similar Technologies Policy</a> and use PlanIt's
-      Cookie settings control if you only want to change optional web Analytics consent.</li>
-    <li>Delete downloaded or exported files separately.</li>
+    <li>In each browser profile you used, clear site data for app.planitflow.com and planitflow.com separately. Include local storage, IndexedDB, cookies and the cache. This clears local installation IDs and Google Analytics cookies for those sites. Data that reCAPTCHA stores on google.com is separate.</li>
+    <li>Separately delete any files and calendar events you saved or exported from PlanIt.</li>
   </ol>
 
   <h3>Guest Mode</h3>
-  <p>Guest Mode does not create a PlanIt cloud account, so PlanIt cannot remotely identify or erase the guest
-    schedule stored on your device. Clearing app/browser data and uninstalling are the deletion method for that
-    content. Technical data already held by advertising, analytics, crash, hosting, update, or network
-    providers follows the rules described in the <a href="./privacy">Privacy Policy</a>.</p>
+  <p>Guest Mode creates no PlanIt cloud account. We cannot remotely find or erase guest schedules on your device. To remove them, clear PlanIt’s app or site data as described above. If you installed the app, uninstall it. Clearing local storage does not erase records of cloud recognition requests or technical data already held by providers of advertising, analytics, crash reporting, hosting, updates or network services. The <a href="./privacy">Privacy Policy</a> explains how these records are handled.</p>
 </section>
 
 <section id="after">
   <h2>6. After deletion</h2>
-  <p>The deleted account cannot be restored. You may later create a new account with the same email if Firebase
-    and the sign-in provider permit it, but the new account will have a different user identity and deleted data
-    will not automatically return. A recipient's imported schedule remains in that recipient's account unless
-    they delete it.</p>
+  <p>You cannot restore a deleted account. If Firebase and your sign-in provider allow it, you can later create a new account with the same email address. It will have a different user ID. Your deleted data will not return automatically. Anyone who imported a schedule into their own account keeps that copy until they delete it.</p>
 </section>
 
 <section id="contact">
   <h2>7. Privacy questions and complaints</h2>
-  <p><strong>Privacy contact:</strong><br />
+  <p><strong>Privacy contact</strong><br />
     <a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a></p>
-  <p>Use this contact for privacy inquiries or data-protection complaints. You may also lodge a complaint with
-    the data-protection authority where you live or work. EEA authorities are listed by the
-    <a href="https://www.edpb.europa.eu/about-edpb/our-members_en" target="_blank"
-      rel="noopener noreferrer">European Data Protection Board</a>; in Ukraine, the relevant supervisory body is
-    the
-    <a href="https://ombudsman.gov.ua/" target="_blank" rel="noopener noreferrer">Ukrainian Parliament
-      Commissioner for Human Rights</a>.</p>
-  <p className="small">For more detail about data categories, providers, retention, international transfers, and
-    rights, read the <a href="./privacy">PlanIt Privacy Policy</a>.</p>
+  <p>Use this address for privacy questions or complaints about how we process your data. You may also complain to a data protection authority. In the EEA, you can contact the authority where you normally live, where you work or where the alleged infringement occurred. The <a href="https://www.edpb.europa.eu/about-edpb/our-members_en" target="_blank" rel="noopener noreferrer">European Data Protection Board</a> lists the EEA authorities. In Ukraine, contact the <a href="https://ombudsman.gov.ua/" target="_blank" rel="noopener noreferrer">Ukrainian Parliament Commissioner for Human Rights</a>. In the UK, contact the <a href="https://ico.org.uk/make-a-complaint/" target="_blank" rel="noopener noreferrer">ICO</a>.</p>
+  <p className="small">The <a href="./privacy">PlanIt Privacy Policy</a> describes the categories of data we process, our providers, retention periods, international transfers and your rights.</p>
 </section>

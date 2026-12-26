@@ -227,9 +227,12 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
               const selected = !!item.screen && activeSection === item.screen;
               return (
                 <MenuItem key={item.screen || item.label} label={item.label} themeColors={themeColors}
+                  accessibilityRole={item.accessibilityRole} accessibilityState={item.accessibilityState}
                   selected={selected} current={selected ? 'page' : undefined} danger={item.danger}
                   disabled={isLoggingOut} onPress={() => selectItem(item)}
-                  renderIcon={({ color, size }) => <item.icon size={size} color={item.iconColor ?? color} />} />
+                  renderIcon={({ color, size }) => <item.icon size={size} color={item.iconColor ?? color} />}>
+                  {item.rightContent && <View pointerEvents={item.rightContentPointerEvents}>{item.rightContent}</View>}
+                </MenuItem>
               );
             })}
           </View>

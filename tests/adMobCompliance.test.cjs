@@ -537,7 +537,11 @@ test('iPhone guests can report an ad even when Google does not require a privacy
     '../../components/ui/AccountAvatar': () => ({ CurrentAccountIcon: 'CurrentAccountIcon' }),
     '../../components/ui/AppSwitch': () => 'AppSwitch',
     '../../context/TimeFormatContext': () => ({ useTimeFormat: () => ({ time: value => value }) }),
+    '../../hooks/useWinterSeason': () => () => false,
+    '../../config/scheduleRecognition': () => ({ taskAssistantEnabled: true }),
+    '../../hooks/useReducedMotionPreference': () => () => false,
     '../../context/ScheduleProvider': () => ({
+      useScheduleLayout: () => ({}),
       useScheduleData: () => ({ global: {}, lang: 'en' }), useScheduleActions: () => ({}),
     }),
     '../../config/support': () => support,

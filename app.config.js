@@ -216,6 +216,7 @@ export default {
           PlanItTestFlightProduct: 'com.artomk.planit.premium.monthly',
         }),
         NSSpeechRecognitionUsageDescription: nativeEnglish.ios.NSSpeechRecognitionUsageDescription,
+        NSMotionUsageDescription: nativeEnglish.ios.NSMotionUsageDescription,
         NSSupportsLiveActivities: true,
         CFBundleAllowMixedLocalizations: true,
         ITSAppUsesNonExemptEncryption: false,
