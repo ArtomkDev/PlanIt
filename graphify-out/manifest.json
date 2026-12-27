@@ -7672,10 +7672,10 @@
     "semantic_hash": "0b04b25ecc424edd95e342a1878993e2"
   },
   "tests/taskAssistant.test.cjs": {
-    "mtime": 1798342280.2056088,
-    "seen": 1798342743.4787228,
-    "ast_hash": "4b9f4c42b8a0b24f939af32a61e973bc",
-    "semantic_hash": "4b9f4c42b8a0b24f939af32a61e973bc"
+    "mtime": 1798357806.843349,
+    "seen": 1798357832.773666,
+    "ast_hash": "24e5cfc468e589f1aacb94034361289e",
+    "semantic_hash": "24e5cfc468e589f1aacb94034361289e"
   },
   "tests/weeklyPlanner.test.cjs": {
     "mtime": 1797800171.548141,

@@ -551,7 +551,7 @@ test('Android guests can open the assistant and sign in without sending a reques
 
 test('clearing a pinned live schedule restores the assistant for the current editable schedule', async t => {
   const chat = await renderAssistant(t, false, 'studio', { confirmed: true, studio: { liveCode: 'LIVE' } });
-  const hint = () => chat.tree.root.findAllByProps({ children: 'Save a copy to edit classes and the owner’s tasks.' }).length;
+  const hint = () => chat.tree.root.findAllByProps({ children: 'Request access to edit classes or save a copy for your own changes.' }).length;
   assert.equal(hint(), 1);
   assert.equal(chat.tree.root.findAllByType('Input').length, 0);
   await chat.switchTarget(undefined);
