@@ -1236,7 +1236,7 @@ test('lesson navigation safely ignores removed schedules and missing lesson slot
   assert.equal(screen.selections.length, 0);
 });
 
-async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false, supportsAppIcons = false } = {}) {
+async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false, supportsAppIcons = false, orbitEnabled = true } = {}) {
   const choose = t.mock.fn(async () => null);
   const filename = path.resolve(__dirname, '../src/navigation/TabNavigator.jsx');
   const data = { global: { theme: ['dark', 'cyan'], navigationStyle: 'classic' }, lang: 'uk', isLoading: false };
@@ -1290,6 +1290,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
         return value;
       },
     },
+    '../config/storeEdition.cjs': { orbitEnabled },
     '../config/scheduleRecognition': { taskAssistantEnabled: assistant },
     '../context/AppDialogContext': { useAppDialog: () => ({ choose }) },
     '../config/themes': { __esModule: true, default: { getColors: () => environment.colors } },
@@ -2011,6 +2012,22 @@ for (const platform of ['ios', 'web']) {
     assert.equal(tabs.root.findAllByProps({ testID: 'system-navigation-background' }).length, 0);
   });
 }
+
+test('iOS Free keeps the AI tab and account deletion but removes every Orbit route', async t => {
+  for (const orbitEnabled of [false, true]) {
+    const { tabs } = await mountNavigator(t, 'ios', { orbitEnabled });
+    assert.ok(tabs.root.findAll(node => node.props.name === 'AssistantTab').length);
+    const Settings = tabs.root.findAll(node => node.props.name === 'SettingsTab')[0].props.component;
+    let settings;
+    await act(async () => { settings = create(React.createElement(Settings, { route: {}, navigation: {} })); });
+    const routes = settings.root.findAllByType('StackScreen').map(screen => screen.props.name);
+    for (const name of ['AccountSettings', 'DeleteAccount', 'Theme']) assert.ok(routes.includes(name), name);
+    for (const name of ['Premium', 'WeeklyPlanner', 'TaskAssistant', 'Administration']) {
+      assert.equal(routes.includes(name), orbitEnabled, name);
+    }
+    await act(async () => settings.unmount());
+  }
+});
 
 test('every tab and settings page has its own error screen', async t => {
   for (const platform of ['ios', 'android']) {

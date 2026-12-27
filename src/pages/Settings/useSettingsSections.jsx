@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../config/storeEdition.cjs';
 import React, { useCallback, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import {
@@ -250,7 +251,7 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
         { label: t('settings.layer.general', lang), screen: 'General', icon: SlidersHorizontal },
         ...(Platform.OS === 'web' ? [{ label: t('settings.layer.keyboard', lang), screen: 'KeyboardShortcuts', icon: Keyboard }] : []),
       ] : [
-        { label: t('settings.menu.themes.title', lang), screen: 'Theme', icon: Palette, desc: t('settings.menu.themes.desc', lang) },
+        { label: t('settings.menu.themes.title', lang), screen: 'Theme', icon: Palette, desc: orbitEnabled ? t('settings.menu.themes.desc', lang) : undefined },
         ...snow,
         ...(supportsAppIcons ? [appIcon] : []),
         { label: t('settings.menu.navigation.title', lang), screen: 'Navigation', icon: SquaresFour, desc: t('settings.menu.navigation.desc', lang) },
@@ -267,13 +268,13 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
     {
       title: t('settings.sections.account', lang),
       data: !user ? [
-        premium,
+        ...(orbitEnabled ? [premium] : []),
         { label: t(embedded ? 'settings.layer.sign_in' : 'settings.menu.login.title', lang), action: handleAuthAction, icon: SignIn, desc: t('settings.menu.login.desc', lang), leavesSettings: true },
       ] : [
         { label: t('settings.menu.account_settings.title', lang), screen: 'AccountSettings', icon: CurrentAccountIcon, iconBgColor: 'transparent', desc: t('settings.menu.account_settings.desc', lang) },
-        premium,
+        ...(orbitEnabled ? [premium] : []),
         { label: t('settings.menu.devices.title', lang), screen: 'DeviceManagement', icon: Cpu, desc: t('settings.menu.devices.desc', lang) },
-        ...(account?.administration ? [{
+        ...(orbitEnabled && account?.administration ? [{
           label: t('settings.account_settings.owner.title', lang), screen: 'Administration', icon: ShieldCheck,
           desc: t('settings.account_settings.owner.menu_hint', lang),
         }] : []),

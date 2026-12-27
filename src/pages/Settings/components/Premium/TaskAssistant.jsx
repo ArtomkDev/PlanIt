@@ -1,3 +1,5 @@
+import { useAppDialog } from '../../../../context/AppDialogContext';
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
@@ -238,14 +240,14 @@ function DraftReview({
     {rows.map((row, index) => {
       const { id, text, link } = row;
       if (row.operation === 'updateTask') {
-        const warning = !premium && row.changes.difficulty ? t('premium.orbit_only', lang)
+        const warning = !premium && row.changes.difficulty ? t(orbitEnabled ? 'premium.orbit_only' : 'task_assistant.unsupported_change', lang)
           : row.unchanged && t('task_assistant.unchanged', lang);
         return <View key={id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
           {destinationPicker(id)}
           <DraftTarget {...{ row, lang, themeColors, schedule }} update={change => update(id, change)} />
           <View style={styles.controls}>
             <Text style={[TYPE.label, styles.date, { color: themeColors.textColor }]}>
-              {describeTaskUpdate(row.changes, lang)}
+              {!orbitEnabled && row.changes.difficulty ? null : describeTaskUpdate(row.changes, lang)}
             </Text>
             {remove(id)}
           </View>
@@ -484,6 +486,7 @@ function AssistantForm({
 }) {
   const { isOnline } = useScheduleSync();
   const { adult, age } = useAccountAccess();
+  const dialog = useAppDialog();
   const clock = useTimeFormat();
   const { undoTaskBatch } = useTaskActions();
   const { quota, error: quotaError, refresh, loading, sandbox = premiumSandboxEnabled } = useAiQuota(assistantQuota, {
@@ -638,7 +641,7 @@ function AssistantForm({
     change({ text: value });
     setUndoFailed(false);
   };
-  const submit = (value, source = 'text') => {
+  const submit = (value, source = 'text', confirmed = false) => {
     const voice = source === 'voice';
     const repeat = source === 'repeat';
     const preset = source === 'preset';
@@ -646,6 +649,14 @@ function AssistantForm({
     const message = repeat ? value.trim() : command(value);
     if (!adult || !(value.trim() || files.length) || validate(message) || storageError) return false;
     if (emptyStyle) return false;
+    if (!orbitEnabled && !session.introduced && !confirmed && !demo) {
+      dialog.confirm({
+        title: copy('send'), message: copy('consent'), confirmLabel: t('recognition.send', lang),
+      }).then(allowed => {
+        if (allowed) submit(value, source, true);
+      });
+      return false;
+    }
     const ask = !files.length && !attached.length && (!stylePrompt
       ? (demo ? needsPatternDetails(message) : needsStyleChoice(message))
       : !needsPatternDetails(stylePrompt) && needsPatternDetails(message));
@@ -915,7 +926,7 @@ function AssistantForm({
             </Text>}
           </View>
         </View>
-        {!premiumQuota && limits.premium > limits.free && <AppButton themeColors={themeColors}
+        {orbitEnabled && !premiumQuota && limits.premium > limits.free && <AppButton themeColors={themeColors}
           label={copy('premium', { count: limits.premium })} variant="ghost" style={styles.quotaAction} onPress={onShowPremium} />}
       </View>}
     </View>

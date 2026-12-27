@@ -138,3 +138,102 @@ workflows:
     artifacts:
       - build/ios/ipa/*.ipa
       - ios/main.jsbundle.map
+
+  planit-ios-free:
+    name: PlanIt iOS Free - App Store
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      node: 22
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.artomk.planit
+      groups:
+        - planit_ios_testflight
+      vars:
+        PLANIT_BUILD_PLATFORM: ios
+        GOOGLE_SERVICE_INFO_PLIST: ./GoogleService-Info.plist
+        NODE_ENV: production
+        __EXPO_CONFIG_MODE: production
+        EXPO_PUBLIC_FIREBASE_PROJECT_ID: planit-hub
+        EXPO_PUBLIC_SCHEDULE_RECOGNITION: "true"
+        EXPO_PUBLIC_TASK_ASSISTANT: "true"
+        PLANIT_BUILD_NUMBER: "394"
+        PLANIT_IOS_BUILD_NUMBER: "13"
+        PLANIT_TESTFLIGHT_STORE_TEST: "false"
+        EXPO_PUBLIC_PREMIUM_SANDBOX: "false"
+        EXPO_PUBLIC_FORCE_TEST_ADS: "false"
+    scripts:
+      - name: Restore production Firebase configuration
+        script: |
+          set -e
+          node -e '
+            const fs = require("node:fs");
+            const { PLANIT_STORE_CONFIG_BASE64, GOOGLE_SERVICE_INFO_PLIST, CM_ENV } = process.env;
+            const { teamId, firebasePlist, publicEnv } = JSON.parse(Buffer.from(PLANIT_STORE_CONFIG_BASE64, "base64"));
+            const release = require("./eas.json").build.production.ios.env;
+            if (teamId !== release.APPLE_TEAM_ID || publicEnv.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET.split(".")[0] !== "planit-hub")
+              throw Error("Unexpected Apple team or Firebase bucket");
+            const vars = Object.entries(publicEnv).filter(([name]) => /^EXPO_PUBLIC_(FIREBASE_[A-Z_]+|GOOGLE_WEB_CLIENT_ID)$/.test(name));
+            for (const name of ["API_KEY", "APP_ID", "AUTH_DOMAIN", "MESSAGING_SENDER_ID", "STORAGE_BUCKET"]) {
+              if (!publicEnv["EXPO_PUBLIC_FIREBASE_" + name]) throw Error("Missing production Firebase " + name);
+            }
+            const settings = Object.entries({ ...Object.fromEntries(vars), ...release, EXPO_PUBLIC_FIREBASE_PROJECT_ID: "planit-hub" });
+            const lines = settings.map(([name, value]) => {
+              if (!/^[a-zA-Z0-9~_.:/-]+$/.test(value)) throw Error("Invalid setting " + name);
+              return name + "=" + value;
+            });
+            fs.writeFileSync(GOOGLE_SERVICE_INFO_PLIST, Buffer.from(firebasePlist, "base64"));
+            fs.appendFileSync(CM_ENV, lines.join("\n") + "\n");
+          '
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "planit-hub"
+          test "$(/usr/libexec/PlistBuddy -c 'Print BUNDLE_ID' "$GOOGLE_SERVICE_INFO_PLIST")" = "com.artomk.planit"
+      - name: Prepare the free iOS edition
+        script: |
+          set -e
+          : "${PLANIT_IOS_BUILD_NUMBER:?Missing App Store build number}"
+          test "$PLANIT_IOS_BUILD_NUMBER" -gt 0
+          excluded=$(mktemp -d)
+          mv modules/planit-store-test targets/PlanItWidgets/StudyWidget.swift "$excluded/"
+          node -e 'require("./scripts/build-eas.cjs").configureFreeIos(process.cwd())'
+      - *generate_ios
+      - name: Archive App Store signed build
+        script: |
+          set -e
+          if grep -Ei 'RNPurchases|RevenueCat|PlanItStoreTest' ios/Podfile.lock; then exit 1; fi
+          test "$EXPO_PUBLIC_TASK_ASSISTANT" = true
+          test "$EXPO_PUBLIC_SCHEDULE_RECOGNITION" = true
+          test "$PLANIT_TESTFLIGHT_STORE_TEST" = false
+          xcode-project use-profiles --project ios/PlanIt.xcodeproj
+          xcode-project build-ipa --workspace ios/PlanIt.xcworkspace --scheme PlanIt --config Release
+      - name: Verify release, Firebase, App Attest and store settings
+        script: |
+          set -e
+          check_dir=$(mktemp -d)
+          unzip -q build/ios/ipa/*.ipa -d "$check_dir"
+          app="$check_dir/Payload/PlanIt.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print PROJECT_ID' "$app/GoogleService-Info.plist")" = "planit-hub"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = "$(node -p 'require("./package.json").version')"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = "$PLANIT_IOS_BUILD_NUMBER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print GADApplicationIdentifier' "$app/Info.plist")" = "$EXPO_PUBLIC_ADMOB_IOS_APP_ID"
+          if /usr/libexec/PlistBuddy -c 'Print :PlanItTestFlightProduct' "$app/Info.plist" 2>/dev/null; then exit 1; fi
+          node -e '
+            const { APP_ICONS } = require("./src/config/appIcons.cjs");
+            const { execFileSync } = require("node:child_process");
+            const icons = JSON.parse(execFileSync("plutil", ["-extract", "CFBundleIcons.CFBundleAlternateIcons", "json", "-o", "-", process.argv[1]]));
+            if (APP_ICONS.some(icon => icon.premium) || Object.keys(icons).length !== APP_ICONS.filter(icon => icon.nativeName).length) {
+              throw new Error("Unexpected iPhone icon catalog");
+            }
+            for (const { nativeName } of APP_ICONS) {
+              if (nativeName && !Object.hasOwn(icons, nativeName)) throw new Error("Missing iPhone icon " + nativeName);
+            }
+          ' "$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :FIREBASE_ANALYTICS_COLLECTION_ENABLED' "$app/Info.plist")" = false
+          test "$(/usr/libexec/PlistBuddy -c 'Print :EXUpdatesEnabled' "$app/Expo.plist")" = false
+          codesign --verify --deep "$app"
+          codesign --display --entitlements :- "$app" > "$check_dir/entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.devicecheck.appattest-environment' "$check_dir/entitlements.plist")" = production
+    artifacts:
+      - build/ios/ipa/*.ipa

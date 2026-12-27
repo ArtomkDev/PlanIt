@@ -1,3 +1,4 @@
+import { isVisibleSubjectIcon } from '../config/subjectIconPacks.cjs';
 import { getTimeFormat } from "../utils/timeFormat";
 import { buildLessonOccurrences } from "../utils/scheduleTime";
 import { formatLessonLocation, getScheduleDisplayName } from "../utils/scheduleDisplay";
@@ -46,7 +47,7 @@ export function buildLivePlan(schedules, { lang = "en", is24Hour, now = new Date
       start: startAt.getTime(),
       end: endAt.getTime(),
       subject: String(lessonData.name || subject.name || t("common.class", lang)).slice(0, 120),
-      icon: typeof subject.icon === "string" && /^[a-z0-9_]{1,32}$/.test(subject.icon) ? subject.icon : undefined,
+      icon: typeof subject.icon === "string" && isVisibleSubjectIcon(subject.icon) && /^[a-z0-9_]{1,32}$/.test(subject.icon) ? subject.icon : undefined,
       detail: [clock.range(timeInfo.start, timeInfo.end, "–"), location, name].filter(Boolean).join(" · ").slice(0, 120),
       color,
       gradient: gradients.get(gradient),

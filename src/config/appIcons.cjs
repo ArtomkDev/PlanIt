@@ -2,6 +2,7 @@
 // built into the native projects under `nativeName` from assets/app-icons/<id>.png.
 // Icons with `hasDistinctDark` ship a separate `<id>-dark.png` for iOS Dark Mode; all icons ship
 // `<id>-tinted.png` for iOS Tinted Mode and `<id>-monochrome.png` for Android themed icons.
+const { orbitEnabled } = require('./storeEdition.cjs');
 const APP_ICON_PACKS = [
   {
     id: 'standard',
@@ -103,7 +104,7 @@ const APP_ICON_PACKS = [
       { id: 'frost', nativeName: 'Frost', hasBackgroundImage: true, hasDistinctDark: true },
     ],
   },
-];
+].filter(pack => orbitEnabled || !pack.premium);
 
 const APP_ICONS = APP_ICON_PACKS.flatMap(pack => pack.icons.map(icon => ({ ...icon, premium: !!pack.premium })));
 

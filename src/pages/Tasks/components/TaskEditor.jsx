@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../config/storeEdition.cjs';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -1618,7 +1619,7 @@ export default function TaskEditor({
 
           <TaskChecklist subtasks={details.subtasks} themeColors={themeColors} lang={lang}
             onChange={subtasks => setDetails({ ...details, subtasks })} />
-          <TaskReminders isPremium={isPremium} lessonRef={activeLessonRef} offsets={details.reminderMinutes}
+          <TaskReminders isPremium={isPremium} lessonRef={activeLessonRef} offsets={orbitEnabled ? details.reminderMinutes : details.reminderMinutes?.slice(0, 1)}
             themeColors={themeColors} lang={lang}
             onChange={reminderMinutes => setDetails({ ...details, reminderMinutes })} />
         </View>

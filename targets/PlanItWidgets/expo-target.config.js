@@ -1,10 +1,12 @@
+const { isVisibleSubjectIcon } = require('../../src/config/subjectIconPacks.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const patterns = '../../assets/subject-patterns';
 const tiles = fs.readdirSync(path.join(__dirname, patterns))
   .filter(file => file.endsWith('.png') && !file.includes('@'))
-  .map(file => path.basename(file, '.png'));
+  .map(file => path.basename(file, '.png'))
+  .filter(isVisibleSubjectIcon);
 
 module.exports = (config) => ({
   type: 'widget',

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { Platform } from 'react-native';
 import { app, auth } from '../config/firebase';
 import { FIREBASE_DEVELOPMENT_PROJECT_ID } from '../config/firebaseProjects.cjs';
@@ -11,12 +12,12 @@ const subscriptionLinks = {
 };
 
 export function subscriptionManagementUrl(account) {
-  if (account?.subscriptionStore !== platformStore) return;
+  if (!orbitEnabled || account?.subscriptionStore !== platformStore) return;
   // Play's product-specific screen can dead-end when the active store account differs.
   return subscriptionLinks[account?.subscriptionStore];
 }
 
-export const premiumSandboxEnabled = process.env.EXPO_PUBLIC_PREMIUM_SANDBOX === 'true'
+export const premiumSandboxEnabled = orbitEnabled && process.env.EXPO_PUBLIC_PREMIUM_SANDBOX === 'true'
   && app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID;
 
 export function requestAccountAccess(uid, signal, operation) {
@@ -24,6 +25,7 @@ export function requestAccountAccess(uid, signal, operation) {
 }
 
 export async function requestPremiumAccess(uid, action, id, refund) {
+  if (!orbitEnabled) throw new Error('store_unavailable');
   if ([...portalActions, 'refundPreview', 'requestRefund', 'prepareWeb', 'checkoutWeb', 'closeWeb'].includes(action) && platformStore !== 'paddle') {
     throw new Error('store_unavailable');
   }
@@ -143,6 +145,7 @@ async function ownerClientInfo(signal) {
 export async function postAccountRequest(uid, signal, endpoint, operation) {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) throw new Error('account_changed');
+  if (!orbitEnabled && ['premiumAccess', 'manageAccountAccess'].includes(endpoint)) throw new Error('store_unavailable');
   const ownerRequest = endpoint === 'manageAccountAccess';
   const collaboration = endpoint === 'liveSchedules' && [
     'requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
@@ -171,5 +174,9 @@ async function postOperation(user, signal, endpoint, operation, headers) {
   });
   if (signal.aborted) throw new Error('request_aborted');
   if (!operation && (typeof data.publicId !== 'string' || !data.publicId)) throw new Error('public_id_unavailable');
+  if (!orbitEnabled && endpoint === 'getAccountPublicId') {
+    const { publicId, restrictedUntil, accessRevision } = data;
+    return { publicId, restrictedUntil, accessRevision, hasExternalRenewal: !!data.subscriptionStore };
+  }
   return data;
 }

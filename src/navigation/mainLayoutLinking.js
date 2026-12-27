@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { parseWidgetLessonIntent } from '../widgets/widgetLinking';
 
 export default {
@@ -20,7 +21,7 @@ export default {
           screens: {
             SettingsOverview: '',
             DeviceManagement: 'devices',
-            WeeklyPlanner: 'premium/planner',
+            ...(orbitEnabled && { WeeklyPlanner: 'premium/planner' }),
             SharedScheduleDetails: 'shared/:code',
           },
         },

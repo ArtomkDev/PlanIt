@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { getTimeFormat } from "../utils/timeFormat";
 import { NativeModules, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -752,7 +753,7 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
 };
 
 export const buildPlannerRequests = (schedules, options = {}) => {
-  const plan = options.weeklyPlan;
+  const plan = orbitEnabled && options.weeklyPlan;
   if (plan?.options?.remind !== true) return [];
   const { getStudyBlocks } = require("../utils/weeklyPlanner");
   const now = getNowMs(options.now);
@@ -782,7 +783,7 @@ const buildTaskReminderRequests = (schedule, options) => {
     if (!task?.id || task.completed || task.isDeleted || !Array.isArray(task.reminderMinutes)) continue;
     const deadline = getTaskDeadline(refresh(task));
     for (const minutes of REMINDER_MINUTES) {
-      if (!task.reminderMinutes.includes(minutes)) continue;
+      if (!task.reminderMinutes.includes(minutes) || (!orbitEnabled && minutes !== task.reminderMinutes[0])) continue;
       const fireAt = deadline - minutes * 60000;
       if (fireAt <= now || fireAt > horizon) continue;
       const title = t("study.deadline", lang, { duration: formatDurationLabel(minutes, lang) });

@@ -1,6 +1,7 @@
 const { getDefaultConfig } = require('expo/metro-config');
 const path = require('path');
 
+const { orbitEnabled } = require('./src/config/storeEdition.cjs');
 const projectRoot = __dirname;
 
 const escapeForRegex = (value) => value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
@@ -52,6 +53,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return { type: 'empty' };
   }
   const resolution = context.resolveRequest(context, moduleName, platform);
+  if (!orbitEnabled && platform === 'ios' && resolution.type === 'sourceFile') {
+    const file = path.relative(path.join(projectRoot, 'src'), resolution.filePath).split(path.sep).join('/');
+    if (/^pages\/Settings\/components\/(Administration\/|Premium\/(Premium|Orbit|Weekly)|preferences\/(OrbitIconSheet|AppearanceEditor|ThemePresets|GemstoneShowcase|LiquidGlassShowcase|MicroworldsShowcase))/.test(file)
+      || /^config\/orbit(Icon|Backdrops)/.test(file) || file === 'services/premiumStore.native.js') {
+      return { type: 'empty' };
+    }
+  }
   const files = resolution.type === 'sourceFile' ? [resolution.filePath]
     : resolution.type === 'assetFiles' ? resolution.filePaths : [];
   if (context.dev !== true && files.some(file => {

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../config/storeEdition.cjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   findNodeHandle,
@@ -1276,7 +1277,7 @@ export default function FileLibraryScreen({ navigation }) {
             <Text accessibilityRole="alert" style={{ color: usageRatio >= 0.9 ? themeColors.dangerColor : themeColors.textColor }}>
               {t(usageRatio >= 1 ? "premium.storage_full" : "premium.storage_warning", lang)}
             </Text>
-            {!isPremium && <AppButton label={t("premium.storage", lang)} themeColors={themeColors} variant="tinted"
+            {orbitEnabled && !isPremium && <AppButton label={t("premium.storage", lang)} themeColors={themeColors} variant="tinted"
               onPress={() => navigation.navigate("Premium")} />}
           </>}
           {!!user?.uid && cloudFilesCount > 0 && <View style={styles.filters}>

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../../config/storeEdition.cjs';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Check, LockSimple } from 'phosphor-react-native';
@@ -5,7 +6,7 @@ import ClassPicture, { ClassPictureBackground } from '../../../../../components/
 import AppButton from '../../../../../components/ui/AppButton';
 import { SheetFlatList } from '../../../../../components/ui/BottomSheet';
 import SelectionButton from '../../../../../components/ui/SelectionButton';
-import { CLASS_PICTURE_PACKS, CLASS_PICTURES, getClassPicture } from '../../../../../config/classPictures';
+import { CLASS_PICTURE_PACKS as packs, CLASS_PICTURES, getClassPicture } from '../../../../../config/classPictures';
 import { getSafeBottomPadding } from '../../../../../config/layoutMetrics';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../../../../config/uiTokens';
 import { useBottomSheetSurface } from '../../../../../context/BottomSheetSurfaceContext';
@@ -13,6 +14,7 @@ import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { triggerHaptic } from '../../../../../utils/haptics';
 import { t } from '../../../../../utils/i18n';
 
+const CLASS_PICTURE_PACKS = packs.filter(pack => orbitEnabled || !pack.premium);
 const TILE_RATIO = 2.4;
 const MIN_COLUMN_WIDTH = 112;
 const PACK_HEADER_HEIGHT = 36;
@@ -23,7 +25,7 @@ export default function PictureGrid({ currentSubject, onSelect, themeColors, spl
   const [{ width, height }, setLayout] = useState({ width: 0, height: 0 });
   const [preview, setPreview] = useState(null);
   const [hovered, setHovered] = useState(null);
-  const saved = getClassPicture(currentSubject.picture, true);
+  const saved = getClassPicture(currentSubject.picture, orbitEnabled);
   const selected = split ? saved : preview || saved || CLASS_PICTURES[0];
   const picture = hovered || preview || selected;
   const locked = picture?.premium && !canEditPremiumAppearance;

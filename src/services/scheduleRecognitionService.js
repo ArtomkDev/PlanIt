@@ -1,4 +1,6 @@
-import { MAX_FILES, MAX_BYTES, RECOGNITION_CONSENT } from '../../functions/src/scheduleRecognition/contract.cjs';
+import { orbitEnabled } from '../config/storeEdition.cjs';
+import { editionQuota } from './aiQuota';
+import { MAX_FILES, MAX_BYTES, RECOGNITION_CONSENT, RECOGNITION_LIMITS } from '../../functions/src/scheduleRecognition/contract.cjs';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -160,6 +162,7 @@ async function submit(payload, guest, signal) {
   if (response.status === 413) throw new Error('size');
   const data = await response.json();
   if (signal.aborted || (!guest && user !== auth.currentUser)) throw new Error('verification');
+  if (data.quota) data.quota = editionQuota(data.quota, RECOGNITION_LIMITS.free);
   if (!response.ok) {
     const code = response.status === 429 ? 'limit' : data.error;
     throw Object.assign(new Error(code), { quota: data.quota });
@@ -192,6 +195,12 @@ export async function recognizeSchedule(sources, { guest, adult, consent, signal
   if (signal.aborted || (!guest && actor !== auth.currentUser?.uid)) throw new Error('verification');
   if (!retry && fingerprint && cache.has(fingerprint)) return { ...cache.get(fingerprint), reused: true };
   if (cacheOnly) throw new Error('cache_miss');
+  if (!orbitEnabled && !guest) {
+    const quota = await getRecognitionQuota(false, signal, actor);
+    if (quota.used >= quota.limit || quota.device?.used >= quota.device?.limit) {
+      throw Object.assign(new Error('limit'), { quota });
+    }
+  }
   const requestId = Crypto.randomUUID();
   const { draft, quota } = await submit({ action: 'recognize', consent: RECOGNITION_CONSENT, adult, requestId, files }, guest, signal);
   if (!signal.aborted && fingerprint) {

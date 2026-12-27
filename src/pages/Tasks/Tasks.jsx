@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../config/storeEdition.cjs';
 import React, { useCallback, useDeferredValue, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -552,7 +553,7 @@ const TaskCard = React.memo(function TaskCard({
     task.estimatedMinutes > 0 && formatDurationLabel(task.estimatedMinutes, lang),
     Array.isArray(task.subtasks) && task.subtasks.length && `${task.subtasks.filter(step => step?.completed).length}/${task.subtasks.length}`,
     task.category,
-    ...(Array.isArray(task.tags) ? task.tags.map(tag => `#${tag}`) : []),
+    ...(orbitEnabled && Array.isArray(task.tags) ? task.tags.map(tag => `#${tag}`) : []),
   ].filter(Boolean).join(" · ");
   const SubjectIcon = getIconComponent(subject?.icon);
   const CompletedSubjectIcon = SubjectIcon || ClipboardText;

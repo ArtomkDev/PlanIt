@@ -1,4 +1,15 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 const FRESH_MS = 30_000;
+
+// The shared API can return a larger allowance for an account used on another platform.
+export function editionQuota(quota, free) {
+  if (orbitEnabled || !quota) return quota;
+  const limit = Math.min(quota.limit ?? free, free);
+  return {
+    ...quota, used: Math.min(quota.used, limit), limit,
+    ...(quota.device && { device: editionQuota(quota.device, free) }),
+  };
+}
 
 // Only the display value is shared. Each draft and scan still goes through server authorization.
 export function createAiQuota(read) {

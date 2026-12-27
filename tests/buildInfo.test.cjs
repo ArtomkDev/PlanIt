@@ -147,6 +147,34 @@ test('Android production validates AdMob before reservation and forwards only se
   assert.equal(staged.EXPO_PUBLIC_TASK_ASSISTANT, 'true');
 });
 
+test('iOS Free excludes purchases and the planner while retaining the agenda, AI and standard icons', t => {
+  const { configureFreeIos } = require('../scripts/build-eas.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-ios-free-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const file of ['package.json', 'src/config/appIcons.cjs', 'src/config/subjectIconPacks.cjs',
+    'src/config/storeEdition.cjs', 'targets/PlanItWidgets/PlanItWidgets.swift']) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '..', file), path.join(root, file));
+  }
+  configureFreeIos(root);
+  const { APP_ICONS } = require(path.join(root, 'src/config/appIcons.cjs'));
+  assert.deepEqual(APP_ICONS, require('../src/config/appIcons.cjs').APP_ICONS.filter(icon => !icon.premium));
+  const { isVisibleSubjectIcon } = require(path.join(root, 'src/config/subjectIconPacks.cjs'));
+  assert.equal(isVisibleSubjectIcon('rocket'), false);
+  assert.equal(isVisibleSubjectIcon('math'), true);
+  assert.ok(require(path.join(root, 'package.json')).expo.autolinking.ios.exclude.includes('react-native-purchases'));
+  const swift = fs.readFileSync(path.join(root, 'targets/PlanItWidgets/PlanItWidgets.swift'), 'utf8');
+  assert.doesNotMatch(swift, /StudyWidget\(\)/);
+  assert.match(swift, /AgendaWidget\(\)/);
+  assert.match(swift, /struct WidgetSurface/);
+  const workflow = require('js-yaml').load(fs.readFileSync(path.resolve(__dirname, '../codemagic.yaml'), 'utf8')).workflows['planit-ios-free'];
+  assert.equal(workflow.publishing, undefined);
+  assert.equal(workflow.environment.vars.PLANIT_TESTFLIGHT_STORE_TEST, 'false');
+  assert.equal(workflow.environment.vars.EXPO_PUBLIC_TASK_ASSISTANT, 'true');
+  assert.equal(workflow.environment.vars.EXPO_PUBLIC_SCHEDULE_RECOGNITION, 'true');
+  assert.equal(require('../src/config/storeEdition.cjs').orbitEnabled, true);
+});
+
 test('each EAS profile carries the same PlanIt number on the worker and keeps native numbering separate', () => {
   const { getAndroidVersionCode } = require('../src/config/appVersion.cjs');
   for (const profile of ['production', 'preview', 'ios-development', 'testflight', 'ios-simulator']) {

@@ -681,6 +681,7 @@ export default {
   },
 
   task_assistant: {
+    unsupported_change: "This change can’t be applied.",
     excerpt_limit: "Some text was shortened to {limit} characters. Open the file to review the excerpt.",
     missing: "This seven-day plan leaves {time} of the proposed work unscheduled before its deadlines.",
     fits: "The proposed work fits in the next seven days at the estimated pace.",
@@ -1643,7 +1644,7 @@ export default {
         },
       },
       picture_packs: {
-        standard: "Essentials", worlds: "World", winter: "Winter Orbit", glass: "Liquid Glass", characters: "Plum, Blym and Orbi",
+        standard: "Essentials", worlds: "World", winter: "Winter", glass: "Liquid Glass", characters: "Plum, Blym and Orbi",
         coast: "By the sea", woodland: "Woodland neighbours", cafe: "Little café",
         journeys: "Ticket to the world", workshop: "Creative lab",
       },
@@ -2182,7 +2183,7 @@ export default {
         gems: "Gemstones · Orbit",
         glass: "Liquid Glass · Orbit",
         microworlds: "Microworlds · Orbit",
-        winter: "Winter Orbit",
+        winter: "Winter",
       },
       winter_badge: "Winter edition",
       preview_current: "Current icon",
@@ -2563,6 +2564,8 @@ export default {
       delete_screen: {
         title: "Delete account",
         alert_title: "Delete account?",
+        free_alert: "Your account, cloud schedules, tasks, settings, attachments and shared links will be deleted permanently. This cannot be undone.",
+        free_warning: "Account deletion is permanent.",
         alert_msg: "Your account, cloud schedules, tasks, settings, attachments and shared links will be deleted permanently. This cannot be undone. Orbit renewal must be canceled separately.",
         confirm_btn: "Delete permanently",
         requires_recent_login: "For security, sign out and sign in again before deleting your account.",

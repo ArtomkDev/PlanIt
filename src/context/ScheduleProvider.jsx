@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from "react";
 import { AppState, useColorScheme, Platform } from "react-native";
 import { useCalendars } from "expo-localization";
@@ -336,7 +337,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
   const blockedPayloadFingerprintRef = useRef(null);
 
   const userId = user?.uid;
-  const premiumAppearance = !!userId && !guest && loadedScopeKey === userId;
+  const premiumAppearance = orbitEnabled && !!userId && !guest && loadedScopeKey === userId;
   const canEditPremiumAppearance = premiumAppearance && isPremium === true;
   const sessionScope = useMemo(() => ({ guest, userId }), [guest, userId]);
   const mountedSessionRef = useRef(null);
@@ -902,6 +903,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
 
     return {
       ...baseGlobal,
+      weeklyPlan: orbitEnabled ? baseGlobal.weeklyPlan : undefined,
       // Before sign-in, screens follow the device theme like the auth screen does, unless the
       // visitor picked one while viewing a shared schedule. It never replaces a session's theme.
       theme: guest || user
@@ -1288,6 +1290,10 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     const changes = Object.fromEntries(Object.entries(nextGlobal).filter(([key, value]) => (
       key !== 'lastModified' && hasScheduleDataChanged(currentMerged[key], value)
     )));
+    if (!orbitEnabled) {
+      delete changes.weeklyPlan;
+      if (isPremiumAccent(currentPrev.global?.theme?.[1])) delete changes.theme;
+    }
     if (!canEditPremiumAppearance) {
       // Keep saved styles on expiry. Only allow individual settings to return to Free.
       const saved = currentMerged.appearance;
@@ -1824,9 +1830,9 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
       is24Hour, schedules,
       userId: cloudSubscriptionUserId, online: isOnline, settingsVersion: global?.version || 0,
       dirty: isSyncEntityDirty(global)
-        || getNotificationSchedules(activeSchedule, schedules, global?.notificationPreferences, global?.weeklyPlan).some(isSyncEntityDirty),
+        || getNotificationSchedules(activeSchedule, schedules, global?.notificationPreferences, orbitEnabled ? global?.weeklyPlan : undefined).some(isSyncEntityDirty),
       lang: devicePrefsRef.current.language || global?.language || lang,
-      notificationPreferences: global?.notificationPreferences, weeklyPlan: global?.weeklyPlan,
+      notificationPreferences: global?.notificationPreferences, weeklyPlan: orbitEnabled ? global?.weeklyPlan : undefined,
     }).catch(() => {});
   }, [lang, is24Hour, cloudSubscriptionUserId, isOnline]);
 

@@ -470,6 +470,10 @@ test('two Expo prebuilds embed one iOS widget extension with the shared App Grou
   execFileSync('tar', ['-xzf', template, '-C', root, '--strip-components=1', 'package/ios']);
   fs.cpSync(path.resolve(__dirname, '../targets/PlanItWidgets'), path.join(root, 'targets/PlanItWidgets'), { recursive: true });
   fs.cpSync(path.resolve(__dirname, '../assets/subject-patterns'), path.join(root, 'assets/subject-patterns'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'src/config'), { recursive: true });
+  for (const file of ['storeEdition.cjs', 'subjectIconPacks.cjs']) {
+    fs.copyFileSync(path.resolve(__dirname, '../src/config', file), path.join(root, 'src/config', file));
+  }
   const pod = path.join(root, 'modules/planit-widget/apple');
   fs.mkdirSync(pod, { recursive: true });
   const sharedActivity = require('../plugins/withClassActivity');

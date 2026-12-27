@@ -464,6 +464,7 @@ async function renderAssistant(t, sandbox = false, scheduleId, {
   };
   assistantService.assistantQuota = load('services/aiQuota.js', {}).createAiQuota(assistantService.requestTaskAssistant);
   const Screen = load('pages/Settings/components/Premium/TaskAssistant.jsx', {
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({}) },
     '../../AccountAccessContext': { useAccountAccess() {
       const [adult, setAdult] = React.useState(confirmed);
       return { adult, age: { pending: false, setConfirmed: setAdult } };

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -72,7 +73,7 @@ function ChangeDetails({ change, lang, themeColors }) {
         </Text>
       </View>
     </View>
-    {change.operation === 'updateTask' && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+    {change.operation === 'updateTask' && (orbitEnabled || !change.changes?.difficulty) && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
       {describeTaskUpdate(change.changes, lang)}
     </Text>}
     {!!(date || room || change.subject) && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
@@ -108,8 +109,8 @@ function SavedChanges({ result, themeColors, lang, onShowClass, onPlanWeek, onSh
       {lessonRef && <SettingsRow themeColors={themeColors} icon={CalendarBlank} label={t('task_assistant.show_class', lang)}
         onPress={() => onShowClass(lessonRef)} />}
       {!!count && (!undone || hasEdits) && <>
-        <SettingsRow themeColors={themeColors} icon={CalendarCheck} label={t('weekly_planner.title', lang)}
-          onPress={() => onPlanWeek(scheduleId)} />
+        {orbitEnabled && <SettingsRow themeColors={themeColors} icon={CalendarCheck} label={t('weekly_planner.title', lang)}
+          onPress={() => onPlanWeek(scheduleId)} />}
         <SettingsRow themeColors={themeColors} icon={CheckSquare} label={t('task_assistant.show_tasks', lang)} onPress={onShowTasks} />
       </>}
     </View>}

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { randomUUID } from 'expo-crypto';
 import {
   CLASS_PICTURE_HINTS, PICTURE_CATALOG_VERSION, CLASS_SCOPES, CLASS_TIME, isClassChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_SUBJECTS,
@@ -9,7 +10,7 @@ import { icons, tones } from '../../functions/src/scheduleRecognition/contract.c
 import { app, auth } from '../config/firebase';
 import { recognitionDebug, recognitionDevProject, taskAssistantEnabled } from '../config/scheduleRecognition';
 import { getAccountRequestHeaders, premiumSandboxEnabled } from './accountAccessService';
-import { createAiQuota } from './aiQuota';
+import { createAiQuota, editionQuota } from './aiQuota';
 import { describeFiles, MAX_ASSISTANT_FILES, validMessageFiles } from '../utils/assistantFiles';
 import { createTaskSubjectMatcher } from '../utils/taskSubjectMatching';
 import { formatLocalDateKey, normalizeScheduleDate } from '../utils/scheduleTime';
@@ -135,6 +136,9 @@ async function submit(uid, signal, body, forceRefresh = false) {
   });
   const data = await response.json();
   if (signal.aborted || auth.currentUser !== user) throw new Error('verification');
+  if (!orbitEnabled && validQuota(data.quota)) {
+    data.quota = editionQuota(data.quota, Math.min(data.quota.limits?.free ?? COMMAND_LIMITS.free, COMMAND_LIMITS.free));
+  }
   // Verification fails before the server reserves quota or sends the request to OpenAI.
   if (!forceRefresh && recognitionDevProject && response.status === 403 && data.error === 'verification') {
     return submit(uid, signal, body, true);
@@ -177,6 +181,10 @@ export async function requestTaskAssistant(uid, signal, command) {
         ...(subjects.length && messages.some(mentionsPatterns) && { patterns: true }) }),
       ...(files && { files: describeFiles(files) }),
     });
+  }
+  if (!orbitEnabled && command) {
+    const { quota } = await requestTaskAssistant(uid, signal);
+    if (quota.used >= quota.limit) throw Object.assign(new Error('exhausted'), { quota });
   }
   const response = await submitCompatible(uid, signal, body);
   const { quota, tasks, sandbox } = response;

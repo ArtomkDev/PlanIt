@@ -1,3 +1,5 @@
+import { orbitEnabled } from './storeEdition.cjs';
+import { premiumPacks, isVisibleSubjectIcon } from './subjectIconPacks.cjs';
 import { 
   // Точні та Природничі науки (Science & Math)
   MathOperations, PlusMinus, Radical, Calculator, Sigma, Pi, Angle, 
@@ -220,21 +222,12 @@ export const ICON_CATEGORIES = [
     id: 'misc',
     icons: ['ghost', 'puzzle', 'nature', 'grains', 'winter', 'sea', 'spiral', 'zen', 'star', 'star_special', 'religion', 'camp', 'map', 'loc', 'food', 'travel', 'warning', 'danger', 'seal_warning']
   },
-  {
-    id: 'space',
-    premium: true,
-    icons: ['rocket', 'planet', 'moon_stars', 'meteor', 'shooting_star', 'sun'],
-  },
-  {
-    id: 'nature',
-    premium: true,
-    icons: ['leaf', 'evergreen', 'butterfly', 'bird', 'fish', 'mountains'],
-  },
+  ...(orbitEnabled ? premiumPacks : []),
 ];
 
 
 export function getIconComponent(iconKey) {
-  if (!iconKey) return null; 
+  if (!iconKey || !isVisibleSubjectIcon(iconKey)) return null;
   
   return SUBJECT_ICONS[iconKey] || null; 
 }

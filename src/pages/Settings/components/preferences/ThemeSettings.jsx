@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useCallback, useRef, useState } from 'react';
 import SelectionButton from '../../../../components/ui/SelectionButton';
 import { StyleSheet, Text, View, Platform } from 'react-native';
@@ -209,28 +210,30 @@ export default function ThemeSettings({ route, navigation }) {
           </View>
         </View>
 
-        <View style={styles.section}>
-          <View style={[styles.sectionHeader, styles.orbitHeader]}>
-            <View style={styles.sectionHeader}>
-              <OrbitIcon size={18} color={colors.accentTextColor} />
-              <SectionLabel themeColors={colors}>{t('premium.themes', lang)}</SectionLabel>
+        {orbitEnabled && <>
+          <View style={styles.section}>
+            <View style={[styles.sectionHeader, styles.orbitHeader]}>
+              <View style={styles.sectionHeader}>
+                <OrbitIcon size={18} color={colors.accentTextColor} />
+                <SectionLabel themeColors={colors}>{t('premium.themes', lang)}</SectionLabel>
+              </View>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.animationLabel, { color: colors.textColor2 }]}>{animationLabel}</Text>
+                <AppSwitch testID="orbit-animations-switch" size="small" accessibilityLabel={animationLabel}
+                  value={orbitAnimations} onValueChange={toggleOrbitAnimations} themeColors={colors} />
+              </View>
             </View>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.animationLabel, { color: colors.textColor2 }]}>{animationLabel}</Text>
-              <AppSwitch testID="orbit-animations-switch" size="small" accessibilityLabel={animationLabel}
-                value={orbitAnimations} onValueChange={toggleOrbitAnimations} themeColors={colors} />
-            </View>
+            {renderThemes(ORBIT_KEYS, orbitGrid)}
           </View>
-          {renderThemes(ORBIT_KEYS, orbitGrid)}
-        </View>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Snowflake size={18} color={colors.accentTextColor} />
-            <SectionLabel themeColors={colors}>{t('premium.winter_series', lang)}</SectionLabel>
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Snowflake size={18} color={colors.accentTextColor} />
+              <SectionLabel themeColors={colors}>{t('premium.winter_series', lang)}</SectionLabel>
+            </View>
+            {renderThemes(WINTER_KEYS)}
           </View>
-          {renderThemes(WINTER_KEYS)}
-        </View>
+        </>}
 
         {canEdit && <ThemePresets colors={colors} mode={mode} lang={lang} guard={guard} animate={orbitAnimations} />}
 
@@ -272,8 +275,8 @@ export default function ThemeSettings({ route, navigation }) {
           </View>
         </View>
 
-        <AppearanceEditor colors={colors} mode={mode} lang={lang} canEdit={canEdit} guard={guard} animate={orbitAnimations}
-          onShowPremium={showPremium} onLayout={scrollToStudio} />
+        {orbitEnabled && <AppearanceEditor colors={colors} mode={mode} lang={lang} canEdit={canEdit} guard={guard} animate={orbitAnimations}
+          onShowPremium={showPremium} onLayout={scrollToStudio} />}
 
         {Platform.OS !== 'android' && <SettingsGroup themeColors={colors}>
           <SettingsRow label={t('settings.theme_screen.blur_title', lang)}

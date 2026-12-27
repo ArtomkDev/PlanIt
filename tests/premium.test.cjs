@@ -15,7 +15,11 @@ function load(source, mocks) {
   const filename = path.resolve(__dirname, '../src', source);
   const mod = new Module(filename, module);
   mod.filename = filename;
-  mod.require = name => Object.hasOwn(mocks, name) ? mocks[name] : require(name);
+  mod.require = name => {
+    if (Object.hasOwn(mocks, name)) return mocks[name];
+    if (name.endsWith('/storeEdition.cjs')) return require('../src/config/storeEdition.cjs');
+    return require(name);
+  };
   mod._compile(babel.transformFileSync(filename).code, filename);
   return mod.exports;
 }
@@ -219,13 +223,14 @@ test('Premium is isolated by account and an offline lease never overrides a revo
   assert.equal(access.adult, false);
 });
 
-async function mountAccountAccess(t, service, cache = new Map(), platform = 'android', sessionStart = 'login') {
+async function mountAccountAccess(t, service, cache = new Map(), platform = 'android', sessionStart = 'login', edition = require('../src/config/storeEdition.cjs')) {
   let isOnline = true;
   const uid = 'first';
   let change = null;
   let changeState;
   let access;
   const context = load('pages/Settings/AccountAccessContext.jsx', {
+    '../../config/storeEdition.cjs': edition,
     'react-native': { Platform: { OS: platform }, AppState: { addEventListener: (_, fn) => {
       changeState = fn;
       return { remove() {} };
@@ -255,6 +260,55 @@ async function mountAccountAccess(t, service, cache = new Map(), platform = 'and
     },
   };
 }
+
+test('iOS Free ignores subscriptions, trials and cached access without mutating a paid account', async t => {
+  const uid = 'first';
+  const edition = { orbitEnabled: false };
+  const now = Date.now();
+  const cache = new Map([
+    ['planit_premium_until:first', JSON.stringify({ uid, sessionStart: 'login', revision: 9, verifiedAt: now, until: now + 60000 })],
+    ['planit_purchase_pending:first', String(now + 60000)],
+  ]);
+  const original = new Map(cache);
+  const service = load('services/accountAccessService.js', {
+    '../config/storeEdition.cjs': edition,
+    'react-native': { Platform: { OS: 'ios' } },
+    '../config/firebase': { app: { options: { projectId: 'planit-hub' } }, auth: { currentUser: { uid, getIdToken: async () => 'token' } } },
+    '../config/firebaseProjects.cjs': require('../src/config/firebaseProjects.cjs'),
+  });
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({
+    publicId: 'ABCD-2345', premiumUntil: 'lifetime', subscriptionStore: 'play_store', trialAvailable: true,
+    recheckSubscription: true, billingAvailable: true, administration: true, restrictedUntil: now + 10000,
+  }));
+  const view = await mountAccountAccess(t, service, cache, 'ios', 'login', edition);
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.access.account.publicId, 'ABCD-2345');
+  assert.equal(view.access.account.restrictedUntil, now + 10000);
+  assert.equal(view.access.account.administration, undefined);
+  assert.equal(view.access.account.trialAvailable, undefined);
+  assert.equal(view.access.account.hasExternalRenewal, true);
+  assert.equal(view.access.purchasePending, false);
+  assert.equal(view.access.notice, null);
+  for (const action of ['prepare', 'sync', 'checkoutNative', 'trial', 'claimPlan', 'reserveOrbitWelcome']) {
+    await assert.rejects(service.requestPremiumAccess(uid, action, 'app_store'), /store_unavailable/);
+  }
+  assert.equal(fetch.mock.callCount(), 1);
+  await view.setOnline(false);
+  assert.equal(view.access.failed, true);
+  assert.equal(view.access.isPremium, false);
+  assert.deepEqual(cache, original);
+});
+
+test('iOS Free caps AI usage for both the account and device while preserving tighter limits', () => {
+  const { editionQuota } = load('services/aiQuota.js', { '../config/storeEdition.cjs': { orbitEnabled: false } });
+  const quota = { used: 7, limit: 25, resetAt: 50, device: { used: 2, limit: 20, resetAt: 30 } };
+  assert.deepEqual(editionQuota(quota, 3), {
+    used: 3, limit: 3, resetAt: 50, device: { used: 2, limit: 3, resetAt: 30 },
+  });
+  assert.equal(editionQuota({ used: 1, limit: 2 }, 10).limit, 2);
+  assert.equal(editionQuota({ used: 1, limit: null }, 10).limit, 10);
+  assert.equal(load('services/aiQuota.js', {}).editionQuota(quota, 3), quota);
+});
 
 test('a late purchase signal keeps the verified welcome but a newer revocation still wins', async t => {
   let account = { accessRevision: 1 };

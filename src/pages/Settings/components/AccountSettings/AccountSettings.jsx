@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useState, useEffect } from 'react';
 import { AppState, View, Text, StyleSheet, Platform, Pressable } from 'react-native';
 import { Camera, EnvelopeSimple, LockKey, Sparkle, Trash, User } from 'phosphor-react-native';
@@ -315,15 +316,15 @@ export default function AccountSettings() {
         {!!current?.name && !!current.email && (
           <Text style={styles.userEmail} numberOfLines={1} ellipsizeMode="middle">{current.email}</Text>
         )}
-        {activeUser?.uid && <PremiumBadge lang={lang} themeColors={themeColors} color={avatarColor} scrollRef={scrollRef} />}
+        {orbitEnabled && activeUser?.uid && <PremiumBadge lang={lang} themeColors={themeColors} color={avatarColor} scrollRef={scrollRef} />}
       </View>
 
       <SettingsGroup
         title={t('settings.account_settings.info_section', lang)}
         themeColors={themeColors}
       >
-        <SettingsRow icon={OrbitIcon} iconColor={themeColors.accentTextColor} label={t('premium.title', lang)} themeColors={themeColors}
-          value={isPremium ? t('premium.active', lang) : undefined} onPress={() => navigation.navigate('Premium')} />
+        {orbitEnabled && <SettingsRow icon={OrbitIcon} iconColor={themeColors.accentTextColor} label={t('premium.title', lang)} themeColors={themeColors}
+          value={isPremium ? t('premium.active', lang) : undefined} onPress={() => navigation.navigate('Premium')} />}
         <SettingsRow
           icon={User}
           label={t('settings.account_settings.name', lang)}

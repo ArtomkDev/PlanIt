@@ -1,3 +1,4 @@
+import { isVisibleSubjectIcon } from '../config/subjectIconPacks.cjs';
 import tinycolor from 'tinycolor2';
 import { getClassArtwork } from '../config/classPictures';
 import themes from '../config/themes';
@@ -178,6 +179,7 @@ export function parseRealSchedule(
         });
         visibleGap = null;
       }
+      const icon = lessonData.icon || subjectObj.icon || undefined;
       items.push({
         type: 'lesson',
         id: lessonData.id || subjectId || `slot-${dayIndex}-${i}`,
@@ -185,7 +187,7 @@ export function parseRealSchedule(
         lessonIndex: tInfo.lessonIndex,
         slotNumber: tInfo.slotNumber,
         subject: lessonData.name || subjectObj.name || t('common.class', lang),
-        icon: lessonData.icon || subjectObj.icon || undefined,
+        icon: isVisibleSubjectIcon(icon) ? icon : undefined,
         location,
         details: detailsArray.join(' • ') || t('widget.no_details', lang),
         color,

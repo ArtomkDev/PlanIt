@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { AppState, Platform } from 'react-native';
 import { auth } from '../config/firebase';
 import { getBackgroundSchedulesFromServer, getGlobalSettingsFromServer, getWidgetScheduleFromServer } from '../config/firestore';
@@ -33,21 +34,22 @@ async function reminderPlan(user, signal) {
 
   const settings = await withBackgroundTimeout(getGlobalSettingsFromServer(user.uid));
   if (settings.version < Math.max(sub.settingsVersion, local.global?.version || 0)) return;
+  const weeklyPlan = orbitEnabled ? settings.weeklyPlan : undefined;
   const hybrid = getHybridSettings(settings.notificationPreferences);
-  const drafts = getNotificationSchedules(draft, local.schedules, settings.notificationPreferences, settings.weeklyPlan);
+  const drafts = getNotificationSchedules(draft, local.schedules, settings.notificationPreferences, weeklyPlan);
   if (drafts.some(isSyncEntityDirty)) return;
-  const ids = getNotificationScheduleIds(id, hybrid, settings.weeklyPlan);
+  const ids = getNotificationScheduleIds(id, hybrid, weeklyPlan);
   const isCurrent = async () => {
     const latest = await readReminderSync();
     return auth.currentUser === user && AppState.currentState !== 'active'
       && JSON.stringify(latest) === JSON.stringify(previous);
   };
   if (!await isCurrent()) return;
-  return { previous, id, ids, settings, hybrid, drafts, isCurrent };
+  return { previous, id, ids, settings, weeklyPlan, hybrid, drafts, isCurrent };
 }
 
 async function refreshReminders(plan) {
-  const { previous, id, settings, hybrid, drafts, isCurrent, batch } = plan;
+  const { previous, id, settings, weeklyPlan, hybrid, drafts, isCurrent, batch } = plan;
   const sub = previous.subscription;
   let schedules;
   try {
@@ -79,7 +81,7 @@ async function refreshReminders(plan) {
   }
   // Keep the device's subscription ID if its active schedule was deleted remotely.
   const result = await reconcileScheduleNotifications(active || { id }, {
-    schedules, weeklyPlan: settings.weeklyPlan, userId: previous.userId, settingsVersion: settings.version, isCurrent,
+    schedules, weeklyPlan, userId: previous.userId, settingsVersion: settings.version, isCurrent,
     lang: previous.lang, is24Hour: previous.is24Hour, notificationPreferences: settings.notificationPreferences,
     missingVersions: Object.fromEntries(localVersions), remoteOnlyIds,
   });

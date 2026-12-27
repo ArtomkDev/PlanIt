@@ -53,7 +53,7 @@ function configureBuild(config, profile, { platform, number, versionCode }) {
 
 // EAS forwards profile variables to workers. Isolate each launch so two jobs
 // can never overwrite each other's numbers or change the checked-in profile.
-function stageClient(dir) {
+function stageClient(dir, free = false) {
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
     '.gitignore', 'App.js', 'index.js', '*.config.js', 'package*.json', 'eas.json',
     'assets', 'modules', 'plugins', 'public', 'scripts', 'src', 'targets',
@@ -62,6 +62,7 @@ function stageClient(dir) {
       .map(file => 'functions/src/scheduleRecognition/' + file),
   ], { cwd: root, encoding: 'utf8' });
   for (const file of files.split('\0').filter(Boolean)) {
+    if (free && (file.startsWith('modules/planit-store-test/') || file === 'targets/PlanItWidgets/StudyWidget.swift')) continue;
     const source = path.join(root, file);
     if (!fs.existsSync(source)) continue;
     if (!fs.lstatSync(source).isFile()) throw new Error('Unexpected file in EAS client archive: ' + file);
@@ -74,11 +75,41 @@ function stageClient(dir) {
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
 }
 
-function main(platform, profile) {
+function stageIosStore(dir, free) {
+  const plist = fs.readFileSync(path.join(root, 'GoogleService-Info.plist'), 'utf8');
+  const field = key => plist.split('<key>' + key + '</key>')[1]?.trim().split('</string>')[0];
+  if (field('PROJECT_ID') !== '<string>' + FIREBASE_PRODUCTION_PROJECT_ID
+    || field('BUNDLE_ID') !== '<string>com.artomk.planit' || /private_key|client_secret/i.test(plist)) {
+    throw new Error('Expected the PlanIt production iOS client configuration.');
+  }
+  fs.writeFileSync(path.join(dir, 'GoogleService-Info.plist'), plist);
+  const firebase = require(path.join(root, 'firebase.json'));
+  fs.writeFileSync(path.join(dir, 'firebase.json'), JSON.stringify({ 'react-native': firebase['react-native'] }));
+  if (free) configureFreeIos(dir);
+}
+
+// Only run against an isolated archive or an ephemeral Codemagic checkout.
+function configureFreeIos(dir) {
+  fs.writeFileSync(path.join(dir, 'src/config/storeEdition.cjs'), 'module.exports = { orbitEnabled: false };\n');
+  const manifest = path.join(dir, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  pkg.expo.autolinking.ios.exclude.push('react-native-purchases');
+  fs.writeFileSync(manifest, JSON.stringify(pkg, null, 2));
+
+  const widget = path.join(dir, 'targets/PlanItWidgets/PlanItWidgets.swift');
+  const source = fs.readFileSync(widget, 'utf8');
+  if (!source.includes('StudyWidget()')) throw new Error('Check the iOS widget bundle before building Free.');
+  fs.writeFileSync(widget, source.replace('StudyWidget()', '')
+    .replace('WidgetSurface(style: entry.widgetStyle)', 'WidgetSurface(style: nil)'));
+}
+
+function main(platform, profile, edition) {
+  const free = edition === 'free';
+  if (edition && (!free || platform !== 'ios' || profile !== 'production')) throw new Error('Unexpected store edition.');
   if (!Object.hasOwn(profiles, platform) || !profiles[platform].includes(profile)) throw new Error('Expected a PlanIt EAS platform and profile.');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planit-eas-'));
   try {
-    stageClient(dir);
+    stageClient(dir, free);
     const config = require(path.join(dir, 'eas.json'));
     const store = profile === 'production' || profile === 'testflight';
     const { env } = require('@expo/env').parseEnvFiles(
@@ -87,6 +118,8 @@ function main(platform, profile) {
     if (platform === 'android' && profile === 'production') {
       stageAndroidProduction(dir, config, env);
     }
+    if (platform === 'ios' && store) stageIosStore(dir, free);
+    if (free) config.build.production.channel = 'ios-free';
     const build = reserveBuild(platform, require(path.join(dir, 'package.json')).version);
     configureBuild(config, profile, build);
     fs.writeFileSync(path.join(dir, 'eas.json'), JSON.stringify(config, null, 2));
@@ -102,6 +135,8 @@ function main(platform, profile) {
         EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID: env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID || '',
         ...process.env,
         ...config.build[profile].env, ...vars,
+        // On Windows EAS joins the archive path to the junction's absolute drive path.
+        ...(process.platform === 'win32' && platform === 'ios' && { EAS_SKIP_AUTO_FINGERPRINT: '1' }),
         EAS_NO_VCS: '1', EAS_PROJECT_ROOT: dir, EAS_BUILD_PLATFORM: platform,
         EXPO_PUBLIC_FORCE_TEST_ADS: profile === 'production' ? 'false' : 'true',
         ...(store && { __EXPO_CONFIG_MODE: 'production' }),
@@ -117,4 +152,4 @@ function main(platform, profile) {
 
 if (require.main === module) main(...process.argv.slice(2));
 
-module.exports = { androidProductionEnv, configureBuild, stageClient, stageAndroidProduction };
+module.exports = { androidProductionEnv, configureBuild, stageClient, stageIosStore, configureFreeIos, stageAndroidProduction };
