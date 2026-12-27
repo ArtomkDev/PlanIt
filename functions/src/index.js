@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getAppCheck } from 'firebase-admin/app-check';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
@@ -37,7 +38,7 @@ import {
   finishOrbitCancellation, needsCancellationCheck, orbitRefund, reconcileOrbitRequests, signalOrbitRefund, validRefundRequest,
 } from './orbitRefunds.js';
 import { handleAttachmentUpload } from './attachmentQuota.js';
-import { liveOperation } from './liveSchedules.js';
+import { isCollaborationAction, liveOperation } from './liveSchedules.js';
 import { handleAccountAvatar } from './accountAvatars.js';
 export { updateLiveSchedule, notifyLiveFollowers, removeCopyMembers } from './liveSchedules.js';
 import { handleTaskAssistant } from './taskAssistant.js';
@@ -542,6 +543,11 @@ const refundOptions = () => ({
 });
 const operationId = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
+const collaborationErrors = new Map([
+  ['invalid_class', 400], ['not_found', 404], ['protected_class', 409], ['stale_version', 409],
+  ['backup_unavailable', 409], ['limit_reached', 429],
+]);
+
 export const liveSchedules = onRequest(
   { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL], maxInstances: 10 },
   guardAccountRequest(async (request, response) => {
@@ -555,11 +561,20 @@ export const liveSchedules = onRequest(
       if (!identity.email_verified || security?.restrictedUntil > Date.now()) {
         throw new PublicFunctionError(403, 'forbidden');
       }
-      const result = await liveOperation(getFirestore(), identity.uid, request.body, { name: identity.name });
+      const collaboration = isCollaborationAction(request.body.action);
+      if (collaboration) {
+        const token = request.get('X-Firebase-AppCheck');
+        if (!token || token.length > 4096) throw new PublicFunctionError(403, 'app_check');
+        const app = await getAppCheck().verifyToken(token, { consume: true }).catch(() => null);
+        if (app?.alreadyConsumed !== false) throw new PublicFunctionError(403, 'app_check');
+      }
+      const result = await liveOperation(getFirestore(), identity.uid, request.body,
+        { name: identity.name, ...(collaboration && { identity }) });
       if (!result) throw new PublicFunctionError(404, 'not_found');
       return response.json(result);
     } catch (error) {
-      respondWithAccountEmailError(error, response, 'liveSchedules');
+      const status = collaborationErrors.get(error.message);
+      respondWithAccountEmailError(status ? new PublicFunctionError(status, error.message) : error, response, 'liveSchedules');
     }
   }),
 );

@@ -25,9 +25,12 @@ export function KeyBindingsProvider({ overrides, children }) {
       if (event.defaultPrevented || event.isComposing) return;
       const chord = getEventChord(event);
       if (!chord || keepsOwnKeys(event.target, chord)) return;
-      const active = [...registrations].reverse();
+      // Hidden tabs stay mounted. Exclude their keys before matching, including sequence prefixes.
+      const active = [...registrations].reverse()
+        .filter(({ navigation }) => navigation?.isFocused?.() !== false)
+        .map(({ handlers }) => handlers.current);
       const entries = [];
-      active.forEach(({ current }) => Object.keys(current).forEach((id) => {
+      active.forEach(handlers => Object.keys(handlers).forEach((id) => {
         const keys = bindingsRef.current[id];
         if (keys && !entries.some(entry => entry.id === id)) entries.push({ id, keys });
       }));
@@ -39,7 +42,7 @@ export function KeyBindingsProvider({ overrides, children }) {
         return;
       }
       if (!result.action || (event.repeat && !getKeyBindingAction(result.action)?.repeats)) return;
-      const handled = active.some(({ current }) => current[result.action] && current[result.action]() !== false);
+      const handled = active.some(handlers => handlers[result.action] && handlers[result.action]() !== false);
       if (handled) event.preventDefault();
     };
     document.addEventListener('keydown', onKeyDown);
@@ -47,9 +50,9 @@ export function KeyBindingsProvider({ overrides, children }) {
   }, [registrations]);
 
   // Stays the same while the keys change, so a screen keeps its place in the order.
-  const [register] = useState(() => (handlers) => {
-    registrations.add(handlers);
-    return () => registrations.delete(handlers);
+  const [register] = useState(() => (registration) => {
+    registrations.add(registration);
+    return () => registrations.delete(registration);
   });
   const value = useMemo(() => ({ bindings, register }), [bindings, register]);
 
@@ -60,11 +63,14 @@ export function KeyBindingsProvider({ overrides, children }) {
 export const useKeyBindings = () => useContext(KeyBindingsContext).bindings;
 
 // `handlers` maps action ids to callbacks; one that returns false did not handle the key, which then goes on.
-export function useShortcutHandlers(handlers, enabled = true) {
+export function useShortcutHandlers(handlers, enabled = true, navigation) {
   const { register } = useContext(KeyBindingsContext);
   const handlersRef = useRef(handlers);
   useLayoutEffect(() => {
     handlersRef.current = handlers;
   });
-  useEffect(() => (enabled && Platform.OS === 'web' ? register(handlersRef) : undefined), [enabled, register]);
+  useEffect(() => {
+    if (!enabled || Platform.OS !== 'web') return undefined;
+    return register({ handlers: handlersRef, navigation });
+  }, [enabled, navigation, register]);
 }

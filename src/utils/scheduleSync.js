@@ -2,7 +2,7 @@ import { getScheduleDataFingerprint, hasScheduleDataChanged } from './scheduleDa
 import { assignScheduleId } from './scheduleIdentity';
 import { getScheduleDisplayName } from './scheduleDisplay';
 import { t } from './i18n';
-import { pickLiveOwnFields, withLiveOwnFields } from './liveScheduleData';
+import { pickLiveOwnFields, withLiveCache, withLiveOwnFields } from './liveScheduleData';
 
 const MAX_CLOUD_SCHEDULE_NAME_LENGTH = 120;
 const SYNC_META_KEYS = new Set([
@@ -220,17 +220,16 @@ export const resolveSyncConflict = (localData, cloudData) => {
     if (local?.liveCode || cloud?.liveCode) {
       if (!cloud) return;
       const same = local?.liveCode === cloud.liveCode && !cloud.isDeleted;
-      let merged = same && local.includeTasks === cloud.includeTasks && local.liveCache
-        ? { ...cloud, liveCache: local.liveCache } : cloud;
+      let merged = cloud;
       if (same && isSyncEntityDirty(local)
         && hasScheduleDataChanged(pickLiveOwnFields(local), pickLiveOwnFields(cloud))) {
         merged = {
-          ...withLiveOwnFields(merged, local),
+          ...withLiveOwnFields(cloud, local),
           lastModified: nextLogicalTimestamp({ lastModified: local.lastModified, lastSynced: cloud.lastSynced }),
         };
         needsPushToCloud = true;
       }
-      mergedSchedules.set(id, merged);
+      mergedSchedules.set(id, withLiveCache(merged, local));
       return;
     }
     if (!local) {

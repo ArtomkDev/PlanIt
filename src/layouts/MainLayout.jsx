@@ -311,7 +311,7 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
                 <MainStack.Screen name="Tabs">
                   {() => {
                     const TabNavigator = require('../navigation/TabNavigator').default;
-                    return <TabNavigator screenProps={{ guest, onExitGuest,
+                    return <TabNavigator starting={!!onStartupReady} screenProps={{ guest, onExitGuest,
                       assistantPending: AssistantNotice && assistantUpdates?.uid === user.uid ? assistantUpdates.pending : undefined,
                     }} onNotificationsPopoverVisibilityChange={setNotificationsPopoverVisible}
                       onLayout={() => setContentLayout('Tabs')} />;

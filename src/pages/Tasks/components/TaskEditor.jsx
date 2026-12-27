@@ -15,6 +15,8 @@ import {
   CheckCircle,
   Clock,
   Link as LinkIcon,
+  LinkBreak,
+  MagnifyingGlass,
   NotePencil,
   Trash,
   XCircle,
@@ -50,6 +52,7 @@ import { getIconComponent } from "../../../config/subjectIcons";
 import themes from "../../../config/themes";
 import { generateId } from "../../../utils/idGenerator";
 import { t } from "../../../utils/i18n";
+import { plannerNow, usePlannerClock } from "../../../utils/plannerClock";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import { resolveScheduleColor } from "../../../utils/scheduleColors";
 import { getGradientColor } from "../../../utils/gradientColors";
@@ -190,17 +193,17 @@ const getInitialTaskSubjectId = (task, fallbackScheduleId) => (
 
 const getInitialTaskLessonRef = (task, fallbackScheduleId, fallbackSubjectId = null) => (
   normalizeLessonRef(task?.lessonRef, fallbackScheduleId)
-  || buildDateOnlyLessonRef(fallbackScheduleId, new Date(), task?.subjectId || fallbackSubjectId)
+  || buildDateOnlyLessonRef(fallbackScheduleId, new Date(plannerNow()), task?.subjectId || fallbackSubjectId)
 );
 
-const groupOccurrencesByDay = (schedule, occurrences, lang) => {
+const groupOccurrencesByDay = (schedule, occurrences, lang, now) => {
   const groups = [];
   const groupByKey = new Map();
 
   occurrences.forEach((occurrence) => {
     const key = getLocalISODate(occurrence.date);
     if (!groupByKey.has(key)) {
-      const dayLabel = formatOccurrenceDayLabel(occurrence.date, lang);
+      const dayLabel = formatOccurrenceDayLabel(occurrence.date, lang, now);
       const weekLabel = formatOccurrenceWeekLabel(schedule, occurrence, lang);
       const group = {
         key,
@@ -358,15 +361,19 @@ function LessonCatalogueScreen({
       )}
 
       <View dataSet={{ planitField: "true" }} style={[styles.lessonSearchBox, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+        <MagnifyingGlass size={20} color={themeColors.textColor2} />
         <TextInput
           value={query}
           accessibilityLabel={t("tasks.editor.lesson_search_placeholder", lang)}
           onChangeText={setQuery}
           placeholder={t("tasks.editor.lesson_search_placeholder", lang)}
-          placeholderTextColor={themeColors.textColor3}
+          placeholderTextColor={themeColors.textColor2}
           style={[styles.lessonSearchInput, { color: themeColors.textColor }]}
           returnKeyType="search"
+          autoCorrect={false}
         />
+        {!!query && <IconButton icon={XCircle} themeColors={themeColors} iconColor={themeColors.textColor2}
+          onPress={() => setQuery("")} accessibilityLabel={t("common.clear", lang)} />}
       </View>
 
       {filteredSections.length === 0 ? (
@@ -420,8 +427,9 @@ function LessonOccurrenceScreen({
   lang,
 }) {
   const clock = useTimeFormat();
+  const frozenTime = usePlannerClock();
   const { groups, nextOccurrence } = useMemo(() => {
-    const now = new Date();
+    const now = new Date(frozenTime ?? Date.now());
     const nowTime = now.getTime();
     const occurrences = listLessonGroupOccurrences(schedule, lessonGroup, dateFilter
       ? { date: dateFilter, maxOccurrences: 80 }
@@ -439,7 +447,7 @@ function LessonOccurrenceScreen({
         : findNextLessonGroupOccurrence(schedule, lessonGroup, now))
       : null;
     const groupSection = (items, title) => {
-      const days = groupOccurrencesByDay(schedule, items, lang);
+      const days = groupOccurrencesByDay(schedule, items, lang, now);
       return days.map((day, index) => ({
         ...day,
         key: `${title}:${day.key}`,
@@ -463,7 +471,7 @@ function LessonOccurrenceScreen({
       ],
       nextOccurrence: next,
     };
-  }, [dateFilter, lang, lessonGroup, schedule, showQuickActions]);
+  }, [dateFilter, frozenTime, lang, lessonGroup, schedule, showQuickActions]);
   const lessonGroupPalette = useMemo(
     () => getSubjectPalette(lessonGroup?.subject, schedule, themeColors),
     [lessonGroup?.subject, schedule, themeColors],
@@ -551,7 +559,7 @@ function LessonOccurrenceScreen({
 
   const nextLabel = nextOccurrence
     ? [
-      formatOccurrenceDayLabel(nextOccurrence.date, lang),
+      formatOccurrenceDayLabel(nextOccurrence.date, lang, plannerNow()),
       formatOccurrenceWeekLabel(schedule, nextOccurrence, lang),
       clock.range(nextOccurrence.timeInfo?.start, nextOccurrence.timeInfo?.end),
     ]
@@ -616,7 +624,7 @@ function LessonOccurrenceScreen({
               </Text>
               {!!dateFilter && (
                 <Text style={[styles.lessonActionSubtitle, { color: themeColors.textColor2 }]} numberOfLines={1}>
-                  {formatOccurrenceDayLabel(dateFilter, lang)}
+                  {formatOccurrenceDayLabel(dateFilter, lang, plannerNow())}
                 </Text>
               )}
             </View>
@@ -667,14 +675,18 @@ export default function TaskEditor({
 }) {
   const { global, schedule, schedules, lang, user, premiumAppearance } = useScheduleData();
   const { isPremium } = useAccountAccess();
-  const TaskDetailsEditor = require("./TaskDetailsEditor").default;
+  const { default: TaskDetailsEditor, TaskChecklist, TaskReminders } = require("./TaskDetailsEditor");
   const clock = useTimeFormat();
+  const frozenTime = usePlannerClock();
   const { setGlobalDraft } = useScheduleActions();
   const dialog = useAppDialog();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const sheetRef = useRef(null);
   const textRef = useRef(null);
+  const scrollRef = useRef(null);
+  const scrollOffset = useRef(0);
+  const restoreScroll = useRef(false);
   const panel = presentation === "panel";
   const { usesDialogs } = useBottomSheetPresentation();
 
@@ -734,7 +746,6 @@ export default function TaskEditor({
   );
   const [selectedLessonRef, setSelectedLessonRef] = useState(() => (
     getInitialTaskLessonRef(task, targetSchedule?.id, initialSubjectId)
-      || buildDateOnlyLessonRef(targetSchedule?.id, new Date(), initialSubjectId)
   ));
   const [wasAutoLinked, setWasAutoLinked] = useState(() => {
     if (task?.id) return false;
@@ -742,7 +753,9 @@ export default function TaskEditor({
     return initialRef?.lessonIndex !== undefined && initialRef?.lessonIndex !== null;
   });
   const [localLinks, setLocalLinks] = useState(() => deepCloneArray(targetSchedule?.links));
-  const [editingLinkId, setEditingLinkId] = useState(null);
+  const [editingLink, setEditingLink] = useState(null);
+  const [pickerSelection, setPickerSelection] = useState(null);
+  const [linkDirty, setLinkDirty] = useState(false);
   const [selectedLessonGroup, setSelectedLessonGroup] = useState(null);
   const [lessonPickerMode, setLessonPickerMode] = useState("manual");
   const [lessonOccurrenceBackScreen, setLessonOccurrenceBackScreen] = useState("lessonPicker");
@@ -756,7 +769,7 @@ export default function TaskEditor({
   const initialDraft = useRef(draftSnapshot);
   const leaveConfirmed = useRef(false);
   const leaveGuard = useRef(null);
-  const hasUnsavedChanges = draftSnapshot !== initialDraft.current || (!task?.id && !!text.trim());
+  const hasUnsavedChanges = linkDirty || draftSnapshot !== initialDraft.current || (!task?.id && !!text.trim());
   usePreventRemove((hasUnsavedChanges || attachmentUploadState.uploading) && !leaveConfirmed.current, async ({ data }) => {
     if (await leaveGuard.current?.()) navigation.dispatch(data.action);
   });
@@ -783,8 +796,12 @@ export default function TaskEditor({
   useEffect(() => {
     if (!panel) return;
     setIsMinimized(false);
-    if (!task?.id && currentScreen === "main" && !lessonCalendarVisible) textRef.current?.focus();
-  }, [currentScreen, editorSessionKey, lessonCalendarVisible, panel, task?.id]);
+    if (!task?.id) textRef.current?.focus({ preventScroll: true });
+  }, [editorSessionKey, panel, task?.id]);
+
+  useEffect(() => {
+    if (currentScreen !== "main" || (panel && lessonCalendarVisible)) restoreScroll.current = true;
+  }, [currentScreen, lessonCalendarVisible, panel]);
 
   const handleExpand = (withHaptic = true) => {
     if (withHaptic) triggerHaptic("expand");
@@ -815,10 +832,12 @@ export default function TaskEditor({
     const nextSchedule = scheduleById.get(nextScheduleId) || sourceSchedule || schedule || allSchedules[0] || null;
     const nextSubjectId = task?.subjectId || normalizedTaskLessonRef?.subjectId || null;
     const nextLessonRef = normalizedTaskLessonRef
-      || buildDateOnlyLessonRef(nextSchedule?.id, new Date(), nextSubjectId);
+      || buildDateOnlyLessonRef(nextSchedule?.id, new Date(plannerNow()), nextSubjectId);
     initialDraft.current = JSON.stringify([nextSchedule?.id || null, nextSubjectId, task?.text || '',
       sanitizeIdArray(task?.links), normalizeAttachmentDraftList(task?.attachments), nextLessonRef, deepCloneArray(nextSchedule?.links), taskDetails(task)]);
     leaveConfirmed.current = false;
+    restoreScroll.current = false;
+    scrollOffset.current = 0;
 
     setCurrentScreen(getInitialTaskEditorScreen(task));
     setTargetScheduleId(nextSchedule?.id || null);
@@ -834,7 +853,9 @@ export default function TaskEditor({
       && normalizedTaskLessonRef?.lessonIndex !== null,
     );
     setLocalLinks(deepCloneArray(nextSchedule?.links));
-    setEditingLinkId(null);
+    setEditingLink(null);
+    setPickerSelection(null);
+    setLinkDirty(false);
     setSelectedLessonGroup(null);
     setLessonPickerMode("manual");
     setLessonOccurrenceBackScreen("lessonPicker");
@@ -852,7 +873,7 @@ export default function TaskEditor({
 
   useEffect(() => {
     if (!targetSchedule?.id || selectedLessonRef) return;
-    setSelectedLessonRef(buildDateOnlyLessonRef(targetSchedule.id, new Date(), selectedSubjectId));
+    setSelectedLessonRef(buildDateOnlyLessonRef(targetSchedule.id, new Date(plannerNow()), selectedSubjectId));
   }, [selectedLessonRef, selectedSubjectId, targetSchedule?.id]);
 
   const selectedSubject = useMemo(
@@ -862,7 +883,7 @@ export default function TaskEditor({
   const activeLessonRef = useMemo(() => {
     if (!targetSchedule?.id) return null;
     return normalizeLessonRef(selectedLessonRef, targetSchedule.id)
-      || buildDateOnlyLessonRef(targetSchedule.id, new Date(), selectedSubjectId);
+      || buildDateOnlyLessonRef(targetSchedule.id, new Date(plannerNow()), selectedSubjectId);
   }, [selectedLessonRef, selectedSubjectId, targetSchedule?.id]);
   const hasMultipleSchedules = allSchedules.length > 1;
   const linkedLessonInfo = useMemo(() => {
@@ -912,13 +933,13 @@ export default function TaskEditor({
       || activeLessonRef.date !== task.lessonRef.date || linkedLessonInfo?.subjectId
       || activeLessonRef.lessonIndex != null || activeLessonRef.seriesId) return null;
 
-    const resolve = createTaskDraftResolver(targetSchedule, new Date());
+    const resolve = createTaskDraftResolver(targetSchedule, new Date(frozenTime ?? Date.now()));
     const dated = resolve({ text, date: activeLessonRef.date });
     if (!dated.group) return null;
     if (dated.fields.lessonRef.lessonIndex != null) return dated;
     const next = resolve({ text });
     return next.fields.lessonRef.lessonIndex != null ? next : null;
-  }, [activeLessonRef, linkedLessonInfo?.subjectId, targetSchedule, task, text]);
+  }, [activeLessonRef, frozenTime, linkedLessonInfo?.subjectId, targetSchedule, task, text]);
   const linkedPicture = getClassArtwork(linkedLessonInfo?.subject, premiumAppearance);
   const linkedLessonPalette = useMemo(() => {
     if (linkedPicture) return {
@@ -975,14 +996,22 @@ export default function TaskEditor({
       return getGroupTitle(selectedLessonGroup?.lessonGroup, lang);
     }
     if (currentScreen === "linkPicker") return t("common.links", lang);
-    if (currentScreen === "linkEditor") return t("schedule.lesson_editor.edit_link", lang);
+    if (currentScreen === "linkEditor") return t(localLinks.some(link => link.id === editingLink.id)
+      ? "schedule.lesson_editor.edit_link" : "schedule.lesson_editor.new_link", lang);
     return task?.id ? t("tasks.editor.edit_task", lang) : t("tasks.editor.new_task", lang);
   };
 
-  const goBack = () => {
+  const goBack = async () => {
+    if (currentScreen === "linkEditor" && linkDirty && !await dialog.confirm({
+      title: t("settings.layer.unsaved_changes", lang),
+      message: t("common.discard_desc", lang),
+      confirmLabel: t("common.discard", lang),
+      destructive: true,
+    })) return;
     triggerHaptic("navigateBack");
     if (currentScreen === "linkEditor") {
-      setCurrentScreen("linkPicker");
+      setLinkDirty(false);
+      setCurrentScreen(pickerSelection ? "linkPicker" : "main");
       return;
     }
     if (currentScreen === "lessonOccurrence") {
@@ -1051,7 +1080,7 @@ export default function TaskEditor({
     const now = Date.now();
     const taskId = task?.id || generateId();
     const lessonRef = normalizeLessonRef(activeLessonRef, targetSchedule.id)
-      || buildDateOnlyLessonRef(targetSchedule.id, new Date(), resolvedSubjectId);
+      || buildDateOnlyLessonRef(targetSchedule.id, new Date(plannerNow()), resolvedSubjectId);
 
     const draftAttachments = normalizeAttachmentDraftList(attachments);
     const resolvedDraftAttachments = resolveAttachmentList(draftAttachments, fileLibrary);
@@ -1151,14 +1180,27 @@ export default function TaskEditor({
 
   const handleSaveLink = (updatedLink) => {
     triggerHaptic("success");
+    setLinkDirty(false);
     setLocalLinks((prev) => {
       const exists = prev.some((link) => link.id === updatedLink.id);
       return exists
         ? prev.map((link) => (link.id === updatedLink.id ? updatedLink : link))
         : [...prev, updatedLink];
     });
-    setSelectedLinks((prev) => sanitizeIdArray([...prev, updatedLink.id]));
-    setCurrentScreen("linkPicker");
+    setSelectedLinks(previous => sanitizeIdArray([...previous, updatedLink.id]));
+    if (pickerSelection) {
+      setPickerSelection(sanitizeIdArray([...pickerSelection, updatedLink.id]));
+      setCurrentScreen("linkPicker");
+    } else {
+      setCurrentScreen("main");
+    }
+  };
+
+  const openLinkEditor = (link, selection = null) => {
+    triggerHaptic("open");
+    setEditingLink(link);
+    setPickerSelection(selection);
+    setCurrentScreen("linkEditor");
   };
 
   const mergeDraftLinks = (nextSchedule, linkIds, scheduleChanged) => {
@@ -1182,10 +1224,9 @@ export default function TaskEditor({
     mergeDraftLinks(nextSchedule, draft.linkIds, scheduleChanged);
   };
 
-  const applyDateOnlyDraft = (nextSchedule, date, lessonGroup = null) => {
+  const applyDateOnlyDraft = (nextSchedule, date, subjectId = null) => {
     if (!nextSchedule?.id) return;
 
-    const subjectId = lessonGroup?.subjectId || null;
     const lessonRef = buildDateOnlyLessonRef(nextSchedule.id, date, subjectId);
     const scheduleChanged = nextSchedule.id !== targetSchedule.id;
 
@@ -1206,7 +1247,7 @@ export default function TaskEditor({
     const nextSchedule = scheduleById.get(record?.scheduleId) || record?.schedule || targetSchedule;
     if (!nextSchedule?.id || !lessonGroup?.subjectId) return;
 
-    const occurrence = findAutoLessonGroupOccurrence(nextSchedule, lessonGroup);
+    const occurrence = findAutoLessonGroupOccurrence(nextSchedule, lessonGroup, new Date(plannerNow()));
     const draft = occurrence ? createTaskDraftFromOccurrence(nextSchedule, occurrence) : null;
 
     if (draft?.lessonRef) {
@@ -1214,7 +1255,7 @@ export default function TaskEditor({
       setWasAutoLinked(!isEditing);
     } else {
       const scheduleChanged = nextSchedule.id !== targetSchedule.id;
-      const lessonDate = getLessonRefDate(activeLessonRef) || new Date();
+      const lessonDate = getLessonRefDate(activeLessonRef) || new Date(plannerNow());
       const lessonRef = buildDateOnlyLessonRef(nextSchedule.id, lessonDate, lessonGroup.subjectId);
       setTargetScheduleId(nextSchedule.id);
       setSelectedSubjectId(lessonGroup.subjectId);
@@ -1245,7 +1286,7 @@ export default function TaskEditor({
   const detachLessonOccurrence = () => {
     const ref = normalizeLessonRef(activeLessonRef, targetSchedule.id);
     const nextSchedule = scheduleById.get(ref?.scheduleId) || targetSchedule;
-    const lessonDate = getLessonRefDate(ref) || new Date();
+    const lessonDate = getLessonRefDate(ref) || new Date(plannerNow());
 
     applyDateOnlyDraft(nextSchedule, lessonDate);
   };
@@ -1343,18 +1384,18 @@ export default function TaskEditor({
     : null;
 
   const handleCalendarSkip = () => {
-    const today = new Date();
+    const today = new Date(plannerNow());
     if (lessonCalendarPurpose === "lessonGroupDate") {
-      applyDateOnlyDraft(selectedOccurrenceSchedule || targetSchedule, today, selectedLessonGroup?.lessonGroup);
+      applyDateOnlyDraft(selectedOccurrenceSchedule || targetSchedule, today, selectedLessonGroup?.lessonGroup?.subjectId);
       return;
     }
 
-    applyDateOnlyDraft(targetSchedule, today);
+    applyDateOnlyDraft(targetSchedule, today, resolvedSubjectId);
   };
 
   const handleDateSelect = (date) => {
     if (lessonCalendarPurpose === "taskDate") {
-      applyDateOnlyDraft(targetSchedule, date);
+      applyDateOnlyDraft(targetSchedule, date, resolvedSubjectId);
       return;
     }
 
@@ -1366,7 +1407,7 @@ export default function TaskEditor({
       });
 
       if (occurrencesOnDate.length === 0) {
-        applyDateOnlyDraft(occurrenceSchedule, date, selectedLessonGroup?.lessonGroup);
+        applyDateOnlyDraft(occurrenceSchedule, date, selectedLessonGroup?.lessonGroup?.subjectId);
         return;
       }
 
@@ -1397,8 +1438,8 @@ export default function TaskEditor({
         </TouchableOpacity>
       ))}
 
-      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, !showCancel && styles.stepTitle, { color: themeColors.textColor }]} numberOfLines={iosSheet ? 2 : 1}>
-        {currentScreen === 'main' ? t('tasks.editor.short_title', lang) : getScreenTitle()}
+      <Text accessibilityRole="header" accessibilityLabel={getScreenTitle()} style={[styles.headerTitle, !showCancel && styles.stepTitle, { color: themeColors.textColor }]} numberOfLines={2}>
+        {getScreenTitle()}
       </Text>
 
       {currentScreen === "main" && (iosSheet ? (
@@ -1407,11 +1448,9 @@ export default function TaskEditor({
           iconColor={canSave && !isSaveMuted ? themeColors.textOnAccent : themeColors.textColor}
           style={[styles.iosSave, { backgroundColor: canSave && !isSaveMuted ? themeColors.accentColor : themeColors.backgroundColor3 }]} />
       ) : (
-        <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={{ top: 15, bottom: 15, left: 8, right: 6 }} accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ disabled: !canSave, busy: attachmentUploadState.uploading }} aria-disabled={!canSave} aria-busy={attachmentUploadState.uploading}>
-          <Text style={{ color: canSave && !isSaveMuted ? themeColors.accentTextColor : themeColors.textColor2, fontSize: 17, fontWeight: "600" }}>
-            {saveLabel}
-          </Text>
-        </TouchableOpacity>
+        <AppButton themeColors={themeColors} label={saveLabel} shortcut="Ctrl+Enter"
+          onPress={handleSave} disabled={!canSave} loading={attachmentUploadState.uploading}
+          style={isSaveMuted && styles.mutedSaveButton} />
       ))}
       {showCancel ? (
         <CloseButton themeColors={themeColors} onPress={handleCancel} accessibilityLabel={t("common.cancel", lang)} />
@@ -1422,252 +1461,215 @@ export default function TaskEditor({
   );
 
   const renderLinksValue = () => {
-    if (selectedLinkObjects.length === 0) return t("tasks.editor.no_links", lang);
+    if (selectedLinkObjects.length === 0) return null;
     return t("tasks.editor.links_count", lang, { count: String(selectedLinkObjects.length) });
   };
 
-  const renderLessonQuickButton = ({
-    label,
-    onPress,
-    primary = false,
-    icon = CalendarDots,
-    style,
-  }) => (
-    <AppButton
-      variant={linkedPicture ? "secondary" : primary ? "primary" : "tinted"}
-      color={linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.accentColor}
-      fullWidth
-      icon={icon}
-      label={label}
-      themeColors={linkColors}
-      onPress={onPress}
-      style={style}
-    />
-  );
-
-  const renderLessonLinkMeta = () => {
-    if (!linkedLessonInfo) {
-      return (
-        <Text style={[styles.lessonLinkMeta, { color: themeColors.textColor2 }]} numberOfLines={2}>
-          {t("tasks.editor.linked_lesson_hint", lang)}
-        </Text>
-      );
-    }
-
-    return (
-      <View style={styles.lessonLinkMetaRow}>
-        {!!linkedLessonInfo.scheduleLabel && linkedScheduleBadgePalette && (
-          <View
-            style={[
-              styles.lessonScheduleBadge,
-              {
-                backgroundColor: linkedScheduleBadgePalette.backgroundColor,
-                borderColor: linkedScheduleBadgePalette.borderColor,
-              },
-            ]}
-          >
-            <View style={[styles.lessonScheduleDot, { backgroundColor: linkedScheduleBadgePalette.color }]} />
-            <Text style={[styles.lessonScheduleBadgeText, { color: linkColors.textColor }]} numberOfLines={1}>
-              {linkedLessonInfo.scheduleLabel}
-            </Text>
-          </View>
+  const renderLessonLinkControl = () => {
+    const hasSubject = !!linkedLessonInfo?.subjectId || hasLinkedLessonOccurrence;
+    const LinkBlockIcon = getIconComponent(linkedLessonInfo?.subject?.icon) || BookOpen;
+    const dateLabel = linkedLessonInfo?.lessonLabel;
+    const changeDate = t("tasks.editor.choose_same_subject_date", lang);
+    const unlinkLabel = t(hasLinkedLessonOccurrence
+      ? "tasks.editor.detach_lesson_occurrence" : "tasks.editor.remove_subject", lang);
+    const shortcut = (icon, label, onPress, accessibilityLabel) => (
+      <AppButton
+        icon={icon}
+        label={label}
+        accessibilityLabel={accessibilityLabel}
+        variant={linkedPicture ? "secondary" : "tinted"}
+        color={linkedLessonPalette.accentColor}
+        fullWidth
+        themeColors={linkColors}
+        onPress={onPress}
+        style={styles.lessonQuickButton}
+      />
+    );
+    const actions = (
+      <View style={styles.lessonQuickActions}>
+        {shortcut(
+          CalendarDots,
+          !hasSubject && dateLabel ? dateLabel : changeDate,
+          linkedLessonGroupTarget ? openLinkedSubjectDateCalendar : openTaskDateCalendar,
+          [changeDate, dateLabel].filter(Boolean).join(", "),
         )}
-
-        {!!linkedLessonInfo.lessonLabel && (
-          <Text style={[styles.lessonLinkMetaText, { color: linkColors.textColor2 }]} numberOfLines={1}>
-            {linkedLessonInfo.lessonLabel}
-          </Text>
+        {hasLinkedLessonOccurrence && linkedLessonGroupTarget && shortcut(
+          Clock, t("tasks.editor.choose_same_subject_lesson", lang), openLinkedSubjectOccurrencePicker,
+        )}
+        {shortcut(
+          BookOpen,
+          t(hasSubject ? "tasks.editor.change_lesson_subject" : "tasks.editor.choose_lesson_subject_date", lang),
+          openAutoLessonPicker,
         )}
       </View>
     );
-  };
 
-  const renderLessonLinkControl = () => {
-    const LinkBlockIcon = linkedLessonInfo
-      ? getIconComponent(linkedLessonInfo.subject?.icon) || BookOpen
-      : CalendarDots;
+    const scheduleBadge = linkedLessonInfo?.scheduleLabel && linkedScheduleBadgePalette ? (
+      <View style={[styles.lessonScheduleBadge, {
+        backgroundColor: linkedScheduleBadgePalette.backgroundColor,
+        borderColor: linkedScheduleBadgePalette.borderColor,
+      }]}>
+        <View style={[styles.lessonScheduleDot, { backgroundColor: linkedScheduleBadgePalette.color }]} />
+        <Text style={[styles.lessonScheduleBadgeText, { color: linkColors.textColor }]} numberOfLines={1}>
+          {linkedLessonInfo.scheduleLabel}
+        </Text>
+      </View>
+    ) : null;
+
+    if (!hasSubject) return (
+      <View style={styles.dateActions}>
+        {scheduleBadge}
+        {actions}
+      </View>
+    );
 
     return (
       <GradientBackground
-        gradient={linkedLessonInfo ? linkedLessonPalette.gradient : null}
+        gradient={linkedLessonPalette.gradient}
         gradientOpacity={0.1}
-        fallbackColor={linkedLessonInfo ? linkedLessonPalette.panelBackground : themeColors.backgroundColor2}
-        style={[
-          styles.lessonLinkPanel,
-          {
-            borderColor: linkedLessonInfo ? linkedLessonPalette.panelBorder : themeColors.borderColor,
-          },
-        ]}
+        fallbackColor={linkedLessonPalette.panelBackground}
+        style={[styles.lessonLinkPanel, { borderColor: linkedLessonPalette.panelBorder }]}
       >
         {linkedPicture && <ClassPictureBackground picture={linkedPicture} fullWidthText />}
         <View style={styles.lessonLinkHeader}>
-          <View
-            style={[
-              styles.lessonLinkIcon,
-              { backgroundColor: linkedLessonInfo ? linkedLessonPalette.iconBackground : themeColors.backgroundColor3 },
-            ]}
-          >
-            <LinkBlockIcon
-              size={22}
-              color={linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.textColor2}
-              weight={linkedLessonInfo ? "fill" : "bold"}
-            />
+          <View style={[styles.lessonLinkIcon, { backgroundColor: linkedLessonPalette.iconBackground }]}>
+            <LinkBlockIcon size={22} color={linkedLessonPalette.accentColor} weight="fill" />
           </View>
-
           <View style={styles.lessonLinkText}>
-            <Text style={[styles.lessonLinkStatus, { color: linkedLessonInfo ? linkedLessonPalette.accentColor : themeColors.textColor2 }]}>
+            <Text style={[styles.lessonLinkStatus, { color: linkColors.textColor2 }]}>
               {hasLinkedLessonOccurrence
                 ? t(!isEditing && wasAutoLinked ? "tasks.editor.linked_lesson_auto_ready" : "tasks.editor.linked_lesson_ready", lang)
                 : t("tasks.editor.linked_lesson_date_only", lang)}
             </Text>
             <Text style={[styles.lessonLinkTitle, { color: linkColors.textColor }]} numberOfLines={2}>
-              {linkedLessonInfo?.subjectLabel || t("tasks.editor.linked_lesson", lang)}
+              {linkedLessonInfo.subjectLabel}
             </Text>
-            {renderLessonLinkMeta()}
+            <View style={styles.lessonLinkMetaRow}>
+              {!!dateLabel && <Text style={[styles.lessonLinkMetaText, { color: linkColors.textColor }]}>
+                {dateLabel}
+              </Text>}
+              {scheduleBadge}
+            </View>
           </View>
+          <IconButton icon={LinkBreak} themeColors={linkColors}
+            accessibilityLabel={unlinkLabel} tooltip={unlinkLabel} onPress={detachLessonOccurrence} />
         </View>
-
-        <View style={styles.lessonQuickActions}>
-          {hasLinkedLessonOccurrence ? (
-            <>
-              {renderLessonQuickButton({
-                label: t("tasks.editor.change_lesson_subject", lang),
-                onPress: openAutoLessonPicker,
-                icon: BookOpen,
-                style: styles.lessonQuickButtonFull,
-              })}
-
-              {!!linkedLessonGroupTarget && (
-                <View style={styles.lessonQuickSecondaryRow}>
-                  {renderLessonQuickButton({
-                    label: t("tasks.editor.choose_same_subject_lesson", lang),
-                    onPress: openLinkedSubjectOccurrencePicker,
-                    icon: Clock,
-                    style: styles.lessonQuickButtonHalf,
-                  })}
-
-                  {renderLessonQuickButton({
-                    label: t("tasks.editor.choose_same_subject_date", lang),
-                    onPress: openLinkedSubjectDateCalendar,
-                    icon: CalendarDots,
-                    style: styles.lessonQuickButtonHalf,
-                  })}
-                </View>
-              )}
-            </>
-          ) : (
-            <>
-              {renderLessonQuickButton({
-                label: t("tasks.editor.choose_lesson_subject_date", lang),
-                onPress: openAutoLessonPicker,
-                primary: true,
-                icon: BookOpen,
-                style: styles.lessonQuickButtonFull,
-              })}
-
-              {renderLessonQuickButton({
-                label: t("tasks.editor.choose_same_subject_date", lang),
-                onPress: linkedLessonGroupTarget ? openLinkedSubjectDateCalendar : openTaskDateCalendar,
-                icon: CalendarDots,
-                style: styles.lessonQuickButtonFull,
-              })}
-            </>
-          )}
-        </View>
+        {actions}
       </GradientBackground>
     );
   };
 
   const renderMain = () => (
     <SheetScrollView
+      ref={scrollRef}
       underHeader
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={[styles.scrollContent, { paddingBottom: panel ? 0 : insets.bottom + 16 }]}
+      contentOffset={{ x: 0, y: scrollOffset.current }}
+      onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
+      scrollEventThrottle={32}
+      onContentSizeChange={() => {
+        if (!restoreScroll.current) return;
+        restoreScroll.current = false;
+        if (scrollOffset.current) scrollRef.current?.scrollTo({ y: scrollOffset.current, animated: false });
+      }}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
-        <View dataSet={{ planitField: "true" }} style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
-          <NotePencil size={22} color={themeColors.textColor2} weight="bold" style={styles.textAreaIcon} />
-          <TextInput
-            ref={textRef}
-            value={text}
-            maxLength={10000}
-            accessibilityLabel={t("tasks.editor.task_text", lang)}
-            onChangeText={setText}
-            placeholder={t("tasks.editor.task_text_placeholder", lang)}
-            placeholderTextColor={themeColors.textColor2 + "80"}
-            style={[styles.textArea, { color: themeColors.textColor }]}
-            multiline
-            textAlignVertical="top"
-          />
+      <View style={styles.formColumns}>
+        <View style={styles.formColumn}>
+          <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
+            <View dataSet={{ planitField: "true" }} style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
+              <TextInput
+                ref={textRef}
+                value={text}
+                maxLength={10000}
+                accessibilityLabel={t("tasks.editor.task_text", lang)}
+                onChangeText={setText}
+                onKeyPress={Platform.OS === "web" ? handleEditorKeyDown : undefined}
+                placeholder={t("tasks.editor.task_text_placeholder", lang)}
+                style={[styles.textArea, { color: themeColors.textColor }]}
+                multiline
+                textAlignVertical="top"
+              />
+            </View>
+          </SettingsGroup>
+
+          <SettingsGroup
+            themeColors={themeColors}
+            title={t("tasks.editor.date_and_subject", lang)}
+            contentStyle={styles.lessonLinkGroupContent}
+          >
+            {renderLessonLinkControl()}
+            {suggestedLesson && (
+              <SettingsRow
+                label={t("tasks.editor.link_suggested_class", lang)}
+                value={[suggestedLesson.group.label, suggestedLesson.type,
+                  formatTaskLessonRefLabel(suggestedLesson.fields.lessonRef, lang, clock)].filter(Boolean).join(" · ")}
+                valuePosition="below"
+                icon={Clock}
+                themeColors={themeColors}
+                onPress={() => {
+                  const { subjectId, lessonRef, links } = suggestedLesson.fields;
+                  applyLessonDraft(targetSchedule, { subjectId, lessonRef, linkIds: links });
+                }}
+              />
+            )}
+          </SettingsGroup>
+
+          <TaskChecklist subtasks={details.subtasks} themeColors={themeColors} lang={lang}
+            onChange={subtasks => setDetails({ ...details, subtasks })} />
+          <TaskReminders isPremium={isPremium} lessonRef={activeLessonRef} offsets={details.reminderMinutes}
+            themeColors={themeColors} lang={lang}
+            onChange={reminderMinutes => setDetails({ ...details, reminderMinutes })} />
         </View>
-      </SettingsGroup>
 
-      <SettingsGroup
-        themeColors={themeColors}
-        title={t("common.class", lang)}
-        contentStyle={styles.lessonLinkGroupContent}
-      >
-        {suggestedLesson && (
-          <SettingsRow
-            label={t("tasks.editor.link_suggested_class", lang)}
-            value={[suggestedLesson.group.label, suggestedLesson.type,
-              formatTaskLessonRefLabel(suggestedLesson.fields.lessonRef, lang, clock)].filter(Boolean).join(" · ")}
-            valuePosition="below"
-            icon={Clock}
-            themeColors={themeColors}
-            onPress={() => {
-              const { subjectId, lessonRef, links } = suggestedLesson.fields;
-              applyLessonDraft(targetSchedule, { subjectId, lessonRef, linkIds: links });
-            }}
-          />
-        )}
-        {renderLessonLinkControl()}
-      </SettingsGroup>
+        <View style={styles.formColumn}>
+          <TaskDetailsEditor isPremium={isPremium} key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
+            themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />
 
-      <TaskDetailsEditor isPremium={isPremium} key={editorSessionKey} task={task} scheduleId={sourceSchedule?.id}
-        lessonRef={activeLessonRef} themeColors={themeColors} lang={lang} details={details} onChange={setDetails} />
+          <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
+            <AttachmentManager
+              attachments={attachments}
+              onChange={handleAttachmentsChange}
+              onRemoveStoredAttachment={handleRemoveStoredAttachment}
+              onUploadStateChange={setAttachmentUploadState}
+              fileLibrary={fileLibrary}
+              onFileLibraryChange={handleFileLibraryChange}
+              userId={user?.uid}
+              disabled={attachmentUploadState.uploading}
+              uploadState={attachmentUploadState}
+              themeColors={themeColors}
+              lang={lang}
+              enableFileDrop={Platform.OS === "web"}
+            />
+          </SettingsGroup>
 
-      <SettingsGroup themeColors={themeColors} title={t("attachments.title", lang)}>
-        <AttachmentManager
-          attachments={attachments}
-          onChange={handleAttachmentsChange}
-          onRemoveStoredAttachment={handleRemoveStoredAttachment}
-          onUploadStateChange={setAttachmentUploadState}
-          fileLibrary={fileLibrary}
-          onFileLibraryChange={handleFileLibraryChange}
-          userId={user?.uid}
-          disabled={attachmentUploadState.uploading}
-          uploadState={attachmentUploadState}
-          themeColors={themeColors}
-          lang={lang}
-          enableFileDrop={Platform.OS === "web"}
-        />
-      </SettingsGroup>
+          <SettingsGroup themeColors={themeColors} title={t("common.links", lang)}>
+            <SettingsRow
+              label={t("tasks.editor.attach_links", lang)}
+              value={renderLinksValue()}
+              onPress={() => {
+                setPickerSelection(selectedLinks);
+                setCurrentScreen("linkPicker");
+              }}
+              themeColors={themeColors}
+              icon={LinkIcon}
+            />
 
-      <SettingsGroup themeColors={themeColors} title={t("common.links", lang)}>
-        <SettingsRow
-          label={t("tasks.editor.attach_links", lang)}
-          value={renderLinksValue()}
-          onPress={() => setCurrentScreen("linkPicker")}
-          themeColors={themeColors}
-          icon={LinkIcon}
-        />
-
-        {selectedLinkObjects.map((link) => (
-          <SettingsRow
-            key={link.id}
-            label={link.name || t("common.link", lang)}
-            desc={link.url}
-            onPress={() => {
-              setEditingLinkId(link.id);
-              setCurrentScreen("linkEditor");
-            }}
-            themeColors={themeColors}
-            icon={LinkIcon}
-          />
-        ))}
-      </SettingsGroup>
+            {selectedLinkObjects.map((link) => (
+              <SettingsRow
+                key={link.id}
+                label={link.name || t("common.link", lang)}
+                desc={link.url}
+                onPress={() => openLinkEditor(link)}
+                skipHaptic
+                themeColors={themeColors}
+                icon={LinkIcon}
+              />
+            ))}
+          </SettingsGroup>
+        </View>
+      </View>
 
       {!panel && task?.id && (
         <SettingsActionRow
@@ -1683,7 +1685,7 @@ export default function TaskEditor({
 
   const minimizedTitle = task?.id ? t("tasks.editor.edit_task", lang) : t("tasks.editor.new_task", lang);
   const minimizedSubtitle = selectedSubject?.name || linkedLessonLabel || text.trim() || t("tasks.editor.no_subject", lang);
-  const calendarCurrentDate = lessonDateFilter || getLessonRefDate(activeLessonRef) || new Date();
+  const calendarCurrentDate = lessonDateFilter || getLessonRefDate(activeLessonRef) || new Date(plannerNow());
 
   const closeCalendar = () => {
     setLessonCalendarVisible(false);
@@ -1691,7 +1693,7 @@ export default function TaskEditor({
   };
 
   const handleEditorKeyDown = (event) => {
-    if (event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target)) return;
     if (event.key === "Escape" && panel) {
       event.preventDefault();
       event.stopPropagation();
@@ -1699,7 +1701,7 @@ export default function TaskEditor({
       else if (currentScreen !== "main") goBack();
       else handleCancel();
     } else if (event.key === "Enter" && event.ctrlKey && !event.altKey && !event.metaKey
-      && !event.shiftKey && !event.nativeEvent.isComposing && currentScreen === "main"
+      && !event.shiftKey && currentScreen === "main"
       && !lessonCalendarVisible && canSave) {
       event.preventDefault();
       if (!event.repeat) handleSave();
@@ -1739,31 +1741,24 @@ export default function TaskEditor({
       {currentScreen === "linkPicker" && (
         <LessonEditorPickerScreen
           options={localLinks.map((link) => ({ key: link.id, label: link.name || t("common.link", lang) }))}
-          selectedValues={selectedLinks}
+          selectedValues={pickerSelection}
           multiSelect
           onSave={(keys) => {
             triggerHaptic("success");
             setSelectedLinks(sanitizeIdArray(keys));
             setCurrentScreen("main");
           }}
-          onEdit={(id) => {
-            triggerHaptic("open");
-            setEditingLinkId(id);
-            setCurrentScreen("linkEditor");
-          }}
-          onAdd={() => {
-            triggerHaptic("open");
-            setEditingLinkId(generateId());
-            setCurrentScreen("linkEditor");
-          }}
+          onEdit={(id, selected) => openLinkEditor(localLinks.find(link => link.id === id), selected)}
+          onAdd={(name, selected) => openLinkEditor({ id: generateId(), name }, selected)}
           themeColors={themeColors}
         />
       )}
 
       {currentScreen === "linkEditor" && (
         <LinkEditor
-          linkId={editingLinkId}
-          localLinkData={localLinks.find((link) => link.id === editingLinkId) || {}}
+          linkId={editingLink.id}
+          localLinkData={editingLink}
+          onDirtyChange={setLinkDirty}
           onSaveLocal={handleSaveLink}
           onBack={goBack}
           themeColors={themeColors}
@@ -1777,7 +1772,7 @@ export default function TaskEditor({
       visible={visible && lessonCalendarVisible}
       onClose={closeCalendar}
       onSkip={lessonCalendarPurpose ? handleCalendarSkip : undefined}
-      skipLabel={t("common.skip", lang)}
+      skipLabel={t("common.today", lang)}
       currentDate={calendarCurrentDate}
       customSchedule={selectedOccurrenceSchedule || targetSchedule}
       onDateSelect={handleDateSelect}
@@ -1887,6 +1882,7 @@ export default function TaskEditor({
         backgroundColor={themeColors.backgroundColor}
         handleColor={themeColors.borderColor}
         header={renderHeader()}
+        initialFocusRef={!isEditing ? textRef : undefined}
         floatingHeader={Platform.OS === "ios"}
         enableContentPanningGesture={false}
         accessibilityLabel={getScreenTitle()}
@@ -1925,8 +1921,19 @@ const styles = StyleSheet.create({
   iosSave: { borderRadius: 22 },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 20,
-    paddingBottom: 120,
+    paddingTop: 16,
+  },
+  formColumns: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    columnGap: 20,
+  },
+  formColumn: {
+    flexBasis: 318,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   lessonLinkGroupContent: {
     backgroundColor: "transparent",
@@ -1936,7 +1943,8 @@ const styles = StyleSheet.create({
   lessonLinkPanel: {
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 13,
+    padding: 12,
+    gap: 12,
     overflow: "hidden",
   },
   lessonLinkHeader: {
@@ -1958,20 +1966,13 @@ const styles = StyleSheet.create({
   lessonLinkStatus: {
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: "800",
-    textTransform: "uppercase",
+    fontWeight: "600",
   },
   lessonLinkTitle: {
     fontSize: 17,
     lineHeight: 22,
-    fontWeight: "900",
+    fontWeight: "700",
     marginTop: 2,
-  },
-  lessonLinkMeta: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "600",
-    marginTop: 3,
   },
   lessonLinkMetaRow: {
     flexDirection: "row",
@@ -2010,43 +2011,34 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "700",
   },
+  dateActions: {
+    alignItems: "flex-start",
+    gap: 8,
+  },
   lessonQuickActions: {
     width: "100%",
-    alignItems: "stretch",
-    gap: 8,
-    marginTop: 13,
-  },
-  lessonQuickSecondaryRow: {
-    width: "100%",
     flexDirection: "row",
-    alignItems: "stretch",
+    flexWrap: "wrap",
     gap: 8,
   },
-  lessonQuickButtonFull: {
-    width: "100%",
-  },
-  lessonQuickButtonHalf: {
-    flex: 1,
+  lessonQuickButton: {
+    flexBasis: 112,
+    flexGrow: 1,
+    flexShrink: 1,
     minWidth: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
   },
   textAreaWrap: {
-    minHeight: 132,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    flexDirection: "row",
-  },
-  textAreaIcon: {
-    marginRight: 10,
-    marginTop: 2,
   },
   textArea: {
-    flex: 1,
-    minHeight: 108,
+    minHeight: 66,
     fontSize: 16,
     lineHeight: 22,
-    paddingTop: 0,
-    paddingBottom: 0,
+    paddingVertical: 0,
   },
   lessonPickerContent: {
     paddingHorizontal: 16,
@@ -2057,13 +2049,18 @@ const styles = StyleSheet.create({
     minHeight: 48,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    justifyContent: "center",
+    paddingLeft: 14,
+    paddingRight: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     marginBottom: 12,
   },
   lessonSearchInput: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 16,
-    paddingVertical: 0,
+    paddingVertical: 12,
   },
   lessonActionsStack: {
     gap: 8,

@@ -40,7 +40,7 @@ const schedule = {
   links: [{ id: 'docs', name: 'Docs', url: 'https://example.com' }],
 };
 
-async function mount(t, { isPremium = false, presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, sourceSchedule = schedule, leaveDecisions = [], notificationPreferences, ...props } = {}) {
+async function mount(t, { isPremium = false, presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, sourceSchedule = schedule, leaveDecisions = [], notificationPreferences, plannerClock, ...props } = {}) {
   const haptics = [];
   const source = subjects ? { ...sourceSchedule, subjects } : sourceSchedule;
   const calls = { saved: [], deleted: [], closed: [], confirms: [], choices: [], navigation: [] };
@@ -50,9 +50,11 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
     interpolate() { return 0; }
   }
   const Editor = load('src/pages/Tasks/components/TaskEditor.jsx', {
+    ...(plannerClock && { '../../../utils/plannerClock': plannerClock }),
     'react-native': {
       Animated: { Value, View: 'AnimatedView', spring: () => ({ start() {}, stop() {} }), timing: () => ({ start: onComplete => onComplete?.({ finished: true }), stop() {} }) },
       Platform: { OS: platform, select: options => options[platform] ?? options.default },
+      Pressable: 'Pressable',
       StyleSheet: { create: styles => styles, hairlineWidth: 1, absoluteFill: {} },
       Text: 'Text',
       TouchableOpacity: 'Touchable',
@@ -101,7 +103,7 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
       useScheduleData: () => ({ premiumAppearance: isPremium, global: { theme: ['light', 'blue'], fileLibrary: [], notificationPreferences }, schedule: source, schedules: [source], lang: 'en', user: null }),
       useScheduleActions: () => ({ setGlobalDraft() {} }),
     },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert() {} }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return leaveDecisions.shift() ?? true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert() {} }) },
     '../../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs }) },
     '../../../config/subjectIcons': { getIconComponent: () => null },
     '../../../utils/haptics': { triggerHaptic: name => haptics.push(name) },
@@ -135,6 +137,8 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
 
 const tr = (key, params) => i18n.t(key, 'en', params);
 const flat = style => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
+const remindersIn = tree => tree.root.findAllByType('Pressable').filter(row => row.props.accessibilityRole === 'checkbox');
+const dateAction = tree => tree.root.findAllByType('AppButton').find(node => node.props.icon === 'CalendarDots');
 
 test('the linked class panel uses the subject picture with readable labels and respects Orbit', async t => {
   for (const [picture, isPremium, allowed] of [['hideAndSeek', false, true], ['jellyfish', false, false], ['jellyfish', true, true]]) {
@@ -361,11 +365,13 @@ test('the phone sheet keeps its own header, save control and bottom sheet', asyn
   let header;
   await act(async () => { header = create(sheet.props.header); });
   t.after(async () => act(async () => header.unmount()));
-  const labels = header.root.findAllByType('Touchable').map(node => node.props.accessibilityLabel);
+  const save = header.root.findByType('AppButton');
   const cancel = header.root.findByType('IconButton');
   assert.equal(cancel.props.accessibilityLabel, tr('common.cancel'));
   assert.equal(React.Children.toArray(sheet.props.header.props.children).at(-1).props.onPress, cancel.props.onPress);
-  assert.ok(labels.includes(tr('common.save')));
+  assert.equal(save.props.label, tr('common.save'));
+  assert.equal(save.props.disabled, false);
+  assert.equal(save.props.loading, false);
   assert.equal(ui.tree.root.findAllByType('ActionRow').length, 1, 'the sheet still offers delete as a settings row');
 });
 
@@ -400,13 +406,14 @@ test('dialog and non-minimizable task editors keep their close handlers', async 
   }
 });
 
-test('the lesson shortcuts are shared buttons: primary to pick a class, secondary for the date', async t => {
-  const ui = await mount(t, { task: null });
+test('the actual date and the optional subject are adjacent shortcuts, leaving Save as the primary action', async t => {
+  const ui = await mount(t, { task: { text: 'Read', lessonRef: { date: '2026-12-16', scheduleId: 's1' } } });
   const buttons = ui.tree.root.findAllByType('AppButton').filter(node => node.props.label);
-  const choose = buttons.find(node => node.props.label === tr('tasks.editor.choose_lesson_subject_date'));
-  const date = buttons.find(node => node.props.label === tr('tasks.editor.choose_same_subject_date'));
-  assert.ok(choose && date);
-  assert.equal(choose.props.variant, 'primary');
+  const [date, choose] = buttons;
+  assert.match(date.props.label, /December 16/);
+  assert.equal(date.props.accessibilityLabel, tr('tasks.editor.choose_same_subject_date') + ', ' + date.props.label);
+  assert.equal(choose.props.label, tr('tasks.editor.choose_lesson_subject_date'));
+  assert.equal(choose.props.variant, 'tinted');
   assert.equal(date.props.variant, 'tinted');
   assert.equal(choose.props.fullWidth, true);
   assert.equal(choose.props.color, date.props.color);
@@ -432,14 +439,115 @@ test('with a linked class the shortcuts take the color of its subject', async t 
 test('CalendarSheet stays unmounted until the date picker is opened', async t => {
   const ui = await mount(t, { presentation: 'sheet', task: null });
   assert.equal(ui.tree.root.findAllByType('Calendar').length, 0);
-  const dateButton = ui.tree.root.findAllByType('AppButton').find(
-    node => node.props.label === tr('tasks.editor.choose_same_subject_date'),
-  );
+  const dateButton = dateAction(ui.tree);
   await act(async () => dateButton.props.onPress());
   const calendar = ui.tree.root.findByType('Calendar');
   assert.equal(calendar.props.visible, true);
+  assert.equal(calendar.props.skipLabel, tr('common.today'));
   await act(async () => calendar.props.onClose());
   assert.equal(ui.tree.root.findAllByType('Calendar').length, 0);
+});
+
+test('a class can be unlinked from the main form without losing the date or links', async t => {
+  const task = { id: 't1', text: 'Read', subjectId: 'math', links: ['docs'],
+    lessonRef: { scheduleId: 's1', subjectId: 'math', date: '2026-12-12', lessonIndex: 0, start: '10:00' } };
+  const { tree, calls, panel, keyEvent } = await mount(t, { task });
+  const unlink = tree.root.findAllByType('IconButton').find(button => button.props.accessibilityLabel === tr('tasks.editor.detach_lesson_occurrence'));
+  await act(async () => unlink.props.onPress());
+  assert.equal(panel().props.contentKey, 's1:t1:main');
+  assert.match(dateAction(tree).props.label, /December 12/);
+  assert.equal(calls.saved.length, 0);
+  await act(async () => panel().props.onKeyDown(keyEvent('Enter', { ctrlKey: true })));
+  const saved = calls.saved[0].task;
+  assert.equal(saved.subjectId, null);
+  assert.deepEqual(saved.lessonRef, { scheduleId: 's1', date: '2026-12-12' });
+  assert.deepEqual(saved.links, ['docs']);
+  assert.equal(task.lessonRef.lessonIndex, 0);
+});
+
+test('new tasks and Today use the planner date while edits carry device timestamps', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16, 12).getTime() });
+  const plannerClock = load('src/config/development/screenshotMode.js', {
+    '@react-native-async-storage/async-storage': { getItem: async () => null, setItem: async () => {} },
+  });
+  plannerClock.setScreenshotOptions({ frozenAt: new Date(2026, 9, 26, 9).getTime() });
+  const { tree, panel, calls, keyEvent } = await mount(t, { plannerClock, task: { text: 'Read' } });
+  assert.match(dateAction(tree).props.label, /October 26/);
+  await act(async () => dateAction(tree).props.onPress());
+  await act(async () => tree.root.findByType('Calendar').props.onDateSelect(new Date(2026, 9, 30)));
+  assert.match(dateAction(tree).props.label, /October 30/);
+  await act(async () => dateAction(tree).props.onPress());
+  await act(async () => tree.root.findByType('Calendar').props.onSkip());
+  await act(async () => panel().props.onKeyDown(keyEvent('Enter', { ctrlKey: true })));
+  assert.equal(calls.saved[0].task.lessonRef.date, '2026-10-26');
+  assert.equal(calls.saved[0].task.updatedAt, Date.now());
+});
+
+test('changing the date keeps the assigned subject even if it has no scheduled slots', async t => {
+  const { tree, panel, calls, keyEvent } = await mount(t);
+  await act(async () => dateAction(tree).props.onPress());
+  await act(async () => tree.root.findByType('Calendar').props.onDateSelect(new Date(2026, 11, 19)));
+  await act(async () => panel().props.onKeyDown(keyEvent('Enter', { ctrlKey: true })));
+  assert.equal(calls.saved[0].task.subjectId, 'math');
+  assert.deepEqual(calls.saved[0].task.lessonRef, { scheduleId: 's1', subjectId: 'math', date: '2026-12-19' });
+});
+
+test('the link picker keeps the search name, pending choices and scroll position through edits', async t => {
+  const { tree, calls, panel, keyEvent } = await mount(t, { leaveDecisions: [false, true] });
+  const picker = () => tree.root.findByType('Picker').props;
+  const link = () => tree.root.findByType('LinkEditor').props;
+  await act(async () => tree.root.findByType('Scroll').props.onScroll({ nativeEvent: { contentOffset: { y: 540 } } }));
+  await act(async () => tree.root.findAllByType('Row').find(row => row.props.label === tr('tasks.editor.attach_links')).props.onPress());
+  await act(async () => picker().onAdd('Slides', ['docs']));
+  const data = link().localLinkData;
+  assert.equal(data.name, 'Slides');
+  assert.equal(panel().props.title, tr('schedule.lesson_editor.new_link'));
+  await act(async () => link().onDirtyChange(true));
+  assert.equal(link().localLinkData, data);
+  await act(async () => link().onBack());
+  assert.equal(calls.confirms.length, 1);
+  assert.equal(link().localLinkData, data);
+  await act(async () => link().onBack());
+  assert.deepEqual(picker().selectedValues, ['docs']);
+  await act(async () => picker().onAdd('Slides', ['docs']));
+  await act(async () => link().onSaveLocal({ ...link().localLinkData, url: 'https://example.com/slides' }));
+  assert.deepEqual(picker().selectedValues, ['docs', 'generated']);
+  await act(async () => picker().onSave(picker().selectedValues));
+  assert.equal(tree.root.findByType('Scroll').props.contentOffset.y, 540);
+  await act(async () => tree.root.findAllByType('Row').find(row => row.props.label === 'Slides').props.onPress());
+  await act(async () => link().onBack());
+  assert.equal(panel().props.contentKey, 's1:t1:main', 'an edit from the form returns directly to the form');
+  await act(async () => panel().props.onKeyDown(keyEvent('Enter', { ctrlKey: true })));
+  assert.deepEqual(calls.saved[0].task.links, ['docs', 'generated']);
+});
+
+test('a blank task exposes the checklist, reminders, priority and repeat controls before any taps', async t => {
+  for (const presentation of ['sheet', 'panel']) {
+    const { tree, calls, keyEvent } = await mount(t, { presentation, task: null, isPremium: true });
+    const input = () => tree.root.findAllByType('Input').find(row => row.props.multiline);
+    assert.equal(tree.root.findAllByType('Row').some(row => row.props.label === tr('study.details')), false);
+    const step = tree.root.findAllByType('Row').find(row => row.props.label === tr('study.add_step'));
+    assert.equal(step.props.disabled, false);
+    assert.equal(tree.root.findAllByType('Tabs')[0].props.activeTab, 'normal');
+    assert.equal(remindersIn(tree).length, 5);
+    const weekly = () => tree.root.findAllByType('Pressable').find(row => row.props.accessibilityLabel === tr('study.repeat_7'));
+    await act(async () => weekly().props.onPress());
+    assert.equal(weekly().props.accessibilityState.checked, true);
+    await act(async () => remindersIn(tree)[1].props.onPress());
+    assert.equal(remindersIn(tree)[1].props['aria-checked'], true);
+    await act(async () => step.props.onPress());
+    const subtask = tree.root.findAllByType('Input').find(row => row.props.accessibilityLabel === tr('study.step', { index: 1 }));
+    await act(async () => subtask.props.onChangeText('Take notes'));
+    await act(async () => input().props.onChangeText('Study'));
+    await act(async () => input().props.onKeyPress(keyEvent('Enter', { ctrlKey: true, nativeEvent: { isComposing: true } })));
+    assert.equal(calls.saved.length, 0);
+    const submit = keyEvent('Enter', { ctrlKey: true });
+    await act(async () => input().props.onKeyPress(submit));
+    assert.equal(submit.defaultPrevented, true);
+    assert.equal(calls.saved[0].task.repeatDays, 7);
+    assert.equal(calls.saved[0].task.subtasks[0].title, 'Take notes');
+    assert.deepEqual(calls.saved[0].task.reminderMinutes, [60]);
+  }
 });
 
 test('a linked class in the task editor follows the selected clock', () => {
@@ -629,7 +737,7 @@ test('the Premium editor saves checklist state, priority, tags and reminder offs
   await act(async () => tree.root.findAllByType('Tabs')[0].props.onTabPress('high'));
   await act(async () => input('study.tags').props.onChangeText('bio, weekly, bio'));
   await act(async () => input('study.estimate').props.onChangeText('65'));
-  const offset = tree.root.findAllByType('Row').find(row => row.props.accessibilityRole === 'checkbox');
+  const offset = remindersIn(tree)[0];
   await act(async () => offset.props.onPress());
   await act(async () => tree.root.findAllByType('Row').find(row => row.props.label === tr('study.focus')).props.onPress());
   assert.equal(tree.root.findByType('FocusPanel').props.task.id, 'task');
@@ -647,10 +755,10 @@ test('the Premium editor saves checklist state, priority, tags and reminder offs
 test('the Free editor keeps existing Premium fields when basic text changes', async t => {
   const task = { id: 'task', text: 'Original', repeatDays: 7, reminderMinutes: [15, 60], subtasks: [{ id: 'sub', title: 'Book', completed: false }] };
   const { tree, calls, panel } = await mount(t, { task });
-  assert.equal(tree.root.findAllByType('Row').some(row => row.props.label === tr('study.details')), true);
+  assert.ok(tree.root.findAllByType('Group').some(group => group.props.title === tr('study.details')));
   const check = tree.root.findAllByType('IconButton').find(item => item.props.accessibilityLabel === 'Mark “Book” as done');
   await act(async () => check.props.onPress());
-  const reminders = () => tree.root.findAllByType('Row').filter(row => row.props.accessibilityRole === 'checkbox');
+  const reminders = () => remindersIn(tree);
   assert.equal(reminders()[2].props.disabled, true);
   await act(async () => reminders()[0].props.onPress());
   await act(async () => reminders()[2].props.onPress());
@@ -674,7 +782,7 @@ test('task reminders request permission only for future offsets in an enabled sc
     };
     const { tree, calls } = await mount(t, { platform: 'ios', isPremium: true, task,
       notificationPreferences: { pushByType: { task_reminder: scenario !== 'disabled' } } });
-    const offset = tree.root.findAllByType('Row').find(row => row.props.accessibilityRole === 'checkbox');
+    const offset = remindersIn(tree)[0];
     await act(async () => offset.props.onPress());
     assert.equal(!!calls.permissionRequested, scenario === 'denied');
     const key = scenario === 'passed' ? 'study.reminder_passed'

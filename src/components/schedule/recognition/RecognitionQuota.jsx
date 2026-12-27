@@ -12,6 +12,7 @@ export default function RecognitionQuota({ cloud, busy, compact }) {
   const { colors } = useAppTheme();
   const clock = useTimeFormat();
   const { quota, refresh, loading, failed, exhausted } = cloud;
+  const pending = loading && !quota;
   const copy = (key, params) => t('recognition.' + key, lang, params);
   const dateTime = time => clock.dateTime(time, getLocale(lang));
   const secondary = [styles.detail, { color: colors.textColor2 }];
@@ -22,18 +23,18 @@ export default function RecognitionQuota({ cloud, busy, compact }) {
       <Text style={[styles.title, { color: colors.textColor }]}>{copy(guest ? 'guest_quota' : 'account_quota')}</Text>
       {quota?.restrictedUntil ? <Text style={[styles.detail, { color: colors.dangerColor }]}>
         {copy('restricted', { time: dateTime(quota.restrictedUntil) })}
-      </Text> : quota && <>
+      </Text> : (quota || pending) && <>
         <Text style={[styles.value, { color: exhausted ? colors.dangerColor : colors.accentTextColor }]}>
-          {copy(quota.limit === null ? 'unlimited_usage' : 'usage', quota)}
+          {pending ? '\u00a0' : copy(quota.limit === null ? 'unlimited_usage' : 'usage', quota)}
         </Text>
-        {quota.limit !== null && <Text style={secondary}>
-          {quota.resetAt ? copy('quota_reset', { time: dateTime(quota.resetAt) }) : copy('quota_window')}
+        {quota?.limit !== null && <Text style={secondary}>
+          {pending ? '\u00a0' : quota.resetAt ? copy('quota_reset', { time: dateTime(quota.resetAt) }) : copy('quota_window')}
         </Text>}
-        {quota.device && <Text style={secondary}>
+        {quota?.device && <Text style={secondary}>
           {copy('device_quota', { ...quota.device, time: dateTime(quota.device.resetAt) })}
         </Text>}
         {exhausted && <Text style={secondary}>{copy('quota_exhausted')}</Text>}
-        {!compact && quota.limit !== null && !exhausted && <Text style={secondary}>{copy('quota_attempt')}</Text>}
+        {!compact && quota?.limit !== null && !exhausted && <Text style={secondary}>{copy('quota_attempt')}</Text>}
       </>}
       {failed && <Text style={secondary}>{copy('quota_failed')}</Text>}
     </View>

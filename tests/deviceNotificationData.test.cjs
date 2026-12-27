@@ -1835,3 +1835,28 @@ test('an access push identifies the requester in the device language and opens o
     assert.equal(await env.service.presentAccountNotification(loginSignal), false);
   }
 });
+
+test('editing notifications distinguish requests, approvals, declines and revocations from viewing access', async () => {
+  const code = 'LIVE' + 'C'.repeat(28);
+  for (const [platform, language, decision, title, body] of [
+    ['android', 'uk', null, 'Запит на редагування', 'Назар · ABCD-1234 просить дозволу редагувати заняття в розкладі «Фізика».'],
+    ['ios', 'en', 'approved', 'Editing access granted', 'You can now edit classes in “Фізика”.'],
+    ['android', 'uk', 'declined', 'Запит на редагування відхилено', 'Ви й далі можете переглядати розклад «Фізика».'],
+    ['ios', 'en', 'revoked', 'Editing access revoked', 'You can still view “Фізика”.'],
+  ]) {
+    const env = loginEnvironment(platform);
+    env.device.language = language;
+    Object.assign(env.notification, {
+      type: 'schedule_access', code, edit: true, scheduleName: 'Фізика',
+      ...(decision ? { decision } : { displayName: 'Назар', publicId: 'ABCD-1234', comment: 'КН-21' }),
+    });
+    assert.equal(await env.service.presentAccountNotification(loginSignal), true);
+    const [{ content, trigger }] = env.dispatches;
+    assert.equal(content.title, title);
+    assert.equal(content.body, body);
+    assert.equal(JSON.stringify(content).includes('КН-21'), false);
+    assert.equal(content.data.url, (decision ? 'planit://share/' : 'planit://settings/shared/') + code);
+    assert.equal(content.data.type, 'schedule_access');
+    assert.deepEqual(trigger, platform === 'android' ? { channelId: 'schedule-access' } : null);
+  }
+});

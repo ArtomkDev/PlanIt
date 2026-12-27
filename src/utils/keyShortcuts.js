@@ -85,15 +85,14 @@ export const isReservedShortcut = (keys) => String(keys || '').split(' ').some(c
 const scopesMeet = (left, right) => left === right || left === 'app' || right === 'app';
 const startsSequence = (sequence, chord) => sequence.startsWith(`${chord} `);
 
-// The action whose keys would clash with `keys` for `actionId`: the same keys where both work, or one being the first
-// step of the other, which would leave the shorter one unreachable.
-export const findKeyBindingConflict = (bindings, actionId, keys) => {
+// A single key can block several sequences, or displace an action on each tab.
+export const findKeyBindingConflicts = (bindings, actionId, keys) => {
   const scope = getKeyBindingAction(actionId)?.scope;
-  return KEY_BINDING_ACTIONS.find(({ id, scope: otherScope }) => {
+  return KEY_BINDING_ACTIONS.filter(({ id, scope: otherScope }) => {
     const other = bindings[id];
     if (id === actionId || !other || !scopesMeet(scope, otherScope)) return false;
     return other === keys || startsSequence(other, keys) || startsSequence(keys, other);
-  })?.id || null;
+  });
 };
 
 export const SEQUENCE_TIMEOUT = 1500;

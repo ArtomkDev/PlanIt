@@ -181,6 +181,11 @@ test('Saturday always has a column and Sunday appears once it has classes', () =
   assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 0: week([slot('math', 1)]) })), [0, 1, 2, 3, 4, 5]);
   assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 5: week([], [slot('math', 1)]) })), [0, 1, 2, 3, 4, 5]);
   assert.deepEqual(getWeekGridDayIndexes(makeSchedule({ 6: week([slot('math', 1)]) })), [0, 1, 2, 3, 4, 5, 6]);
+  const schedule = { ...makeSchedule({}), dateLessons: [{ date: '2026-11-08', lessons: [slot('lab', 6)] }] };
+  const options = { fitWeek: true, minSlots: 4 };
+  const grid = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, options);
+  assert.equal(grid.rows[5].cells[6][0].subjectId, 'lab');
+  assert.equal(buildWeekGrid(schedule, new Date(2026, 10, 9), undefined, options).days.length, 6);
 });
 
 const ownSubjects = (grid) => grid.rows.map(row => [row.key, ...row.own.map(lessons => lessons.map(lesson => lesson.subjectId).join('+') || '-')]);
@@ -222,6 +227,57 @@ test('a week without classes reports it so the screen can show one message', () 
   assert.equal(grid.hasLessons, false);
   assert.deepEqual(grid.rows, []);
   assert.equal(grid.days.length, 6);
+});
+
+test('a single week fits its own classes while cycle weeks keep the same slots and custom hours', () => {
+  const schedule = {
+    ...makeSchedule({ 0: week([slot('math', 2)], [slot('lab', 7), custom('art', '19:00', '20:00')]) }),
+    slotDurations: Array(8).fill(60),
+  };
+  const dates = [new Date(2026, 10, 2), new Date(2026, 10, 9)];
+  const [sparse, late] = dates.map(date => buildWeekGrid(schedule, date, undefined, { minSlots: 4, fitWeek: true }));
+  assert.deepEqual(sparse.rows.map(row => row.number), [1, 2, 3, 4]);
+  assert.deepEqual(sparse.ownTimes, []);
+  assert.equal(sparse.configuredSpareCount, 4);
+  assert.deepEqual(sparse.spareRows.slice(0, sparse.configuredSpareCount).map(row => row.number), [5, 6, 7, 8]);
+  assert.equal(sparse.spareRows[sparse.configuredSpareCount].number, 9, 'the editor can still extend the schedule');
+  assert.equal(late.rows.length, 7);
+  assert.equal(late.rows[6].cells[0][0].subjectId, 'lab');
+  assert.equal(late.configuredSpareCount, 1);
+  for (const date of dates) {
+    const cycle = buildWeekGrid(schedule, date, undefined, { minSlots: 4 });
+    assert.equal(cycle.rows.length, 7);
+    assert.deepEqual(cycle.ownTimes, [{ timeInfo: { start: '19:00', end: '20:00' } }]);
+  }
+});
+
+test('a fitted week keeps custom classes beyond the visible slots and respects one-time changes', () => {
+  const schedule = makeSchedule({ 0: week([custom('art', '15:00', '16:00')]) });
+  schedule.dateLessons = [{ date: '2026-11-14', lessons: [slot('lab', 8)] }];
+  const options = { minSlots: 4, fitWeek: true };
+  const customOnly = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, options);
+  assert.deepEqual(customOnly.rows.map(row => row.number), [1, 2, 3, 4]);
+  assert.equal(customOnly.rows[3].own[0][0].subjectId, 'art');
+  assert.equal(customOnly.spareRows[0].blocked[0], true, 'the class covers part of slot 5 when editing');
+  const changed = buildWeekGrid(schedule, new Date(2026, 10, 9), undefined, options);
+  assert.equal(changed.rows.length, 8);
+  assert.equal(changed.rows[7].cells[5][0].subjectId, 'lab');
+  const cycle = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, { minSlots: 4 });
+  assert.equal(cycle.rows.length, 8, 'the other week of the same cycle lines up with the one-time class');
+  const preview = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, { weekNumber: 1, minSlots: 4 });
+  assert.equal(preview.rows.length, 4, 'an undated preview still uses the repeating schedule');
+});
+
+test('an empty week keeps its first slots without inventing extra ones for a short schedule', () => {
+  const options = { minSlots: 4, fitWeek: true };
+  const date = new Date(2026, 10, 2);
+  const empty = buildWeekGrid(makeSchedule({}), date, undefined, options);
+  assert.equal(empty.hasLessons, false);
+  assert.deepEqual(empty.rows.map(row => row.number), [1, 2, 3, 4]);
+  const short = buildWeekGrid({ ...makeSchedule({}), slotDurations: [45, 60] }, date, undefined, options);
+  assert.deepEqual(short.rows.map(row => row.number), [1, 2]);
+  assert.equal(short.configuredSpareCount, 0);
+  assert.equal(short.spareRows[0].number, 3);
 });
 
 test('moving a class between cycle weeks preserves the other occurrence and moves linked tasks', () => {

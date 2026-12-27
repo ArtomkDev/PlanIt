@@ -7,11 +7,13 @@ export function createScheduleCopy(schedule, existingSchedules, lang) {
   copy.name = getScheduleCopyName(schedule, existingSchedules, lang);
   delete copy.nameKey;
   delete copy.liveCode;
+  delete copy.editAccess;
   delete copy.liveCache;
   delete copy.sourceVersion;
   delete copy.includeTasks;
   delete copy.allowTasks;
   delete copy.completedOwnerTasks;
+  delete copy.removedOwnerTasks;
   delete copy.deletedAt;
   // Every task in a copy belongs to its new owner.
   for (const task of copy.tasks || []) if (task) delete task.fromLiveOwner;

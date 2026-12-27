@@ -36,6 +36,7 @@ const reanimated = {
 
 const environment = {
   reduceMotion: false,
+  height: 900,
   preferences: [],
   place: {
     user: { uid: 'u1' }, guest: false, global: { theme: ['light', 'blue'] }, schedule: { id: 's1' }, schedules: [], lang: 'en',
@@ -49,7 +50,10 @@ const mocks = {
     StyleSheet: { create: value => value, hairlineWidth: 1 },
   },
   'react-native-reanimated': reanimated,
-  'phosphor-react-native': { Bell: 'Bell', CaretUpDown: 'CaretUpDown', SidebarSimple: 'SidebarSimple', SignIn: 'SignIn' },
+  'phosphor-react-native': {
+    Bell: 'Bell', CaretUpDown: 'CaretUpDown', SidebarSimple: 'SidebarSimple', SignIn: 'SignIn',
+    CaretLeft: 'CaretLeft', CaretRight: 'CaretRight',
+  },
   '../context/ScheduleProvider': {
     useScheduleData: () => environment.place,
     useScheduleActions: () => ({ setGlobalDraft: update => { environment.place.global = update(environment.place.global); } }),
@@ -61,7 +65,7 @@ const mocks = {
   '../components/ScheduleIcon': { __esModule: true, default: 'ScheduleIcon' },
   '../components/ui/IconButton': {
     __esModule: true,
-    default: ({ accessibilityLabel, onPress }) => React.createElement('Pressable', { accessibilityLabel, onPress }),
+    default: props => React.createElement('Pressable', props),
   },
   '../components/ui/PlanItWordmark': { __esModule: true, default: 'Wordmark' },
   '../components/modals/ImportScheduleModal': { __esModule: true, default: 'ImportScheduleModal' },
@@ -71,13 +75,14 @@ const mocks = {
   '../hooks/useNotifications': { __esModule: true, default: () => ({ unreadCount: 2 }) },
   '../hooks/useReducedMotionPreference': { __esModule: true, default: () => environment.reduceMotion },
   '../hooks/useWindowClass': {
-    __esModule: true, default: () => ({ windowClass: 'large', supportsWideLayout: true, height: 900 }),
+    __esModule: true, default: () => ({ windowClass: 'large', supportsWideLayout: true, height: environment.height }),
   },
   './navigationMetrics': { getNavigationPlacement: () => 'sidebar' },
-  './SidebarCalendar': { __esModule: true, default: 'Calendar', getMonthCalendarHeight: () => 262 },
+  '../../context/ScheduleProvider': { useScheduleData: () => environment.place },
+  '../../utils/i18n': { t: key => key === 'locale' ? 'en-US' : key },
   '../utils/scheduleDisplay': { getScheduleDisplayName: () => 'Group' },
   '../utils/scheduleColors': { resolveScheduleColor: () => '#336699', scheduleColorWithAlpha: color => color },
-  '../utils/i18n': { t: key => key },
+  '../utils/i18n': { t: key => key === 'locale' ? 'en-US' : key },
 };
 
 const compiled = new Map();
@@ -200,18 +205,63 @@ test('the sidebar and the rail share one layout, so icons stay where they are', 
 
   assert.ok(sidebar.wordmarks() === 1 && rail.wordmarks() === 0);
   const appIcons = view => view.tree.root.findAll(node => node.props.dataSet?.planitAppIcon);
-  assert.equal(appIcons(sidebar).length, 1);
+  assert.equal(appIcons(sidebar).length, 0, 'the expanded header keeps only the PlanIt wordmark beside the toggle');
   assert.equal(appIcons(rail).length, 0);
   for (const label of ['ScheduleTab', 'TasksTab', 'settings.menu.notifications.title', 'SettingsTab']) {
     assert.ok(sidebar.labels().includes(label), label);
   }
   assert.equal(rail.labels().includes('ScheduleTab'), false, 'the rail names its buttons in tooltips');
-  assert.equal(rail.tooltips().length, 6, 'three tabs, notifications, account, and the expand button');
+  assert.equal(rail.tooltips().length, 5, 'three tabs, notifications and account use rail tooltips');
+  assert.equal(rail.button('main_layout.expand_sidebar').props.tooltip, 'main_layout.expand_sidebar');
   const scheduleTip = rail.tooltips().find(tooltip => tooltip.findByType('Text').props.children === 'ScheduleTab');
   assert.equal(scheduleTip.findAll(node => node.props.shortcut === 'G S').length, 1, 'the tooltip draws the keys apart from the name');
   assert.equal(sidebar.tooltips().length, 0);
   const tooltipTop = flatten(rail.tooltips()[0].props.style);
   assert.equal(tooltipTop.top + tooltipTop.height / 2, 22, 'the tooltip is centered on its 44 px item');
+});
+
+test('one fixed toggle keeps focus through a quick reversal and a completed collapse', async t => {
+  const view = await mount(t, 'sidebar');
+  const toggle = view.button('main_layout.collapse_sidebar');
+  const press = () => act(async () => toggle.props.onPress());
+  assert.equal(toggle.props['aria-expanded'], true);
+  assert.equal(toggle.props.shortcut, 'Ctrl+\\');
+  await press();
+  await view.update('rail');
+  assert.equal(view.button('main_layout.expand_sidebar'), toggle);
+  assert.equal(toggle.props['aria-expanded'], false);
+  await view.tick(30);
+  await press();
+  await view.update('sidebar');
+  await view.tick(100);
+  assert.equal(view.button('main_layout.collapse_sidebar'), toggle);
+  assert.equal(view.wordmarks(), 1);
+  await press();
+  await view.update('rail');
+  await view.tick(400);
+  assert.equal(view.button('main_layout.expand_sidebar'), toggle);
+  assert.equal(view.wordmarks(), 0);
+  assert.deepEqual(environment.preferences, ['collapsed', 'auto', 'collapsed']);
+});
+
+test('a shorter window keeps the selected week after browsing another month and scrolls below the toggle', async t => {
+  t.after(() => { environment.height = 900; });
+  const view = await mount(t, 'sidebar');
+  const days = () => view.tree.root.findAll(node => node.type === 'Pressable' && 'aria-pressed' in node.props);
+  const selected = () => days().find(day => day.props['aria-pressed'])?.props.accessibilityLabel;
+  const date = selected();
+  assert.equal(days().length, 42);
+  for (let i = 0; i < 2; i++) await act(async () => view.button('schedule.calendar.next_month').props.onPress());
+  assert.equal(selected(), undefined);
+  environment.height = 600;
+  await view.update('sidebar');
+  assert.equal(days().length, 7);
+  assert.equal(selected(), date);
+  environment.height = 360;
+  await view.update('sidebar');
+  const scroll = view.tree.root.findByType('ScrollView');
+  assert.ok(scroll.findByProps({ accessibilityLabel: 'SettingsTab' }));
+  assert.equal(scroll.findAllByProps({ accessibilityLabel: 'main_layout.collapse_sidebar' }).length, 0);
 });
 
 test('the account item shows the signed-in account avatar in the sidebar and the rail', async t => {

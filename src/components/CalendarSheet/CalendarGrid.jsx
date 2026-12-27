@@ -80,6 +80,7 @@ const DayCell = React.memo(({ date, isCurrentMonth, isToday, isSelected, hasClas
 });
 
 export default function CalendarGrid({
+  today,
   days,
   onSelectDate,
   currentSelectedDate,
@@ -90,7 +91,6 @@ export default function CalendarGrid({
 }) {
   const { lang } = useScheduleData();
   const { colors: themeColors } = useAppTheme();
-  const today = useMemo(() => new Date(), []);
   const locale = t("locale", lang);
   const showWeekNumbers = getWeekNumber(today) !== null;
 

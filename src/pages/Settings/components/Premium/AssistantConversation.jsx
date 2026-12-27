@@ -13,6 +13,7 @@ import { chatTitle, loadAssistantPage } from '../../../../services/taskAssistant
 import { getLocale, t } from '../../../../utils/i18n';
 import { normalizeScheduleDate } from '../../../../utils/scheduleTime';
 import { isClassChange } from '../../../../utils/assistantClasses';
+import { describeTaskUpdate } from '../../../../utils/taskDraftReview';
 import AssistantClassIcon from './AssistantClassIcon';
 import AssistantMark from './AssistantMark';
 import { FileChip } from './FileDrafts';
@@ -57,6 +58,7 @@ function ChangeDetails({ change, lang, themeColors }) {
   const before = when(change.before);
   const after = when(change);
   const date = before && before !== after ? [before, after].filter(Boolean).join(' → ') : after;
+  const room = change.previousRoom ? change.previousRoom + ' → ' + change.room : change.room;
   return <View style={styles.details}>
     <View style={styles.changeTitle}>
       {(change.appearance || change.subject || isClassChange(change)) &&
@@ -70,8 +72,11 @@ function ChangeDetails({ change, lang, themeColors }) {
         </Text>
       </View>
     </View>
-    {!!(date || change.room || change.subject) && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
-      {[change.subject, date, change.room].filter(Boolean).join(' · ')}
+    {change.operation === 'updateTask' && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+      {describeTaskUpdate(change.changes, lang)}
+    </Text>}
+    {!!(date || room || change.subject) && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+      {[change.subject, date, room].filter(Boolean).join(' · ')}
     </Text>}
     {!!change.files?.length && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>{change.files.join(', ')}</Text>}
     {!!change.week && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>

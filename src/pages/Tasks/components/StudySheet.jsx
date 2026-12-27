@@ -10,8 +10,10 @@ import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import { t } from "../../../utils/i18n";
+import { isLiveOwnerTask } from "../../../utils/liveScheduleData";
+import { usePlannerClock } from "../../../utils/plannerClock";
 import { PRIORITIES, nextTaskDate } from "../../../utils/taskDetails";
-import { getTaskDeadline } from "../../../utils/taskViewFilter";
+import { getTaskDeadline, searchTaskEntries } from "../../../utils/taskViewFilter";
 import FocusPanel from "./FocusPanel";
 import StudyReport from "./StudyReport";
 
@@ -19,26 +21,33 @@ const taskKey = entry => JSON.stringify([entry.scheduleId, entry.task.id]);
 
 function TaskSelection({ page, entries, themeColors, lang, onEdit, onTemplate, onClose }) {
   const duplicate = page === "duplicate";
+  const frozenTime = usePlannerClock();
   const dialog = useAppDialog();
   const [selection, setSelection] = useState(new Set());
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [limit, setLimit] = useState(30);
-  const selected = entries.filter(entry => selection.has(taskKey(entry)));
-  const overdue = entries.filter(entry => !entry.task.completed && getTaskDeadline(entry.task) <= Date.now());
-  const templates = entries.filter(entry => entry.task.template);
-  const query = search.trim().toLowerCase();
-  const filtered = entries.filter(({ task, subject }) => !query
-    || [task.text, subject?.name, task.category, ...(task.tags || [])].join(" ").toLowerCase().includes(query));
+  const choices = duplicate ? entries : entries.filter(entry => !isLiveOwnerTask(entry.sourceSchedule, entry.task));
+  if (!choices.length) {
+    return <SettingsGroup themeColors={themeColors}>
+      <SettingsRow themeColors={themeColors} label={t(entries.length ? "study.bulk_read_only" : "tasks.empty_title", lang)} />
+    </SettingsGroup>;
+  }
+  const selected = choices.filter(entry => selection.has(taskKey(entry)));
+  const now = frozenTime ?? Date.now();
+  const overdue = choices.filter(entry => !entry.task.completed && getTaskDeadline(entry.task) <= now);
+  const templates = choices.filter(entry => entry.task.template);
+  const filtered = searchTaskEntries(choices, search);
   const apply = async (targets, patch, message) => {
     if (!await dialog.confirm({ title: t("study.bulk", lang), message, confirmLabel: t("common.save", lang) })) return;
     if (onEdit(targets, patch)) onClose();
     else dialog.alert({ title: t("common.error", lang), message: t("tasks.errors.save_failed", lang) });
   };
   const update = patch => apply(selected, () => patch, t("study.confirm", lang, { count: selected.length }));
-  const move = () => apply(overdue, (schedule, task, now) => (
-    !task.completed && getTaskDeadline(task) <= now ? { lessonRef: nextTaskDate(schedule, task, now) } : null
-  ), t("study.reschedule_confirm", lang, { count: overdue.length }));
+  const move = () => apply(overdue, (schedule, task, savedAt) => {
+    const at = frozenTime ?? savedAt;
+    return !task.completed && getTaskDeadline(task) <= at ? { lessonRef: nextTaskDate(schedule, task, at) } : null;
+  }, t("study.reschedule_confirm", lang, { count: overdue.length }));
   const toggle = entry => {
     const next = new Set(selection);
     const key = taskKey(entry);
@@ -113,7 +122,7 @@ export default function StudySheet(props) {
       keyboardShouldPersistTaps="handled">
       {page === "focus" && <FocusPanel themeColors={themeColors} scheduleId={scheduleId} showHistory />}
       {page === "report" && <StudyReport {...props} />}
-      {(page === "duplicate" || (props.isPremium && page === "bulk")) && <TaskSelection {...props} />}
+      {(page === "duplicate" || (props.isPremium && page === "bulk")) && <TaskSelection key={page} {...props} />}
     </SheetScrollView>
   </BottomSheet>;
 }

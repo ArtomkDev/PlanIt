@@ -1,12 +1,11 @@
 import {
-  buildLessonTimes,
   buildScheduleSlots,
   calculateScheduleWeek,
   getLastMondayDate,
   extendScheduleSlots,
   formatMinutesToTime,
   getDurationMinutes,
-  getLessonSlotNumber,
+  getScheduleDateLessons,
   parseTimeToMinutes,
   SPARE_SLOT_LIMIT,
   getScheduleWeekNumbers,
@@ -29,31 +28,17 @@ const hasLessonsOnDay = (schedule, dayIndex) => (
   getDayLessonLists(schedule, dayIndex).some((lessons) => lessons.some(Boolean))
 );
 
-// The last slot any week of the cycle uses and the classes at times of their own, so rows and hours stay in place
-// while moving between weeks and line up in weeks shown side by side.
-const getCycleTimes = (schedule, slots) => {
-  let lastSlotNumber = 0;
-  const ownTimes = [];
-  for (let dayIndex = 0; dayIndex <= SUNDAY_INDEX; dayIndex += 1) {
-    for (const lessons of getDayLessonLists(schedule, dayIndex)) {
-      const times = buildLessonTimes(
-        schedule.start_time || "08:30", Number(schedule.duration) || 45, schedule.breaks || [], lessons, schedule.slotDurations,
-      );
-      lessons.forEach((lesson, index) => {
-        if (!lesson) return;
-        const slotNumber = getLessonSlotNumber(lesson, times[index], slots);
-        if (slotNumber == null) ownTimes.push({ timeInfo: times[index] });
-        else lastSlotNumber = Math.max(lastSlotNumber, slotNumber);
-      });
-    }
-  }
-  return { lastSlotNumber, ownTimes };
-};
-
 // Saturday always has a column, as many schedules use it; Sunday only once it has classes.
-export const getWeekGridDayIndexes = (schedule) => [
-  0, 1, 2, 3, 4, SATURDAY_INDEX, ...(hasLessonsOnDay(schedule, SUNDAY_INDEX) ? [SUNDAY_INDEX] : []),
-];
+export const getWeekGridDayIndexes = (schedule, dateInWeek) => {
+  const days = [0, 1, 2, 3, 4, SATURDAY_INDEX];
+  if (hasLessonsOnDay(schedule, SUNDAY_INDEX)) days.push(SUNDAY_INDEX);
+  else if (dateInWeek && schedule?.dateLessons?.length) {
+    const sunday = getLastMondayDate(dateInWeek);
+    sunday.setDate(sunday.getDate() + SUNDAY_INDEX);
+    if (getScheduleDateLessons(schedule, sunday)?.some(Boolean)) days.push(SUNDAY_INDEX);
+  }
+  return days;
+};
 
 export const timesOverlap = (left, right) => {
   const leftStart = parseTimeToMinutes(left?.start);
@@ -87,9 +72,31 @@ export const getCycleWeekStart = (schedule, week, referenceDate = new Date()) =>
   return start;
 };
 
+// Side-by-side weeks share their last slot and custom times, including changes on individual dates.
+// A preview of a numbered week uses the repeating timetable alone.
+const getCycleTimes = (schedule, weekStart, getPreparedDay, preview) => {
+  let lastSlotNumber = 0;
+  const ownTimes = [];
+  for (const week of getScheduleWeekNumbers(schedule?.repeat)) {
+    const date = getCycleWeekStart(schedule, week, weekStart);
+    for (let index = 0; index <= SUNDAY_INDEX; index += 1) {
+      const override = !preview && getScheduleDateLessons(schedule, date);
+      const { timeline } = getPreparedDay(date, override ? undefined : week);
+      for (const { type, lesson } of timeline) {
+        if (type !== "lesson") continue;
+        if (lesson.slotNumber == null) ownTimes.push({ timeInfo: lesson.timeInfo });
+        else lastSlotNumber = Math.max(lastSlotNumber, lesson.slotNumber);
+      }
+      date.setDate(date.getDate() + 1);
+    }
+  }
+  return { lastSlotNumber, ownTimes };
+};
+
 export const buildWeekGrid = (
   schedule, dateInWeek, getPreparedDay = prepareScheduleDays(schedule),
-  { showAllSlots = false, dayIndexes = getWeekGridDayIndexes(schedule), weekNumber } = {},
+  { showAllSlots = false, minSlots = 0, fitWeek = false, weekNumber,
+    dayIndexes = getWeekGridDayIndexes(schedule, weekNumber == null ? dateInWeek : null) } = {},
 ) => {
   const weekStart = getLastMondayDate(dateInWeek);
   const days = dayIndexes.map((dayIndex) => {
@@ -100,8 +107,9 @@ export const buildWeekGrid = (
   });
 
   const slots = getSlots(schedule);
-  const cycle = getCycleTimes(schedule, slots);
-  const lastSlotNumber = showAllSlots ? slots.length : cycle.lastSlotNumber;
+  const cycle = fitWeek ? null : getCycleTimes(schedule, weekStart, getPreparedDay, weekNumber != null);
+  const lastUsed = cycle?.lastSlotNumber ?? Math.max(0, ...days.flatMap((day) => day.lessons.map((lesson) => lesson.slotNumber || 0)));
+  const lastSlotNumber = showAllSlots ? slots.length : Math.min(slots.length, Math.max(minSlots, lastUsed));
   const rows = slots.filter((slot) => slot.number <= lastSlotNumber).map((slot) => ({
     key: `slot:${slot.number}`, number: slot.number, start: slot.start, end: slot.end, cells: days.map(() => []), own: days.map(() => []),
   }));
@@ -135,11 +143,12 @@ export const buildWeekGrid = (
     days,
     rows,
     spareRows,
+    configuredSpareCount: slots.length - lastSlotNumber,
     pastDayEndRow: pastDayEnd && {
       key: `past:${pastDayEnd.number}`, number: pastDayEnd.number, start: pastDayEnd.start, end: pastDayEnd.end,
       pastDayEnd: true, cells: days.map(() => []),
     },
-    ownTimes: cycle.ownTimes,
+    ownTimes: cycle?.ownTimes || [],
     hasLessons,
   };
 };

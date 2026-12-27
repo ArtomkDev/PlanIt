@@ -2,9 +2,9 @@ import React, { useCallback, useRef, useState } from 'react';
 import SelectionButton from '../../../../components/ui/SelectionButton';
 import { StyleSheet, Text, View, Platform } from 'react-native';
 import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
-import { PencilSimple, Check } from 'phosphor-react-native';
-import themes, { isCustomPalette, isPremiumAccent, premiumThemes, themePalette } from '../../../../config/themes';
-import { useScheduleActions, useScheduleData } from '../../../../context/ScheduleProvider';
+import { PencilSimple, Check, Snowflake } from 'phosphor-react-native';
+import themes, { isCustomPalette, isPremiumAccent, orbitThemes, premiumThemes, themePalette, winterThemes } from '../../../../config/themes';
+import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../../context/ScheduleProvider';
 import useAppTheme from '../../../../hooks/useAppTheme';
 import SettingsScreenLayout from '../../../../layouts/SettingsScreenLayout';
 import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
@@ -24,7 +24,8 @@ import { triggerHaptic } from '../../../../utils/haptics';
 import { isIOSLiquidGlassRuntimeSupported } from '../../../../utils/iosGlass';
 
 const MODE_KEYS = ['light', 'dark', 'oled'];
-const ORBIT_KEYS = Object.keys(premiumThemes);
+const ORBIT_KEYS = Object.keys(orbitThemes);
+const WINTER_KEYS = Object.keys(winterThemes);
 const COLOR_KEYS = Object.keys(themes.accentColors);
 const PALETTE_SWATCH = 48;
 const PALETTE_MIN_GAP = 8;
@@ -41,7 +42,7 @@ const isNamedTheme = value => typeof value === 'string' && Object.hasOwn(premium
 const resolvedTheme = (mode, accent) => {
   const colors = themes.getColors(mode, accent);
   return [colors.accentColor, colors.backgroundColor, colors.backgroundColor2, colors.textColor, colors.borderColor,
-    colors.buttonColor, colors.radius, colors.buttonRadius].join(':').toLowerCase();
+    colors.buttonColor, colors.radius, colors.buttonRadius, colors.landscape].join(':').toLowerCase();
 };
 
 export default function ThemeSettings({ route, navigation }) {
@@ -49,9 +50,11 @@ export default function ThemeSettings({ route, navigation }) {
   const { loading: accessLoading, checkingAccess } = useAccountAccess();
   const { dialog, registerUnsavedChanges, warnUnsavedChanges } = useSettingsPresentation();
   const { setGlobalDraft, setAccentPreview } = useScheduleActions();
+  const { orbitAnimations, setOrbitAnimations } = useScheduleLayout();
   const { mode, colors } = useAppTheme();
   const usesChangesBar = !!dialog;
   const accent = global?.theme?.[1] || 'blue';
+  const animationLabel = t('settings.theme_screen.orbit_animations', lang);
   const blurEnabled = global?.blur ?? true;
   const supportsLiquidGlass = isIOSLiquidGlassRuntimeSupported();
   const liquidGlassEnabled = blurEnabled && (global?.liquidGlass ?? true);
@@ -61,7 +64,7 @@ export default function ThemeSettings({ route, navigation }) {
   const scrolledToStudio = useRef(route?.params?.panel !== 'cards');
   const [lockedTheme, setLockedTheme] = useState(() => (isNamedTheme(route?.params?.preset) ? route.params.preset : null));
   const [paletteWidth, setPaletteWidth] = useState(0);
-  const orbitGrid = useTileGrid();
+  const orbitGrid = useTileGrid(ORBIT_KEYS.length);
   const paletteColumns = getPaletteColumns(paletteWidth);
   const hasUnsavedChanges = usesChangesBar && accentPreview != null;
   const accentValue = colors.accentColor;
@@ -106,7 +109,7 @@ export default function ThemeSettings({ route, navigation }) {
   // and takes the mode's own background, surfaces and text.
   const forMode = (value, nextMode) => {
     if (canEdit && isCustomPalette(value)) {
-      const { text, ...palette } = value;
+      const { text, landscape, ...palette } = value;
       return { ...palette, background: themes[nextMode].backgroundColor, surface: themes[nextMode].backgroundColor2 };
     }
     return isPremiumAccent(value) ? themes.getColors(mode, value).accentColor : value;
@@ -151,6 +154,10 @@ export default function ThemeSettings({ route, navigation }) {
     setAccentPreview(null);
     if (!sameTheme(next, savedAccent)) setGlobalDraft(prev => ({ ...prev, theme: [modeFor(prev, next), next] }));
   };
+  const toggleOrbitAnimations = (enabled) => {
+    triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
+    setOrbitAnimations(enabled);
+  };
   const toggleBlur = (enabled) => {
     triggerHaptic(enabled ? 'toggleOn' : 'toggleOff');
     setGlobalDraft(prev => ({
@@ -165,6 +172,23 @@ export default function ThemeSettings({ route, navigation }) {
     setGlobalDraft(prev => ({ ...prev, liquidGlass: enabled }));
   };
   const showPremium = () => navigation.popTo('Premium');
+  const renderThemes = (keys, grid) => <>
+    <View style={[styles.tiles, grid && styles.wrap]} onLayout={grid?.onLayout}>
+      {keys.map(key => (
+        <ThemeTile key={key} label={t('premium.' + key, lang)} colors={colors}
+          style={grid?.tileStyle ?? styles.modeTile} animate={orbitAnimations}
+          sample={themes.getColors(premiumThemes[key].mode, key)} selected={accent === key}
+          highlighted={!canEdit && lockedTheme === key} locked={!canEdit}
+          onPress={() => selectOrbitTheme(key)} />
+      ))}
+    </View>
+    {!canEdit && keys.includes(lockedTheme) && <>
+      <ThemePreview title={t('premium.' + lockedTheme, lang)} lang={lang} animate={orbitAnimations}
+        preview={themes.getColors(premiumThemes[lockedTheme].mode, lockedTheme)} />
+      <AppButton fullWidth icon={OrbitIcon} variant="tinted" color={colors.accentTextColor} loading={accessLoading || checkingAccess}
+        label={t('premium.unlock_theme', lang)} themeColors={colors} onPress={showPremium} />
+    </>}
+  </>;
   const scrollToStudio = ({ nativeEvent }) => {
     if (scrolledToStudio.current) return;
     scrolledToStudio.current = true;
@@ -186,28 +210,29 @@ export default function ThemeSettings({ route, navigation }) {
         </View>
 
         <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <OrbitIcon size={18} color={colors.accentTextColor} />
-            <SectionLabel themeColors={colors} style={styles.flexTitle}>{t('premium.themes', lang)}</SectionLabel>
+          <View style={[styles.sectionHeader, styles.orbitHeader]}>
+            <View style={styles.sectionHeader}>
+              <OrbitIcon size={18} color={colors.accentTextColor} />
+              <SectionLabel themeColors={colors}>{t('premium.themes', lang)}</SectionLabel>
+            </View>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.animationLabel, { color: colors.textColor2 }]}>{animationLabel}</Text>
+              <AppSwitch testID="orbit-animations-switch" size="small" accessibilityLabel={animationLabel}
+                value={orbitAnimations} onValueChange={toggleOrbitAnimations} themeColors={colors} />
+            </View>
           </View>
-          <View style={[styles.tiles, styles.wrap]} onLayout={orbitGrid.onLayout}>
-            {ORBIT_KEYS.map(key => (
-              <ThemeTile key={key} label={t('premium.' + key, lang)} colors={colors}
-                style={orbitGrid.tileStyle}
-                sample={themes.getColors(premiumThemes[key].mode, key)} selected={accent === key}
-                highlighted={!canEdit && lockedTheme === key} locked={!canEdit}
-                onPress={() => selectOrbitTheme(key)} />
-            ))}
-          </View>
-          {!canEdit && lockedTheme && <>
-            <ThemePreview title={t('premium.' + lockedTheme, lang)} lang={lang}
-              preview={themes.getColors(premiumThemes[lockedTheme].mode, lockedTheme)} />
-            <AppButton fullWidth icon={OrbitIcon} variant="tinted" color={colors.accentTextColor} loading={accessLoading || checkingAccess}
-              label={t('premium.unlock_theme', lang)} themeColors={colors} onPress={showPremium} />
-          </>}
+          {renderThemes(ORBIT_KEYS, orbitGrid)}
         </View>
 
-        {canEdit && <ThemePresets colors={colors} mode={mode} lang={lang} guard={guard} />}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Snowflake size={18} color={colors.accentTextColor} />
+            <SectionLabel themeColors={colors}>{t('premium.winter_series', lang)}</SectionLabel>
+          </View>
+          {renderThemes(WINTER_KEYS)}
+        </View>
+
+        {canEdit && <ThemePresets colors={colors} mode={mode} lang={lang} guard={guard} animate={orbitAnimations} />}
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -247,7 +272,7 @@ export default function ThemeSettings({ route, navigation }) {
           </View>
         </View>
 
-        <AppearanceEditor colors={colors} mode={mode} lang={lang} canEdit={canEdit} guard={guard}
+        <AppearanceEditor colors={colors} mode={mode} lang={lang} canEdit={canEdit} guard={guard} animate={orbitAnimations}
           onShowPremium={showPremium} onLayout={scrollToStudio} />
 
         {Platform.OS !== 'android' && <SettingsGroup themeColors={colors}>
@@ -281,6 +306,8 @@ const styles = StyleSheet.create({
   container: { width: '100%', paddingHorizontal: 16, paddingTop: 4, gap: 28 },
   section: { gap: 12 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  orbitHeader: { flexWrap: 'wrap', justifyContent: 'space-between' },
+  animationLabel: { fontSize: 13, lineHeight: 19 },
   flexTitle: { flex: 1 },
   colorName: { maxWidth: '48%', flexShrink: 1, fontSize: 13, lineHeight: 19, textAlign: 'right' },
   tiles: { flexDirection: 'row', gap: TILE_GAP },

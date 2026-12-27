@@ -84,7 +84,10 @@ async function render(t, file, props) {
 const press = async node => act(async () => node.props.onPress());
 const button = (root, label) => root.findAllByType('Button').find(node => node.props.accessibilityLabel === label || node.findAllByType('Text').some(text => text.props.children === label));
 
-async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = false, answers = [] } = {}) {
+const timeButton = root => root.findAllByType('Button').find(node =>
+  node.props.accessibilityLabel?.startsWith(tr('schedule.lesson_editor.choose_time') + ', '));
+
+async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = false, answers = [], global = {} } = {}) {
   const date = new Date(2026, 10, 2);
   const schedule = sourceSchedule || {
     start_time: '09:00', duration: 45, slotDurations: [45], repeat: 1,
@@ -109,7 +112,7 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     },
     '@react-navigation/native': { useNavigation: () => ({ dispatch() { assert.fail('Navigation must stay put when closing is canceled'); } }), usePreventRemove: (...args) => { preventRemove = args; } },
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ lang: 'uk', global: {}, schedule }),
+      useScheduleData: () => ({ lang: 'uk', global, schedule }),
       useScheduleActions: () => ({ setScheduleDraft: update => { saved = update(schedule); } }),
     },
     '../../../context/DayScheduleProvider': {
@@ -118,6 +121,7 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error'), choose: async options => { closeChoices.push(options); return answers.shift() ?? null; }, confirm: async options => { closeChoices.push(options); return answers.shift() ?? false; } }) },
     '../../../hooks/useWindowClass': () => ({ windowClass: 'large', isShort: false, supportsWideLayout: true }),
     '../../../components/SubjectMark': 'SubjectMark',
+    '../../../components/StudyBackground': { default: 'StudyBackground' },
     '../../../hooks/useReducedMotionPreference': () => true,
     '../../../services/attachmentService': {
       normalizeAttachmentLibrary: value => value || [],
@@ -148,6 +152,16 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
   return { main, sheet, bar, tree, closeChoices, state: () => ({ closed, deleted, saved, preventRemove }) };
 }
 
+test('the class editor follows the schedule background, including a per-screen override', async t => {
+  const global = { theme: ['dark', 'festive'], appearance: { screenBackgrounds: { schedule: { opacity: 0.35 } } } };
+  const editor = await mountWideEditor(t, { global });
+  assert.deepEqual(editor.tree.root.findByType('StudyBackground').props, { landscape: 'festive', opacity: 0.35, saturation: 1 });
+  const hidden = await mountWideEditor(t, { global: {
+    ...global, appearance: { screenBackgrounds: { schedule: { source: 'none' } } },
+  } });
+  assert.equal(hidden.tree.root.findAllByType('StudyBackground').length, 0);
+});
+
 test('a wide editor confirms closing unsaved changes and guards deleting until saved or reset', async t => {
   const { main, sheet, bar, tree, closeChoices, state } = await mountWideEditor(t);
   assert.equal(sheet().wideDialog, true);
@@ -155,8 +169,10 @@ test('a wide editor confirms closing unsaved changes and guards deleting until s
   assert.equal(bar().changes, null);
   await act(async () => main().props.onScopeChange('location', 'global'));
   await act(async () => main().props.onScopeChange('location', 'local'));
-  assert.equal(main().props.instanceData.room, '203');
-  assert.equal(main().props.instanceData.building, 'A');
+  assert.equal(main().props.getScopedValue('room', 'location'), '203');
+  assert.equal(main().props.getScopedValue('building', 'location'), 'A');
+  assert.equal(main().props.instanceData.room, undefined);
+  assert.equal(main().props.instanceData.building, undefined);
   assert.equal(main().props.currentSubject.room, '203');
   assert.equal(bar().changes, null);
   assert.ok(tree.root.findAllByType('Text').some(node => (
@@ -195,9 +211,9 @@ test('creating a subject under an existing name selects that subject instead of 
   await act(async () => picker().props.onAdd());
   await act(async () => ui.tree.root.findByType('InputForm').props.onSave('  math '));
   assert.equal(ui.main().props.currentSubject.id, 'math');
-  await act(async () => ui.main().props.onClearSubject());
-  await act(async () => picker().props.onAdd());
-  await act(async () => ui.tree.root.findByType('InputForm').props.onSave('Physics'));
+  await act(async () => ui.main().props.setActivePicker('subject'));
+  await act(async () => picker().props.onAdd('Physics'));
+  assert.equal(ui.tree.root.findAllByType('InputForm').length, 0);
   assert.equal(ui.main().props.currentSubject.name, 'Physics');
   assert.notEqual(ui.main().props.currentSubject.id, 'math');
 });
@@ -352,7 +368,7 @@ test('several slots in a row offer one class for the whole time and show its len
   });
   const row = async extra => {
     const root = await render(t, 'screens/MainScreen.jsx', props(extra));
-    await press(button(root, tr('schedule.lesson_editor.choose_time')));
+    await press(timeButton(root));
     return root.findAll(node => node.props.label === tr('schedule.lesson_editor.one_class') && node.props.onPress)[0];
   };
   const off = await row();
@@ -413,7 +429,7 @@ test('slot choices are radios for one slot and independent checkboxes for severa
   const single = await render(t, 'screens/MainScreen.jsx', mainProps({
     selectedSlotNumbers: [1], timeSlots: [1, 2].map(number => ({ number, start: '08:30', end: '09:15' })),
   }));
-  await press(button(single, tr('schedule.lesson_editor.choose_time')));
+  await press(timeButton(single));
   const radios = single.findAllByType('Button').filter(node => node.props.accessibilityRole === 'radio' && node.props.accessibilityLabel.includes('08:30'));
   assert.deepEqual(radios.map(node => node.props['aria-checked']), [true, false]);
 
@@ -423,7 +439,7 @@ test('slot choices are radios for one slot and independent checkboxes for severa
     timeSlots: [1, 2, 3].map(number => ({ number, start: '08:30', end: '09:15' })),
     onSlotChange: number => selections.push(number), onEditSlot: number => edits.push(number),
   }));
-  await press(button(root, tr('schedule.lesson_editor.choose_time')));
+  await press(timeButton(root));
   const choices = root.findAllByType('Button').filter(node => node.props.accessibilityRole === 'checkbox');
   assert.deepEqual(choices.map(node => node.props['aria-checked']), [true, false, true]);
   await press(choices[1]);
@@ -448,10 +464,18 @@ test('picker searches labels and hints; editing, resetting and removing do not s
 });
 
 test('multi-picker retains hidden selections, blocks duplicates and commits only on Done', async t => {
-  const saves = [];
-  const root = await render(t, 'screens/PickerScreen.jsx', { options: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }], selectedValues: ['a'], alreadySelected: ['c'], multiSelect: true, onSave: x => saves.push(x) });
+  const saves = [], edits = [], additions = [];
+  const root = await render(t, 'screens/PickerScreen.jsx', {
+    options: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }],
+    selectedValues: ['a'], alreadySelected: ['c'], multiSelect: true, onSave: x => saves.push(x),
+    onEdit: (...args) => edits.push(args), onAdd: (...args) => additions.push(args),
+  });
   await act(async () => root.findByType('Input').props.onChangeText('B'));
   await press(button(root, 'B'));
+  await press(button(root, tr('common.edit') + ': B'));
+  await press(button(root, tr('schedule.picker_screen.add_new')));
+  assert.deepEqual(edits, [['b', ['a', 'b']]]);
+  assert.deepEqual(additions, [[undefined, ['a', 'b']]]);
   assert.deepEqual(saves, []);
   await act(async () => root.findByType('Input').props.onChangeText(''));
   assert.equal(button(root, 'C').props.disabled, true);
@@ -535,7 +559,7 @@ test('occupied time slots remain pressable and the conflict is decided in the sh
     slotConflict: conflict,
     onConflictResolution: action => actions.push(action),
   }));
-  await press(button(root, tr('schedule.lesson_editor.choose_time')));
+  await press(timeButton(root));
   const occupied = root.findAllByType('Button').find(node => node.props.accessibilityLabel?.includes(tr('schedule.lesson_editor.slot_occupied')));
   assert.ok(occupied);
   assert.notEqual(occupied.props.disabled, true);
@@ -565,15 +589,14 @@ test('main editor orders essential details first and preserves direct edit, time
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({ instanceData: { timeMode: 'custom', startTime: '09:15' }, onTimeModeChange: mode => times.push(mode), onDirectEdit: (...x) => edited.push(x), onAttachmentUploadStateChange: upload, attachmentUploadState: { uploading: true } }));
   const titles = () => root.findAllByType('Text').filter(x => x.props.accessibilityRole === 'header' && x.props.children).map(x => x.props.children);
   const essentialTitles = ['common.subject', 'schedule.main_screen.time', 'schedule.lesson_editor.repeat_group', 'common.class_type',
-    'schedule.main_screen.location', 'schedule.main_screen.people', 'schedule.main_screen.materials'].map(tr);
+    'schedule.main_screen.location', 'schedule.lesson_editor.scope_global', 'schedule.main_screen.people', 'schedule.main_screen.materials', 'attachments.title'].map(tr);
   assert.deepEqual(titles(), essentialTitles);
-  assert.equal(root.findAllByType('Attachments').length, 0);
+  assert.equal(root.findAllByType('Attachments').length, 1);
   await press(button(root, tr('common.edit') + ': teacher'));
   await press(button(root, tr('common.edit') + ': link'));
   assert.deepEqual(edited, [['teacher', 'teacher', 0], ['link', 'link', 0]]);
   await press(button(root, tr('common.reset') + ': ' + tr('schedule.main_screen.time')));
   assert.deepEqual(times, ['slot']);
-  await press(button(root, tr('schedule.lesson_editor.additional_details')));
   assert.deepEqual(titles().slice(0, essentialTitles.length), essentialTitles);
   const attachments = root.findByType('Attachments');
   assert.equal(attachments.props.onUploadStateChange, upload);
@@ -844,7 +867,7 @@ test('a full day offers the next numbered slot with its proposed time and an exp
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({ instanceData: { timeMode: 'slot' }, defaultTime: {},
     timeSlots: [1, 2, 3, 4].map(number => ({ number, start: '08:30', end: '09:15', occupied: true })),
     nextSlot: { number: 5, start: '12:10', end: '12:55' }, onAddSlot: () => additions++ }));
-  await press(button(root, tr('schedule.lesson_editor.choose_time')));
+  await press(timeButton(root));
   assert.ok(root.findAllByType('Text').some(node => node.props.children === i18n.t('schedule.lesson_editor.slots_full', 'uk', { count: 4 })));
   const add = root.findAllByType('Button').find(node => node.props.accessibilityLabel?.includes(i18n.t('schedule.lesson_editor.slot_add', 'uk', { number: 5 })));
   assert.ok(add.props.accessibilityLabel.includes('12:10 – 12:55'));
@@ -905,7 +928,7 @@ test('holding an occupied slot and its pencil edit that slot without selecting o
     timeSlots: [{ number: 4, start: '13:10', end: '14:30', occupied: true }],
     onEditSlot: number => edits.push(number), onSlotChange: number => selections.push(number),
   }));
-  await press(button(root, tr('schedule.lesson_editor.choose_time')));
+  await press(timeButton(root));
   const slot = root.findAllByType('Button').find(node => node.props.onLongPress);
   await act(async () => slot.props.onLongPress());
   await press(button(root, i18n.t('schedule.lesson_editor.slot_edit', 'uk', { number: 4 })));
@@ -956,7 +979,7 @@ test('saving a timing shift checks custom overlaps on other days and weeks befor
 });
 
 
-test('type, building and room edit directly while teachers and links are visible before Additional details', async t => {
+test('type, building and room edit inline with teachers, links and attachments already available', async t => {
   const changes = [];
   const values = { type: 'Лекція', building: 'А', room: '203' };
   const root = await render(t, 'screens/MainScreen.jsx', mainProps({
@@ -973,7 +996,7 @@ test('type, building and room edit directly while teachers and links are visible
   }
   assert.ok(button(root, tr('schedule.lesson_editor.add_teacher')));
   assert.ok(button(root, tr('schedule.lesson_editor.add_link')));
-  assert.equal(root.findAllByType('Attachments').length, 0);
+  assert.equal(root.findAllByType('Attachments').length, 1);
 });
 
 for (const scope of ['local', 'global']) {
@@ -987,6 +1010,8 @@ for (const scope of ['local', 'global']) {
     assert.equal(ui.main().props.getScopedValue('type', 'type'), 'Практичне');
     await act(async () => ui.bar().changes.save());
     const saved = ui.state().saved;
+    assert.equal(ui.closeChoices.length, scope === 'global' ? 0 : 1);
+    if (scope === 'global') assert.deepEqual(saved.schedule, source.schedule, 'shared changes must not split the series');
     assert.equal(saved.subjects[0].type, scope === 'global' ? 'Практичне' : 'Лекція');
     assert.equal(saved.schedule[0].week1[0].type, scope === 'local' ? 'Практичне' : undefined);
     assert.equal(saved.schedule[0].week2[0].type, undefined);
@@ -1022,4 +1047,116 @@ test('applying a pattern stages the subject change until the class is saved', as
   assert.deepEqual(ui.state().saved.subjects[0].pattern, pattern);
   assert.equal(ui.state().saved.subjects[0].picture, null);
   assert.equal(ui.state().closed, 1);
+});
+
+test('new classes inherit subject values but changing a room only affects the new class by default', async t => {
+  const source = multiSlotSchedule();
+  Object.assign(source.subjects[0], { room: '303', building: 'B', type: 'Lecture', teachers: ['lee'], links: ['abc'], attachments: [{ fileId: 'pdf' }] });
+  const ui = await mountWideEditor(t, { sourceSchedule: source, initialLesson: {} });
+  const form = () => ui.main().props;
+  const picker = ui.tree.root.findByType('PickerForm');
+  assert.equal(picker.props.subjectPicker, true);
+  await act(async () => form().onSlotChange(2));
+  assert.equal(ui.bar().changes, null);
+  await act(async () => picker.props.onSave('math'));
+  assert.deepEqual(form().scopes, { type: 'local', location: 'local', people: 'local', materials: 'local', attachments: 'local' });
+  assert.equal(form().getScopedValue('room', 'location'), '303');
+  assert.deepEqual(form().getArrayData('teachers', 'people').array, ['lee']);
+  assert.deepEqual(form().attachments, [{ fileId: 'pdf' }]);
+  await act(async () => form().onScopedFieldChange('room', 'location', '405'));
+  await act(async () => ui.bar().changes.save());
+  assert.deepEqual(ui.state().saved.subjects[0], source.subjects[0]);
+  for (const week of ['week1', 'week2']) {
+    const lesson = ui.state().saved.schedule[0][week][0];
+    assert.equal(lesson.slotNumber, 2);
+    assert.equal(lesson.room, '405');
+    for (const key of ['building', 'type', 'teachers', 'links', 'attachments']) assert.equal(lesson[key], undefined);
+  }
+});
+
+test('a custom time takes precedence over a previous selection of consecutive slots', async t => {
+  const ui = await mountWideEditor(t, { sourceSchedule: multiSlotSchedule(), initialLesson: { subjectId: 'math' } });
+  const form = () => ui.main().props;
+  await act(async () => form().onMultipleSlotsChange(true));
+  await act(async () => form().onSlotChange(2));
+  await act(async () => form().onOneClassChange(true));
+  await act(async () => form().onTimeModeChange('custom'));
+  await act(async () => form().onTimeChange('startTime', '13:00'));
+  await act(async () => form().onTimeChange('endTime', '14:15'));
+  await act(async () => ui.bar().changes.save());
+  const lessons = ui.state().saved.schedule[0].week1;
+  assert.deepEqual(lessons.map(item => [item.timeMode, item.startTime, item.endTime]), [['custom', '13:00', '14:15']]);
+});
+
+test('quick colors replace artwork and the wide icon picker supports comparing and clearing choices', async t => {
+  const source = multiSlotSchedule();
+  Object.assign(source.subjects[0], { picture: 'paperBoat', color: 'blue', icon: 'math' });
+  const ui = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { subjectId: 'math' } });
+  const form = () => ui.main().props;
+  const picker = () => ui.tree.root.findByType('PickerForm').props;
+  await act(async () => form().setActivePicker('icon'));
+  await act(async () => picker().onSave('physics'));
+  assert.equal(form().currentSubject.icon, 'physics');
+  await act(async () => form().onPickColor('violet'));
+  assert.equal(form().currentSubject.picture, null);
+  assert.deepEqual(picker().selectedValues, ['physics']);
+  await act(async () => picker().onSave('none'));
+  assert.equal(form().currentSubject.icon, null);
+  assert.equal(ui.state().saved, undefined);
+  assert.equal(ui.bar().summary, i18n.t('schedule.lesson_editor.shared_changes_summary', 'uk', { fields: tr('settings.sections.appearance') }));
+  await act(async () => ui.bar().changes.save());
+  assert.deepEqual(ui.state().saved.subjects[0], { ...source.subjects[0], picture: null, color: 'violet', typeColor: 'color', icon: null });
+});
+
+test('switching panes protects unfinished fields and the class shortcut cannot save an unapplied pattern', async t => {
+  const ui = await mountWideEditor(t, { answers: [false, true] });
+  await act(async () => ui.main().props.onPickColor('teal'));
+  await act(async () => ui.main().props.setActivePicker('teacher', 0));
+  await act(async () => ui.tree.root.findByType('TeacherForm').props.onDirtyChange(true));
+  await act(async () => ui.main().props.onEditSubjectColor());
+  assert.ok(ui.tree.root.findByType('TeacherForm'));
+  await act(async () => ui.main().props.onEditSubjectColor());
+  assert.equal(ui.closeChoices.length, 2);
+  await act(async () => ui.tree.root.findByType('ColorForm').props.onDirtyChange(true));
+  assert.equal(ui.bar().changes, null);
+  await act(async () => ui.sheet().onKeyDown({ key: 'Enter', ctrlKey: true, nativeEvent: {}, preventDefault() { assert.fail('unexpected submit'); } }));
+  assert.equal(ui.state().saved, undefined);
+});
+
+
+test('changing the subject replaces inherited details and keeps class-specific values', async t => {
+  const source = multiSlotSchedule();
+  Object.assign(source.subjects[0], { room: '301', teachers: ['one'], links: ['old'] });
+  Object.assign(source.subjects[1], { room: '408', teachers: ['two'] });
+  source.schedule[0].week1 = [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1, type: 'Семінар' }];
+  const ui = await mountWideEditor(t, { sourceSchedule: source });
+  const form = () => ui.main().props;
+  await act(async () => form().onScopedFieldChange('building', 'location', 'A'));
+  await act(async () => form().setActivePicker('subject'));
+  await act(async () => ui.tree.root.findByType('PickerForm').props.onSave('physics'));
+  assert.equal(form().getScopedValue('room', 'location'), '408');
+  assert.deepEqual(form().getArrayData('teachers', 'people').array, ['two']);
+  assert.deepEqual(form().getArrayData('links', 'materials').array, []);
+  await act(async () => ui.bar().changes.save());
+  const lesson = ui.state().saved.schedule[0].week1[0];
+  assert.equal(lesson.subjectId, 'physics');
+  assert.equal(lesson.type, 'Семінар');
+  assert.equal(lesson.building, 'A');
+  for (const field of ['room', 'teachers', 'links']) assert.equal(lesson[field], undefined);
+});
+
+test('switching subjects keeps a visible warning about the previous subject’s shared edits', async t => {
+  const source = multiSlotSchedule();
+  source.schedule[0].week1 = [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }];
+  const ui = await mountWideEditor(t, { sourceSchedule: source });
+  await act(async () => ui.main().props.onScopeChange('type', 'global'));
+  assert.equal(ui.bar().changes, null, 'selecting the scope is not itself a change to the class');
+  await act(async () => ui.main().props.onPickColor('pink'));
+  await act(async () => ui.main().props.setActivePicker('subject'));
+  await act(async () => ui.tree.root.findByType('PickerForm').props.onSave('physics'));
+  assert.equal(ui.bar().summary, i18n.t('schedule.lesson_editor.shared_subjects_summary', 'uk', { subjects: 'Math' }));
+  await act(async () => ui.bar().changes.reset());
+  assert.equal(ui.main().props.currentSubject.id, 'math');
+  assert.equal(ui.main().props.currentSubject.color, undefined);
+  assert.equal(ui.bar().changes, null);
 });

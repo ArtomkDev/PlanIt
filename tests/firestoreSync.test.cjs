@@ -470,6 +470,28 @@ test('a follower uploads only their own tasks beside a subscription the server h
   assert.equal(removed.schedules[0].isDeleted, true);
 });
 
+test('a follower syncs only a short private completion record and keeps the full history on device', async () => {
+  const { getLiveScheduleView, setLiveOwnerTaskCompleted } = require('../src/utils/liveScheduleData.js');
+  const path = 'users/follower/schedules/live-1';
+  const stored = { version: 1, lastModified: 100, liveCode: 'LIVE' + 'B'.repeat(28), includeTasks: true, sourceVersion: 2 };
+  const fakes = makeFakes([{ path, data: stored }]);
+  const task = { id: 'shared', text: 'Read '.repeat(50), lessonRef: { date: '2026-12-20' }, subtasks: [{ title: 'Part one' }] };
+  const liveCache = { sourceVersion: 2, tasks: [task], removedOwnerTasks: [{ id: 'old', text: 'Deleted' }] };
+  const draft = setLiveOwnerTaskCompleted({ ...stored, id: 'live-1', liveCache, lastModified: 200 }, task,
+    { completed: true, completedAt: 150, completedDeadline: 175 });
+  const result = await loadFirestore(fakes).saveSchedule('follower', { schedules: [draft] }, true);
+  assert.deepEqual(Object.keys(fakes.commits[0].value).sort(), ['completedOwnerTasks', 'lastModified', 'version']);
+  const [record] = fakes.documents.get(path).completedOwnerTasks;
+  assert.deepEqual(record, {
+    id: task.id, text: task.text.slice(0, 95) + '…', date: '2026-12-20',
+    sourceVersion: 2, completedAt: 150, completedDeadline: 175,
+  });
+  const otherDevice = getLiveScheduleView({ ...result.schedules[0], sourceVersion: 3, liveCache: { sourceVersion: 3, tasks: [] } });
+  assert.equal(otherDevice.removedOwnerTasks.length, 1);
+  assert.equal(otherDevice.removedOwnerTasks[0].completed, true);
+  assert.equal(otherDevice.removedOwnerTasks[0].text, record.text);
+});
+
 test('removing a field or using a literal dotted key preserves document replacement semantics', async () => {
   const path = 'users/replace/schedules/main';
   for (const extra of [{}, { 'detail.key': 'updated', color: 'blue' }]) {

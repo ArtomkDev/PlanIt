@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useScheduleData } from '../../context/ScheduleProvider';
 import { t } from '../../utils/i18n';
+import { usePlannerClock } from '../../utils/plannerClock';
 import { calculateScheduleWeek, normalizeScheduleRepeat } from '../../utils/scheduleTime';
 
 const MONTH_VIEW_CELLS = 42;
@@ -9,9 +10,10 @@ const FIRST_MONDAY = new Date(2023, 0, 2);
 
 export function useCalendarLogic(initialDate, schedule) {
   const { lang } = useScheduleData();
+  const today = new Date(usePlannerClock() ?? Date.now());
 
   const initialTime = initialDate ? new Date(initialDate).getTime() : NaN;
-  const [viewDate, setViewDate] = useState(() => (Number.isFinite(initialTime) ? new Date(initialTime) : new Date()));
+  const [viewDate, setViewDate] = useState(() => (Number.isFinite(initialTime) ? new Date(initialTime) : today));
 
   useEffect(() => {
     if (Number.isFinite(initialTime)) {
@@ -53,6 +55,7 @@ export function useCalendarLogic(initialDate, schedule) {
   }, [lang]);
 
   return {
+    today,
     viewDate,
     calendarDays,
     weekDayNames,

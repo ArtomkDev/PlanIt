@@ -38,10 +38,11 @@ function useLanguageChoice() {
   return { currentAppLang, themeColors, handleSelect };
 }
 
-export function LanguageOptions() {
+export function LanguageAndTimeOptions({ timeFormatRow }) {
   const { currentAppLang, themeColors, handleSelect } = useLanguageChoice();
   return (
-    <SettingsGroup title={t('settings.menu.language.title', currentAppLang)} themeColors={themeColors}>
+    <SettingsGroup title={t('settings.layer.language_time', currentAppLang)} themeColors={themeColors}>
+      {timeFormatRow}
       {SUPPORTED_LANGUAGES.map((item) => {
         const isSelected = currentAppLang === item.code;
         const translatedName = t(`languages.${item.code}`, currentAppLang);

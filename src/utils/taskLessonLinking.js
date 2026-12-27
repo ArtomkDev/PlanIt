@@ -151,11 +151,11 @@ export const formatLessonRefLabel = (lessonRef, lang, clock) => {
   return parts.filter(Boolean).join(" · ");
 };
 
-export const formatOccurrenceDayLabel = (dateInput, lang = "en") => {
+export const formatOccurrenceDayLabel = (dateInput, lang = "en", todayInput = new Date()) => {
   const date = parseLocalDate(dateInput);
   if (!date) return "";
 
-  const today = parseLocalDate(new Date());
+  const today = parseLocalDate(todayInput);
   const diffDays = today
     ? Math.round((date.getTime() - today.getTime()) / (24 * 60 * 60 * 1000))
     : null;

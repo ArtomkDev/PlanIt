@@ -34,9 +34,8 @@ export const getMonthCalendarHeight = (coarsePointer) => {
 export default function SidebarCalendar({
   date, schedule, themeColors, lang, onSelectDate, compact = false, coarsePointer = false,
 }) {
-  const today = new Date();
   const { dayHeight, navSize } = getSizes(coarsePointer);
-  const { viewDate, calendarDays, weekDayNames, getWeekNumber, nextMonth, prevMonth } = useCalendarLogic(date, schedule);
+  const { today, viewDate, calendarDays, weekDayNames, getWeekNumber, nextMonth, prevMonth } = useCalendarLogic(date, schedule);
   const locale = t('locale', lang);
   const showWeekNumbers = getWeekNumber(today) !== null;
   const weeks = useMemo(() => {

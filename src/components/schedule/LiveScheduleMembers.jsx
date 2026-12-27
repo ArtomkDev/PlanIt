@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Check, Prohibit, UserMinus, X } from 'phosphor-react-native';
 import { useAppDialog } from '../../context/AppDialogContext';
-import { changeLiveSchedule, watchLiveMembers } from '../../services/liveScheduleService';
+import { changeLiveSchedule, isLiveCode, watchLiveMembers } from '../../services/liveScheduleService';
 import { t } from '../../utils/i18n';
 import AccountAvatar from '../ui/AccountAvatar';
 import AppButton from '../ui/AppButton';
 import IconButton from '../ui/IconButton';
 import MorphingLoader from '../ui/MorphingLoader';
 import TabSwitcher from '../ui/TabSwitcher';
+import LiveScheduleHistory, { collaborationError } from './LiveScheduleHistory';
 import ReportPhotoButton from './ReportPhotoButton';
 import ScheduleAccessSettings from './ScheduleAccessSettings';
 import SettingsGroup from '../ui/SettingsKit/SettingsGroup';
@@ -21,45 +22,56 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
   const [policy, setPolicy] = useState({ requireSignIn, requireApproval: !!requireApproval });
   const [members, setMembers] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState(null);
   const [working, setWorking] = useState(null);
   const [chosenTab, setChosenTab] = useState(null);
   const lock = useRef(false);
-  useEffect(() => watchLiveMembers(uid, scheduleId, code, setMembers, () => setFailed(true)),
+  useEffect(() => watchLiveMembers(uid, scheduleId, code, setMembers, () => setFailure('common.action_failed')),
     [uid, scheduleId, code, attempt]);
 
   const busy = !!working;
+  const live = !!scheduleId && isLiveCode(code);
+  const copy = (key, params) => t('share.collaboration.' + key, lang, params);
   const pending = byStatus(members, 'pending');
   const active = byStatus(members, 'active');
+  const requested = live ? active.filter(member => member.editAccess === 'requested') : [];
+  const requestCount = pending.length + requested.length;
   const declined = byStatus(members, 'declined');
   const blocked = byStatus(members, 'blocked');
   const activeLabel = t(scheduleId ? 'share.members_active' : 'share.approved_accounts', lang);
   const tabs = [
-    (policy.requireApproval || pending.length || declined.length) && { id: 'pending', label: t('share.members_tab_pending', lang), count: pending.length || undefined },
+    (policy.requireApproval || requestCount || declined.length) && { id: 'pending', label: t('share.members_tab_pending', lang), count: requestCount || undefined },
     (scheduleId || policy.requireApproval || active.length) && { id: 'active', label: activeLabel, count: active.length || undefined },
     blocked.length && { id: 'blocked', label: t('share.members_tab_blocked', lang), count: blocked.length },
   ].filter(Boolean);
-  const defaultTab = pending.length ? 'pending' : tabs.some(tab => tab.id === 'active') ? 'active' : tabs[0]?.id;
+  const defaultTab = requestCount ? 'pending' : tabs.some(tab => tab.id === 'active') ? 'active' : tabs[0]?.id;
   const tab = tabs.some(item => item.id === chosenTab) ? chosenTab : defaultTab;
 
   const perform = async (key, work) => {
     if (lock.current) return;
     lock.current = true;
     setWorking(key);
-    setFailed(false);
+    setFailure(null);
     try {
       await work();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(live ? collaborationError(error) : 'common.action_failed');
     } finally {
       lock.current = false;
       setWorking(null);
     }
   };
   const decide = (action, member) => changeLiveSchedule(uid, { action, code, scheduleId, memberId: member.uid, revision: member.revision });
-  const actionLabel = action => t(action === 'remove' && !scheduleId ? 'share.revoke_access' : 'share.member_' + action, lang);
+  const actionLabel = action => action.endsWith('Edit') ? copy(action)
+    : t(action === 'remove' && !scheduleId ? 'share.revoke_access' : 'share.member_' + action, lang);
   const moderate = (action, member) => perform(action + ':' + member.uid, async () => {
-    if (action === 'remove' || action === 'block') {
+    if (action === 'grantEdit' || action === 'revokeEdit') {
+      const name = [member.displayName, member.publicId].filter(Boolean).join(' · ');
+      if (!await dialog.confirm({
+        title: copy(action + 'Title', { name }), message: copy(action + 'Hint'),
+        confirmLabel: actionLabel(action), destructive: action === 'revokeEdit',
+      })) return;
+    } else if (action === 'remove' || action === 'block') {
       const name = member.displayName || member.publicId;
       if (!await dialog.confirm({
         title: t(action === 'block' ? 'share.block_title' : scheduleId ? 'share.remove_title' : 'share.revoke_title', lang, { name }),
@@ -81,10 +93,18 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
     iconColor={danger ? themeColors.dangerColor : themeColors.textColor2} disabled={busy} loading={working === action + ':' + member.uid}
     accessibilityLabel={actionLabel(action) + ' · ' + (member.displayName || member.publicId)} tooltip={actionLabel(action)}
     onPress={() => moderate(action, member)} />;
-  const memberRow = (member, controls) => <SettingsRow key={member.uid} themeColors={themeColors} showCaret={false}
+  const editButton = member => {
+    const action = member.editAccess === 'editor' ? 'revokeEdit' : 'grantEdit';
+    return <AppButton key={action} variant="secondary" themeColors={themeColors} label={actionLabel(action)}
+      disabled={busy} loading={working === action + ':' + member.uid}
+      accessibilityLabel={actionLabel(action) + ' · ' + (member.displayName || member.publicId)}
+      onPress={() => moderate(action, member)} />;
+  };
+  const memberRow = (member, controls, role) => <SettingsRow key={member.uid} themeColors={themeColors} showCaret={false}
     leading={<AccountAvatar name={member.displayName} photoURL={member.photoURL} size={32} themeColors={themeColors} />}
     label={member.displayName || member.publicId} value={member.displayName ? member.publicId : undefined} valuePosition="below"
-    desc={member.comment ? '«' + member.comment + '»' : undefined} wrapRightContent={member.status === 'pending'}
+    desc={[role, member.comment && '«' + member.comment + '»'].filter(Boolean).join(' · ')}
+    wrapRightContent={member.status === 'pending' || (live && member.status === 'active')}
     rightContent={<View style={styles.controls}>
       <ReportPhotoButton photoURL={member.photoURL} name={member.displayName || member.publicId} lang={lang} themeColors={themeColors} />
       {controls}
@@ -97,7 +117,11 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
       iconAction('decline', member, X),
       iconAction('block', member, Prohibit, true),
     ]),
-    active: member => memberRow(member, [iconAction('remove', member, UserMinus), iconAction('block', member, Prohibit, true)]),
+    active: member => memberRow(member, [
+      live && editButton(member),
+      live && member.editAccess === 'requested' && iconAction('denyEdit', member, X),
+      iconAction('remove', member, UserMinus), iconAction('block', member, Prohibit, true),
+    ], live && (member.editAccess === 'requested' ? copy('requested') : member.editAccess === 'editor' && copy('editor'))),
     declined: member => memberRow(member, [iconAction('block', member, Prohibit, true)]),
     blocked: member => memberRow(member, [
       <AppButton key="unblock" variant="secondary" themeColors={themeColors} label={actionLabel('unblock')} disabled={busy}
@@ -110,23 +134,27 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
 
   return <View style={styles.container}>
     <ScheduleAccessSettings {...policy} lang={lang} themeColors={themeColors} disabled={busy} pending={working} onChange={changePolicy} />
-    {failed && <View style={styles.state}>
-      <Text accessibilityRole="alert" style={{ color: themeColors.dangerColor }}>{t('common.action_failed', lang)}</Text>
+    {live && <LiveScheduleHistory key={uid + code} uid={uid} code={code} owner lang={lang} themeColors={themeColors} />}
+    {failure && <View style={styles.state}>
+      <Text accessibilityRole="alert" style={{ color: themeColors.dangerColor }}>{t(failure, lang)}</Text>
       <AppButton themeColors={themeColors} label={t('common.retry', lang)} variant="secondary"
-        onPress={() => { setFailed(false); setAttempt(value => value + 1); }} />
+        onPress={() => { setFailure(null); setAttempt(value => value + 1); }} />
     </View>}
-    {!failed && !members && <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.loading}>
+    {!failure && !members && <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.loading}>
       <MorphingLoader size={28} color={themeColors.textColor2} />
     </View>}
     {members && tabs.length > 0 && <>
       {!single && <TabSwitcher tabs={tabs} activeTab={tab} onTabPress={setChosenTab} themeColors={themeColors}
         containerBackgroundColor={themeColors.backgroundColor2} containerBorderColor={themeColors.borderColor} />}
       {tab === 'pending' && <>
-        {pending.length ? <SettingsGroup themeColors={themeColors} title={single ? t('share.members_pending', lang) : undefined}
+        {requested.length > 0 && <SettingsGroup themeColors={themeColors} title={copy('requests')}>
+          {requested.map(rows.active)}
+        </SettingsGroup>}
+        {pending.length ? <SettingsGroup themeColors={themeColors} title={single || requested.length ? t('share.members_pending', lang) : undefined}
           headerRight={pending.length > 1 && <AppButton variant="ghost" themeColors={themeColors} label={t('share.member_approve_all', lang)}
             disabled={busy} loading={working === 'approve:all'} onPress={approveAll} />}>
           {pending.map(rows.pending)}
-        </SettingsGroup> : empty('share.members_empty')}
+        </SettingsGroup> : !requested.length && empty('share.members_empty')}
         {declined.length > 0 && <SettingsGroup themeColors={themeColors} title={t('share.members_declined', lang)}>
           {declined.map(rows.declined)}
         </SettingsGroup>}
@@ -145,6 +173,6 @@ const styles = StyleSheet.create({
   container: { gap: 12 },
   state: { gap: 8 },
   loading: { alignItems: 'center', paddingVertical: 12 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 4 },
   empty: { fontSize: 14, lineHeight: 20, paddingHorizontal: 16, paddingVertical: 12 },
 });

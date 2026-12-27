@@ -4,19 +4,15 @@ import { LockSimple, X } from "phosphor-react-native";
 
 import { ICON_CATEGORIES, getIconComponent } from "../../config/subjectIcons";
 import { useScheduleData } from "../../context/ScheduleProvider";
-import { useAccountAccess } from "../../pages/Settings/AccountAccessContext";
 import SelectionButton from "./SelectionButton";
 import { triggerHaptic } from "../../utils/haptics";
 import { t } from "../../utils/i18n";
 
 const GRID_SPACING = 10;
-const PHONE_COLUMNS = 5;
-const LARGE_SCREEN_COLUMNS = 8;
-const LARGE_SCREEN_BREAKPOINT = 600;
-const FALLBACK_ITEM_SIZE = 52;
+const ITEM_SIZE = 56;
 
-const formatIconKey = (iconKey) => (
-  String(iconKey || "").replace(/_/g, " ")
+export const getIconName = (iconKey, premium, lang) => (
+  t(`schedule.${premium ? "premium_icons" : "icons"}.${iconKey}`, lang)
 );
 
 export default function AppIconPickerGrid({
@@ -29,8 +25,7 @@ export default function AppIconPickerGrid({
   accessibilityLabelPrefix,
   renderNone,
 }) {
-  const { lang } = useScheduleData();
-  const { isPremium } = useAccountAccess();
+  const { lang, canEditPremiumAppearance } = useScheduleData();
   const gridRef = useRef(null);
   const [gridWidth, setGridWidth] = useState(0);
   useLayoutEffect(() => {
@@ -38,12 +33,10 @@ export default function AppIconPickerGrid({
     if (Platform.OS === "web" && gridRef.current?.offsetWidth) setGridWidth(gridRef.current.offsetWidth);
   }, []);
   const allowedIcons = Array.isArray(iconKeys) ? new Set(iconKeys) : null;
-  const columns = gridWidth >= LARGE_SCREEN_BREAKPOINT
-    ? LARGE_SCREEN_COLUMNS
-    : PHONE_COLUMNS;
+  const columns = Math.max(1, Math.round((gridWidth + GRID_SPACING) / (ITEM_SIZE + GRID_SPACING)));
   const itemSize = gridWidth > 0
     ? Math.floor((gridWidth - (columns - 1) * GRID_SPACING) / columns)
-    : FALLBACK_ITEM_SIZE;
+    : ITEM_SIZE;
   const normalizedSelectedIcon = getIconComponent(selectedIcon) ? selectedIcon : null;
 
   const handleSelect = (iconKey) => {
@@ -53,12 +46,11 @@ export default function AppIconPickerGrid({
   };
 
   const renderItem = (iconKey, premium = false) => {
-    const locked = premium && !isPremium;
-    const name = premium ? t(`schedule.premium_icons.${iconKey}`, lang) : formatIconKey(iconKey);
+    const locked = premium && !canEditPremiumAppearance;
     const Icon = iconKey ? getIconComponent(iconKey) : null;
     const isSelected = iconKey === normalizedSelectedIcon;
     const itemLabel = iconKey
-      ? `${accessibilityLabelPrefix || t("schedule.lesson_editor.choose_icon", lang)}: ${name}`
+      ? `${accessibilityLabelPrefix || t("schedule.lesson_editor.choose_icon", lang)}: ${getIconName(iconKey, premium, lang)}`
       : noneAccessibilityLabel || t("schedule.icon_categories.none", lang);
 
     return (
@@ -69,14 +61,13 @@ export default function AppIconPickerGrid({
         accessibilityState={{ checked: isSelected, disabled: locked }}
         disabled={locked}
         aria-checked={isSelected}
+        {...(Platform.OS === "web" && !isSelected && !locked && { dataSet: { planitHover: "row" } })}
         onPress={locked ? undefined : () => handleSelect(iconKey)}
         style={[
           styles.gridItem,
           { width: itemSize, height: itemSize, opacity: locked && !isSelected ? 0.65 : 1 },
           {
-            backgroundColor: isSelected
-              ? `${themeColors.accentColor}25`
-              : themeColors.backgroundColor2,
+            backgroundColor: isSelected ? themeColors.accentSoft : themeColors.backgroundColor2,
             borderColor: isSelected ? themeColors.accentColor : "transparent",
           },
         ]}
@@ -105,7 +96,7 @@ export default function AppIconPickerGrid({
     <View
       ref={gridRef}
       onLayout={(event) => {
-        const nextWidth = Math.round(event.nativeEvent.layout.width);
+        const nextWidth = Math.floor(event.nativeEvent.layout.width);
         setGridWidth((currentWidth) => (
           currentWidth === nextWidth ? currentWidth : nextWidth
         ));
@@ -130,7 +121,7 @@ export default function AppIconPickerGrid({
 
         return (
           <View key={category.id} style={styles.categorySection}>
-            <Text style={[styles.categoryTitle, { color: themeColors.textColor2 }]}>
+            <Text accessibilityRole="header" style={[styles.categoryTitle, { color: themeColors.textColor2 }]}>
               {t(`schedule.icon_categories.${category.id}`, lang)}
               {category.premium && ' · ' + t("settings.account_settings.premium", lang)}
             </Text>

@@ -66,6 +66,33 @@ test('task details survive private backups, while templates lose progress and pe
   assert.equal(nextTaskDate(schedule, sample, now).date, '2026-12-17');
 });
 
+test('assistant updates preserve task data, completion deadlines and the single repeat successor', () => {
+  for (const premium of [true, false]) {
+    const api = actionsFor([sample], premium);
+    const edit = (time, changes, version = api.tasks()[0].updatedAt) => api.addTasks('school', [], [{
+      id: sample.id, text: sample.text, updatedAt: time, previousUpdatedAt: version, changes,
+    }]);
+    assert.equal(edit(now, { priority: 'low', completed: true, estimatedMinutes: 80 }), true);
+    const [finished] = api.tasks();
+    assert.equal(finished.priority, 'low');
+    assert.equal(finished.estimatedMinutes, 80);
+    assert.equal(finished.completedAt, now);
+    assert.equal(finished.completedDeadline, new Date(2026, 11, 16, 12).getTime());
+    assert.equal(finished.subtasks, sample.subtasks);
+    assert.equal(finished.lessonRef, sample.lessonRef);
+    assert.equal(finished.difficulty, 'hard');
+    assert.equal(edit(now + 1, { completed: false }, sample.updatedAt), false);
+    assert.equal(edit(now + 1, { completed: false }), true);
+    assert.equal(api.tasks()[0].completedAt, undefined);
+    assert.equal(api.tasks()[0].completedDeadline, undefined);
+    assert.equal(edit(now + 2, { completed: true }), true);
+    assert.equal(api.tasks().length, premium ? 2 : 1);
+    if (premium) assert.equal(api.tasks()[1].priority, 'low');
+    assert.equal(edit(now + 3, { difficulty: 'easy' }), premium);
+    assert.equal(api.tasks()[0].difficulty, premium ? 'easy' : 'hard');
+  }
+});
+
 test('recurrence writes a single clean successor even after reopening, and stays off on Free', t => {
   t.mock.timers.enable({ apis: ['Date'], now });
   for (const isPremium of [true, false]) {
@@ -324,12 +351,9 @@ test('focus timer excludes pauses and break time, handles suspended JS and never
   assert.equal(changeFocus(paused, 'stop', now + 10 * minute).history[0].duration, 2 * minute);
 });
 
-test('a task launches focus with its subject and the report, timer and bulk sheets render', async t => {
-  const schedule = { id: 'school', tasks: [sample], subjects: [{ id: 'db', name: 'DB' }] };
-  let data = { global: {}, lang: 'en', schedules: [schedule] };
-  const themeColors = load('config/themes').default.getColors('dark', 'blue');
+function studySheetMocks() {
   const host = name => props => React.createElement(name, props, props.children);
-  const mocks = {
+  return {
     'react-native': { Text: 'Text', View: 'View', StyleSheet: { create: value => value }, Platform: { OS: 'web' } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
@@ -346,6 +370,72 @@ test('a task launches focus with its subject and the report, timer and bulk shee
     '../../../components/ui/ProgressBar': host('Bar'),
     '../../../components/ui/BottomSheet': { __esModule: true, default: host('Sheet'), SheetScrollView: host('Scroll') },
     '../../../services/notificationService': {},
+  };
+}
+
+test('bulk edits only target personal tasks on a followed schedule, while shared tasks can still be copied', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const { getLiveScheduleView } = load('utils/liveScheduleData');
+  const mine = { id: 'mine', text: 'Report', updatedAt: 10, lessonRef: { date: '2026-12-15' } };
+  const shared = { ...mine, id: 'shared', text: 'Read chapter', subtasks: [{ id: 'step', title: 'Outline' }] };
+  const schedule = { id: 'school', liveCode: 'LIVE', liveCache: { tasks: [shared] }, tasks: [mine] };
+  const api = actionsFor(schedule.tasks, true, schedule);
+  const sourceSchedule = getLiveScheduleView(schedule);
+  const [owner, personal] = sourceSchedule.tasks.map(task => ({ task, scheduleId: schedule.id, sourceSchedule }));
+  const Sheet = load('pages/Tasks/components/StudySheet', {
+    ...studySheetMocks(),
+    './FocusPanel': 'FocusPanel',
+    './StudyReport': 'StudyReport',
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => true }) },
+  }).default;
+  const themeColors = load('config/themes').default.getColors('light', 'blue');
+  let tree, copied;
+  const render = async (page, entries) => act(async () => {
+    const element = React.createElement(Sheet, {
+      page, entries, isPremium: true, themeColors, lang: 'en', onEdit: api.editTasks,
+      onTemplate: entry => { copied = entry; }, onClose() {},
+    });
+    if (tree) tree.update(element);
+    else tree = create(element);
+  });
+  const press = label => act(async () => tree.root.findByProps({ label }).props.onPress());
+  const search = value => act(async () => tree.root.findByType('Input').props.onChangeText(value));
+  const labels = () => tree.root.findAllByType('Row').map(row => row.props.label);
+  await render('bulk', [owner, personal]);
+  t.after(async () => act(async () => tree.unmount()));
+  assert.deepEqual(labels(), ['Move 1 overdue task', mine.text]);
+  await search('Read');
+  assert.equal(tree.root.findByProps({ label: 'Select all' }).props.disabled, true);
+  await search('');
+  await press('Select all');
+  await press('High');
+  assert.equal(api.tasks()[0].priority, 'high');
+  await render('bulk', [owner, { ...personal, task: api.tasks()[0] }]);
+  await press('Move 1 overdue task');
+  assert.equal(api.tasks()[0].lessonRef.date, '2026-12-17');
+  assert.equal(shared.priority, undefined);
+  assert.equal(shared.lessonRef.date, '2026-12-15');
+
+  await render('duplicate', [owner, personal]);
+  assert.equal(tree.root.findAllByType('Button').length, 0);
+  await search('outline read');
+  assert.deepEqual(labels(), [shared.text]);
+  await press(shared.text);
+  assert.equal(copied, owner);
+
+  await render('bulk', [owner]);
+  assert.deepEqual(labels(), ['Only tasks from schedule owners are available. Duplicate a task to edit your own copy.']);
+  assert.equal(tree.root.findAllByType('Button').length, 0);
+  await render('bulk', []);
+  assert.deepEqual(labels(), ['No tasks yet']);
+});
+
+test('a task launches focus with its subject and the report, timer and bulk sheets render', async t => {
+  const schedule = { id: 'school', tasks: [sample], subjects: [{ id: 'db', name: 'DB' }] };
+  let data = { global: {}, lang: 'en', schedules: [schedule] };
+  const themeColors = load('config/themes').default.getColors('dark', 'blue');
+  const mocks = {
+    ...studySheetMocks(),
     '../../../context/ScheduleProvider': {
       useScheduleData: () => data,
       useScheduleActions: () => ({ setData: fn => { data = fn(data); } }),

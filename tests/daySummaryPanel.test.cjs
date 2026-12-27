@@ -32,11 +32,15 @@ const panelModule = load('src/pages/Schedule/components/DaySummaryPanel.jsx', {
     StyleSheet: { create: value => value, hairlineWidth: 1 },
   },
   'phosphor-react-native': { CheckSquare: 'CheckSquare', Square: 'Square' },
+  '../../../components/ui/SelectionButton': load('src/components/ui/SelectionButton.jsx', {
+    react: React, 'react-native': { Pressable: 'Pressable', Platform: { OS: 'web' } },
+  }),
   '../../../components/ui/SidePanel': { __esModule: true, default: 'SidePanel' },
   '../../../config/themes': { getReadableTextColor: (color) => color },
   '../../../config/uiTokens': load('src/config/uiTokens.js', {}),
   '../../../context/TimeFormatContext': require('../src/context/TimeFormatContext.js'),
   '../../../hooks/useNowTick': { useNowTick: () => now },
+  '../../../utils/plannerClock': require('../src/utils/plannerClock.js'),
   '../../../utils/scheduleTime': scheduleTime,
   '../../../utils/scheduleColors': { getLessonColors: () => ({ subjectColor: '#2458ad' }) },
   '../../../utils/scheduleDisplay': { formatDurationLabel: (minutes) => `${minutes} schedule.main_screen.minutes`, formatLessonLocation: (...parts) => parts.slice(0, 2).filter(Boolean).join(', ') },
@@ -87,12 +91,13 @@ test('the panel sums up the day, its free time and the tasks of its classes', as
   const getRelatedTasks = (item) => item.index === 3
     ? [{ id: 'done', text: 'Звіт', completed: true }, { id: 'open', text: 'Підготуватися' }]
     : [];
-  const opened = [];
+  const opened = [], toggled = [];
   let tree;
   await act(async () => {
     tree = create(React.createElement(DaySummaryPanel, {
       date: new Date(2026, 9, 6), dayData, schedule, themeColors: {}, lang: 'uk', getRelatedTasks,
       onLessonPress: item => opened.push(item.index),
+      onToggleTask: task => toggled.push(task.id),
     }));
   });
   t.after(async () => act(async () => tree.unmount()));
@@ -106,10 +111,18 @@ test('the panel sums up the day, its free time and the tasks of its classes', as
   assert.match(text, /08:30 – 09:50 · 301/);
   assert.match(text, /11:20 – 13:10/);
   assert.doesNotMatch(text, /09:50 – 10:00/, 'short breaks are not free time');
-  const tasks = tree.root.findAll(node => node.type === 'Pressable' && node.findAllByType('Square').length + node.findAllByType('CheckSquare').length > 0);
+  const checks = tree.root.findAllByType('Pressable').filter(row => row.props.accessibilityRole === 'checkbox');
+  assert.deepEqual(checks.map(row => row.props['aria-checked']), [false, true]);
+  assert.match(checks[0].props.accessibilityLabel, /Архітектура.*Підготуватися/);
+  await act(async () => checks[0].props.onKeyDown({ key: ' ', preventDefault() {}, stopPropagation() {} }));
+  await act(async () => checks[1].props.onPress());
+  assert.deepEqual(toggled, ['open', 'done']);
+  assert.deepEqual(opened, [], 'completing tasks leaves the day in view');
+  const tasks = tree.root.findAllByType('Pressable').filter(row => row.props.accessibilityHint === 'schedule.lesson_viewer.go_to_lesson');
   assert.deepEqual(tasks.map(node => node.findAllByType('Text')[0].props.children), ['Підготуватися', 'Звіт'], 'open tasks come first');
   await act(async () => tasks[0].props.onPress());
   assert.deepEqual(opened, [3]);
+  assert.deepEqual(toggled, ['open', 'done'], 'opening the class keeps completion unchanged');
 });
 
 test('below a tablet day the summary stays in the page with its own heading', async t => {

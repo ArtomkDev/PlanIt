@@ -10,8 +10,25 @@ const weekdays = [
   /^(?:saturday|субот(?:а|у|и|і))$/u,
 ];
 
+const months = [
+  ['січня', 'january', 'jan'], ['лютого', 'february', 'feb'], ['березня', 'march', 'mar'],
+  ['квітня', 'april', 'apr'], ['травня', 'may'], ['червня', 'june', 'jun'],
+  ['липня', 'july', 'jul'], ['серпня', 'august', 'aug'], ['вересня', 'september', 'sep', 'sept'],
+  ['жовтня', 'october', 'oct'], ['листопада', 'november', 'nov'], ['грудня', 'december', 'dec'],
+];
+const monthToken = '(' + months.flat().join('|') + ')\\.?';
+const dayToken = '(\\d{1,2})(?:st|nd|rd|th|-го)?';
+const namedDate = new RegExp('(?:^|[^\\p{L}\\d])(?:' + dayToken + '\\s+(?:of\\s+)?' + monthToken + '|' + monthToken + '\\s+' + dayToken
+  + ')(?:,?\\s+(\\d{4})(?:\\s*(?:року|р\\.))?)?(?![\\p{L}\\d])', 'gu');
+const counts = { a: 1, one: 1, один: 1, two: 2, два: 2, three: 3, три: 3, four: 4, чотири: 4, five: 5, "п'ять": 5,
+  six: 6, шість: 6, seven: 7, сім: 7 };
+const relativeDate = /(?:^|[^\p{L}\d])(?:in|через)\s+(?:(\d+|[\p{L}']+)\s+)?(days?|weeks?|день|дні|днів|тиждень|тижні|тижнів)(?!\p{L})/gu;
+
+const normalize = text => text.toLowerCase().replace(/[’ʼ]/gu, "'")
+  .replace(/завтрашн(?:ю|я|ій(?:\s+день)?|є)(?!\p{L})/gu, 'завтра').replace(/\btomorrow's\b/g, 'tomorrow');
+
 export function hasOnlyDateAndTime(text) {
-  const words = text.toLowerCase().match(/[\p{L}'’ʼ]+/gu) || [];
+  const words = normalize(text).replace(namedDate, ' ').replace(relativeDate, ' ').match(/[\p{L}']+/gu) || [];
   return words.every(word => weekdays.some(pattern => pattern.test(word))
     || /^(?:today|tomorrow|day|after|at|on|by|the|сьогодні|завтра|післязавтра|послезавтра|у|в|о|об|на|до)$/u.test(word));
 }
@@ -26,16 +43,20 @@ export function getTaskDraftDate(text, today) {
   const baseMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
   const base = baseMatch && calendarDate(...baseMatch.slice(1).map(Number));
   if (!base || typeof text !== 'string') return undefined;
-  const input = text.toLowerCase().replace(/завтрашній\s+день/gu, 'завтра');
+  const input = normalize(text);
   const dates = [];
   let invalid = false;
   const addOffset = (offset) => {
     const date = new Date(base);
     date.setDate(date.getDate() + offset);
-    dates.push(formatLocalDateKey(date));
+    if (date.getFullYear() <= 9999) dates.push(formatLocalDateKey(date));
+    else invalid = true;
   };
-  const addDate = (year, month, day) => {
-    const date = calendarDate(year, month, day);
+  const addDate = (year, month, day, index) => {
+    const earlier = month < base.getMonth() + 1 || (month === base.getMonth() + 1 && day < base.getDate());
+    const forward = year == null && earlier && (hasOnlyDateAndTime(input)
+      || /(?:^|\s)(?:до|на|by|due|on|for|to)\s*$/u.test(input.slice(0, index)));
+    const date = calendarDate(year ?? base.getFullYear() + (forward ? 1 : 0), month, day);
     if (date) dates.push(formatLocalDateKey(date));
     else invalid = true;
   };
@@ -47,7 +68,18 @@ export function getTaskDraftDate(text, today) {
   for (const match of input.matchAll(/(^|[^\d.])(\d{1,2})\.(\d{2})(?:\.(\d{4}))?(?!\d|\.\d)/g)) {
     const before = input.slice(0, match.index + match[1].length);
     if (/(?:№|§|вправ[ауи]|розділ|пункт|exercise|chapter|section)\s*$/u.test(before)) continue;
-    addDate(match[4] ? Number(match[4]) : base.getFullYear(), Number(match[3]), Number(match[2]));
+    addDate(match[4] ? Number(match[4]) : null, Number(match[3]), Number(match[2]), before.length);
+  }
+  for (const match of input.matchAll(namedDate)) {
+    const number = months.findIndex(names => names.includes(match[2] || match[3])) + 1;
+    addDate(match[5] ? Number(match[5]) : null, number, Number(match[1] || match[4]), match.index);
+  }
+  for (const match of input.matchAll(relativeDate)) {
+    const [, quantity, unit] = match;
+    const count = quantity ? counts[quantity] ?? Number(quantity) : /^(?:день|тиждень)$/u.test(unit) ? 1 : NaN;
+    const rest = input.slice(match.index + match[0].length);
+    if (!Number.isSafeInteger(count) || /^\s+(?:після|від|after|from)\s/u.test(rest)) return undefined;
+    addOffset(count * (/^(?:week|тиж)/u.test(unit) ? 7 : 1));
   }
   const words = input.match(/[\p{L}'’ʼ]+/gu) || [];
   for (let i = 0; i < words.length; i += 1) {

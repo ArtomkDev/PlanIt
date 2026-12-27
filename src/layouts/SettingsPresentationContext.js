@@ -32,15 +32,16 @@ export const SETTINGS_PARENT_SECTIONS = Object.freeze({
   SharedScheduleDetails: 'SharedSchedulesManager',
 });
 
-// The settings layer renames three sections: the schedule list, the themes page (now "Appearance") and the
-// bottom-bar options, which become the sidebar ones.
+// A link or a window resize can leave either compact route open beside the settings menu.
+export const getSettingsLayerRoute = name => name === 'Language' || name === 'Navigation' ? 'General' : name;
+
 const SETTINGS_ROUTE_TITLE_KEYS = Object.freeze({
   Breaks: 'settings.menu.breaks.title',
   Weeks: 'settings.menu.weeks.title',
   StartWeek: 'settings.menu.start_date.title',
   ScheduleSwitcher: ['settings.menu.global_schedule.title', 'settings.layer.schedules'],
   Theme: ['settings.menu.themes.title', 'settings.layer.appearance'],
-  Navigation: ['settings.menu.navigation.title', 'settings.layer.sidebar'],
+  Navigation: 'settings.menu.navigation.title',
   AppIcon: 'settings.menu.app_icon.title',
   Language: 'settings.menu.language.title',
   General: 'settings.layer.general',
@@ -61,6 +62,6 @@ const SETTINGS_ROUTE_TITLE_KEYS = Object.freeze({
 });
 
 export const getSettingsRouteTitleKey = (routeName, embedded = false) => {
-  const key = SETTINGS_ROUTE_TITLE_KEYS[routeName];
+  const key = SETTINGS_ROUTE_TITLE_KEYS[embedded ? getSettingsLayerRoute(routeName) : routeName];
   return Array.isArray(key) ? key[embedded ? 1 : 0] : key || null;
 };

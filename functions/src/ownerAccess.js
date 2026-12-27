@@ -5,7 +5,10 @@ import {
   verifyAuthenticationResponse, verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import { z } from 'zod';
-import { notifyAccessChange, ownerRef, premiumUntil, publicIdPattern, queueOrbitWelcome, recognitionBonus, resolveAccount, setUnlimited } from './accountAccess.js';
+import {
+  activeSubscriptionUntil, notifyAccessChange, ownerRef, premiumUntil, publicIdPattern, queueOrbitWelcome,
+  recognitionBonus, resolveAccount, setUnlimited,
+} from './accountAccess.js';
 import { DEFAULT_DAILY_MICROS } from './scheduleRecognition/usage.js';
 import { assistantAccountKey, assistantLimits, memberSources, premiumMembers, premiumMetrics } from './premiumMetrics.js';
 import {
@@ -175,13 +178,13 @@ async function verify(owner, intent, credential, origin, expectedOrigin) {
   }
 }
 
-function nextPremiumUntil(previous, { action, days }, now) {
+function nextPremiumUntil(previous, { action, days }, start) {
   if (action === 'lifetime' && previous !== 'lifetime') return 'lifetime';
   if (action === 'removePremium' && previous) return 0;
-  if (action === 'setPremium') return now + days * DAY;
-  if (action === 'extendPremium' && Number.isSafeInteger(previous) && previous > now) {
-    const until = previous + days * DAY;
-    if (until > now + MAX_PREMIUM_DAYS * DAY) throw new AccessError('premium_duration', 400);
+  if (action === 'setPremium') return start + days * DAY;
+  if (action === 'extendPremium' && Number.isSafeInteger(previous) && previous > 0) {
+    const until = Math.max(previous, start) + days * DAY;
+    if (until > start + MAX_PREMIUM_DAYS * DAY) throw new AccessError('premium_duration', 400);
     return until;
   }
   throw new AccessError('review_required', 409);
@@ -222,12 +225,14 @@ async function applyAction(db, tx, owner, intent, salt, event) {
     event.before = { ...status };
     const change = { at: now, action };
     if (['setPremium', 'extendPremium', 'lifetime', 'removePremium'].includes(action)) {
-      status.premiumUntil = nextPremiumUntil(status.premiumUntil, intent, now);
+      const paidUntil = activeSubscriptionUntil(target.entitlements, now);
+      const start = intent.days && paidUntil ? paidUntil : now;
+      status.premiumUntil = nextPremiumUntil(status.premiumUntil, intent, start);
       if (status.premiumUntil) queueOrbitWelcome(tx, target.ref, target.entitlements, now);
       if (intent.days) change.days = intent.days;
       tx.update(target.ref, {
         'entitlements.manualPremiumUntil': status.premiumUntil,
-        ...(action !== 'extendPremium' && { manualStartedAt: status.premiumUntil ? now : null }),
+        ...((action !== 'extendPremium' || paidUntil) && { manualStartedAt: status.premiumUntil ? start : null }),
       });
       notifyAccessChange(tx, security, state);
     } else if (action === 'resetAssistant') {

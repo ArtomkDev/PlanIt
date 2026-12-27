@@ -172,7 +172,7 @@ function StyleBenefits({ navigation, lang, isPremium, scanning, ...section }) {
   const pack = t('schedule.lesson_editor.picture_packs.' + glassPack.id, lang);
   return <BenefitSection {...section} sectionRef={sectionRef} title={copy('features')}>
     {supportsAppIcons && <BenefitCard colors={colors} label={copy('exclusive_app_icons')}
-      desc={copy(Platform.OS === 'web' ? 'web_app_icon_packs' : 'app_icon_packs')}
+      desc={copy('app_icon_packs')}
       action={copy(isPremium ? 'change_icon' : 'preview_icons')} onPress={() => navigation.navigate('AppIcon')}>
       <IconPreview />
     </BenefitCard>}

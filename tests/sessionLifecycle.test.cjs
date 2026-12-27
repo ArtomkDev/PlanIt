@@ -45,6 +45,7 @@ async function mountRoot(t, options = {}) {
     '@react-navigation/native': { NavigationContainer: host('navigation'), DarkTheme: { colors: {} }, DefaultTheme: { colors: {} },
       getStateFromPath: require('@react-navigation/core').getStateFromPath },
     './hooks/useAppTheme': () => ({ colorScheme: 'light', colors }),
+    './hooks/useNavigationPlacement': () => 'bottom',
     './hooks/useSystemThemeColors': options.systemTheme || (() => ({ colors })),
     './utils/i18n': { t: key => key },
     './components/ui/NativeThemeStyles': wrapper,
@@ -376,6 +377,34 @@ test('a guest share intent keeps its schedule through sign-in and clears when sh
   assert.equal(env.tree.root.findByType('private-layout').props.pendingShareSchedule, null);
 });
 
+test('mobile web defers the auth iframe but keeps Firebase redirect handling and session stores', t => {
+  // The Node entry point omits the browser resolver. Exercise the installed SDK's browser implementation.
+  const manifest = require.resolve('@firebase/auth/package.json');
+  const sdk = require(path.resolve(path.dirname(manifest), require(manifest).exports['.'].browser.require));
+  t.mock.getter(global, 'navigator', () => ({ userAgent: 'Mozilla/5.0 (iPhone) Mobile Safari/604.1' }));
+  const browser = new sdk.browserPopupRedirectResolver();
+  assert.equal(browser._shouldInitProactively, true);
+  let options;
+  const setPersistence = t.mock.fn(async () => {});
+  global.window = {};
+  global.document = {};
+  t.after(() => { delete global.window; delete global.document; });
+  load('src/config/firebase.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '@react-native-async-storage/async-storage': {},
+    'firebase/app': { initializeApp: () => ({}) },
+    'firebase/firestore': { initializeFirestore() {}, memoryLocalCache() {} },
+    'firebase/storage': { getStorage() {} },
+    'firebase/auth': { ...sdk, initializeAuth: (_app, deps) => { options = deps; return { setPersistence }; } },
+  });
+  const resolver = new options.popupRedirectResolver();
+  assert.equal(resolver._shouldInitProactively, false);
+  assert.ok(resolver instanceof sdk.browserPopupRedirectResolver);
+  assert.equal(resolver._completeRedirectFn, browser._completeRedirectFn);
+  assert.deepEqual(options.persistence, [sdk.indexedDBLocalPersistence, sdk.browserLocalPersistence, sdk.browserSessionPersistence]);
+  assert.deepEqual(setPersistence.mock.calls[0].arguments, [sdk.browserLocalPersistence]);
+});
+
 test('startup keeps the splash until session restoration, navigation and the themed layout are ready', async t => {
   const frames = [];
   t.mock.method(global, 'requestAnimationFrame', callback => { frames.push(callback); return frames.length; });
@@ -423,6 +452,7 @@ for (const platform of ['android', 'ios', 'web']) {
         assert.equal(config.useNativeDriver, platform !== 'web');
         assert.equal(config.toValue, 0);
         assert.ok(config.duration > 0);
+        assert.equal(config.duration, platform === 'web' ? 120 : 240);
         finish = callback;
       },
     });

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { ArrowCounterClockwise, Check, SlidersHorizontal, Trash } from 'phosphor-react-native';
+import ThemeLandscape from '../../../../components/ThemeLandscape';
 import AdvancedColorPicker from '../../../../components/ui/AdvancedColorPicker';
 import SectionLabel from '../../../../components/ui/SectionLabel';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
@@ -19,10 +20,11 @@ const widgets = ['default', 'ocean', 'plum'];
 const colorFields = ['background', 'surface', 'text', 'button'];
 const borders = Object.keys(themeBorders);
 
-export function ThemePreview({ title, preview, lesson = 'default', task = 'default', lang }) {
+export function ThemePreview({ title, preview, lesson = 'default', task = 'default', lang, animate }) {
   const radius = preview.radius ?? RADIUS.card;
   const buttonRadius = preview.buttonRadius ?? radius;
   return <View accessible={false} style={[styles.preview, { backgroundColor: preview.backgroundColor, borderColor: preview.borderColor }]}>
+    <ThemeLandscape name={preview.landscape} style={styles.previewLandscape} animate={animate} />
     {!!title && <Text style={[TYPE.label, { color: preview.accentTextColor }]}>{title}</Text>}
     {[['class', lesson], ['task', task]].map(([key, style], index) => {
       const color = index ? preview.textColor : preview.textOnAccent;
@@ -44,7 +46,7 @@ export function ThemePreview({ title, preview, lesson = 'default', task = 'defau
 }
 
 // Orbit adds colors, corners, outlines, card styles and a photo on top of whichever theme is selected.
-export default function AppearanceEditor({ colors, mode, lang, canEdit, guard, onShowPremium, onLayout }) {
+export default function AppearanceEditor({ colors, mode, lang, canEdit, guard, onShowPremium, onLayout, animate }) {
   const { user, global } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const uid = user?.uid;
@@ -61,9 +63,9 @@ export default function AppearanceEditor({ colors, mode, lang, canEdit, guard, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const photos = !!global?.appearance?.background || !!Object.keys(global?.appearance?.screenBackgrounds ?? {}).length;
-  const adjusted = custom && (colors.backgroundColor !== palette.background.toLowerCase()
-    || colors.backgroundColor2 !== palette.surface.toLowerCase()
-    || (!!palette.text && colors.textColor !== palette.text.toLowerCase()));
+  const adjusted = custom && (colors.backgroundColor.toLowerCase() !== palette.background.toLowerCase()
+    || colors.backgroundColor2.toLowerCase() !== palette.surface.toLowerCase()
+    || (!!palette.text && colors.textColor.toLowerCase() !== palette.text.toLowerCase()));
 
   // Without Orbit the photos can only be removed, all at once.
   const clearPhotos = async () => {
@@ -119,7 +121,7 @@ export default function AppearanceEditor({ colors, mode, lang, canEdit, guard, o
 
   return <View style={styles.section} onLayout={onLayout}>
     <SectionLabel themeColors={colors}>{copy('studio')}</SectionLabel>
-    <ThemePreview preview={colors} lesson={lesson} task={task} lang={lang} />
+    <ThemePreview preview={colors} lesson={lesson} task={task} lang={lang} animate={animate} />
 
     <SectionLabel themeColors={colors} style={styles.subsection}>{copy('colors')}</SectionLabel>
     <SettingsGroup themeColors={colors}>
@@ -163,6 +165,7 @@ const styles = StyleSheet.create({
   subsection: { marginTop: SPACE.sm },
   swatch: { width: 30, height: 30, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   preview: { padding: SPACE.lg, borderRadius: RADIUS.surface, gap: SPACE.sm, overflow: 'hidden', borderWidth: 1 },
+  previewLandscape: { maxHeight: 60 },
   card: { padding: SPACE.md, overflow: 'hidden', gap: 2 },
   ring: { position: 'absolute', width: 64, height: 64, borderWidth: 12, right: -10, top: -16, opacity: 0.12, borderRadius: 32 },
   sampleButton: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingHorizontal: SPACE.lg,

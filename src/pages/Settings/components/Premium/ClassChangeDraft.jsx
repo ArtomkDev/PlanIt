@@ -13,6 +13,10 @@ import { normalizeScheduleRepeat } from '../../../../utils/scheduleTime';
 import { formatOccurrenceDayLabel } from '../../../../utils/taskLessonLinking';
 import AssistantClassIcon, { classAppearance, classIcon, classIconProps } from './AssistantClassIcon';
 
+const actions = {
+  addClass: 'add_class', moveClass: 'move_class', changeTime: 'change_time', changeRoom: 'change_room', shiftClass: 'shift_class',
+};
+
 function ScopeSwitch({ row, schedule, lang, themeColors, update }) {
   const copy = (key, params) => t('task_assistant.' + key, lang, params);
   const cycle = normalizeScheduleRepeat(schedule.repeat) > 1 && row.operation !== 'addClass' && row.week;
@@ -32,17 +36,19 @@ export default function ClassChangeDraft({ row, schedule, lang, themeColors, upd
   const copy = (key, params) => t('task_assistant.' + key, lang, params);
   const adding = row.operation === 'addClass';
   const moving = row.operation === 'moveClass';
+  const changingRoom = row.operation === 'changeRoom';
+  const shifting = row.operation === 'shiftClass';
   const expanded = choosing || (!row.subject && !row.createSubject);
   const appearance = classAppearance(row.subject, schedule);
   const primary = { color: themeColors.textColor };
   const caption = [TYPE.caption, { color: themeColors.textColor2 }];
   const input = (field, label, length, time = false) => <View style={styles.input} key={field}>
     <Text style={caption}>{label}</Text>
-    <AppTextInput value={row[field] || ''} maxLength={length} accessibilityLabel={label}
+    <AppTextInput value={String(row[field] ?? '')} maxLength={length} accessibilityLabel={label}
       placeholder={time ? '00:00' : undefined} style={[TYPE.body, styles.field, { backgroundColor: themeColors.backgroundColor }]}
       onChangeText={value => {
         const text = time && /^(?:\d{4}|[3-9]\d{2})$/.test(value) ? value.slice(0, -2).padStart(2, '0') + ':' + value.slice(-2) : value;
-        update({ [field]: text });
+        update({ [field]: field === 'shiftMinutes' ? text.replace(/^−/, '-') : text });
       }} />
   </View>;
   const choose = subjectId => {
@@ -50,12 +56,13 @@ export default function ClassChangeDraft({ row, schedule, lang, themeColors, upd
     setChoosing(false);
     setQuery('');
   };
-  const action = copy(adding ? 'add_class' : moving ? 'move_class' : 'change_time');
+  const action = copy(actions[row.operation]);
+  const previousRoom = row.target?.lessonData.room ?? row.subject?.room;
   if (!editing && !row.blocked) {
     const original = row.target && [formatOccurrenceDayLabel(row.target.date, lang),
-      clock.range(row.target.timeInfo.start, row.target.timeInfo.end)].join(' · ');
+      clock.range(row.target.timeInfo.start, row.target.timeInfo.end), changingRoom && previousRoom].filter(Boolean).join(' · ');
     const destination = [formatOccurrenceDayLabel(row.date, lang), clock.range(row.start, row.end),
-      adding && row.room].filter(Boolean).join(' · ');
+      (adding || changingRoom) && row.room].filter(Boolean).join(' · ');
     return <>
       <View style={styles.line}>
         <AssistantClassIcon appearance={appearance} themeColors={themeColors} />
@@ -107,11 +114,17 @@ export default function ClassChangeDraft({ row, schedule, lang, themeColors, upd
           onPress={() => update({ targetKey: classKey(item) })} />)}
       </View>
     </>}
-    <View style={styles.line}>
+    {shifting && input('shiftMinutes', copy('shift_minutes'), 4)}
+    {(shifting || changingRoom) && row.target && <Text style={[TYPE.body, primary]}>
+      {clock.range(row.target.timeInfo.start, row.target.timeInfo.end)}
+      {shifting && !row.blocked && ' → ' + clock.range(row.start, row.end)}
+      {changingRoom && !!previousRoom && ' · ' + previousRoom}
+    </Text>}
+    {!shifting && !changingRoom && <View style={styles.line}>
       {input('start', t('recognition.start', lang), 5, true)}
       {input('end', t('recognition.end', lang), 5, true)}
-    </View>
-    {adding && input('room', t('common.room', lang), 80)}
+    </View>}
+    {(adding || changingRoom) && input('room', t('common.room', lang), 80)}
     {row.hint && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.dangerColor }]}>
       {copy(row.hint)}
     </Text>}

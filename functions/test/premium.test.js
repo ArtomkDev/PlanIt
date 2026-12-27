@@ -190,6 +190,27 @@ test('Dev subscriptions use UTC calendar months including leap years', async t =
   }
 });
 
+test('Dev renewals and grace keep the gift intact and ending the simulation releases it immediately', async t => {
+  sandbox(t);
+  t.mock.method(Date, 'now', () => now);
+  for (const end of ['devRefund', 'devReset', 'devExpire']) {
+    const { db, account } = records({ devSubscriptionUntil: expires, devRenewing: true, manualPremiumUntil: expires + 7 * day });
+    account.manualStartedAt = expires;
+    const read = () => getOrCreateAccountAccess(db, uid);
+    for (const action of ['devCancel', 'devRenew', 'devGrace', 'devRenew']) {
+      assert.deepEqual(await simulateSubscription(db, uid, action, now), { ok: true });
+      const access = await read();
+      assert.equal(access.savedOrbitDays, 7);
+      assert.equal(access.premiumUntil, access.subscriptionUntil + 7 * day);
+    }
+    await simulateSubscription(db, uid, end, now);
+    const released = await read();
+    assert.equal(released.savedOrbitDays, undefined);
+    assert.equal(released.premiumUntil, now + 7 * day);
+    assert.equal(await simulateSubscription(db, uid, 'devBuy', now), false);
+  }
+});
+
 test('a paid plan never consumes the Free allowance and the first Free save survives retries and expiry', async () => {
   const { db, account } = records({ trialUntil: now + day });
   const claim = (id, time) => claimWeeklyPlan(db, uid, id, time);
@@ -429,6 +450,86 @@ test('a missed renewal triggers a receipt recheck only until the first post-expi
   await syncSubscription(db, ref, id, { apiKey: 'local', allowSandbox: false, nativeProducts,
     fetcher: async () => Response.json(subscriber(now)) });
   assert.equal((await getOrCreateAccountAccess(db, uid)).recheckSubscription, undefined);
+});
+
+test('saved Orbit days survive a delayed renewal and start once at the actual end of paid access', async t => {
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  const { db, ref, account } = records({ subscriptionUntil: expires, subscriptionStore: 'play_store', renewing: true,
+    manualPremiumUntil: expires + 30 * day });
+  account.manualStartedAt = expires;
+  account.billingCheckedAt = now;
+  const id = await prepareBilling(db, uid);
+  const read = () => getOrCreateAccountAccess(db, uid);
+  const sync = payload => syncSubscription(db, ref, id, { allowSandbox: false, nativeProducts,
+    fetcher: async () => Response.json(payload) });
+  assert.equal((await read()).savedOrbitDays, 30);
+  clock = expires + day;
+  assert.equal((await read()).recheckSubscription, true);
+  const renewal = subscriber(clock, { purchase_date: new Date(expires).toISOString() });
+  const paidUntil = expires + 31 * day;
+  renewal.subscriber.entitlements.premium.expires_date = new Date(paidUntil).toISOString();
+  await sync(renewal);
+  await sync(renewal);
+  await sync(subscriber(now + 1));
+  assert.equal(account.manualStartedAt, paidUntil);
+  const renewed = await read();
+  assert.equal(renewed.savedOrbitDays, 30);
+  assert.equal(renewed.premiumUntil, paidUntil + 30 * day);
+  assert.equal(renewed.renewing, true);
+  assert.equal(renewed.orbitWelcomeId, undefined);
+  renewal.request_date_ms = ++clock;
+  renewal.subscriber.subscriptions.monthly.unsubscribe_detected_at = 'cancelled';
+  await sync(renewal);
+  assert.equal((await read()).renewing, false);
+  assert.equal((await read()).savedOrbitDays, 30);
+  clock = paidUntil;
+  renewal.request_date_ms = clock;
+  await sync(renewal);
+  const released = await read();
+  assert.equal(released.savedOrbitDays, undefined);
+  assert.equal(released.subscriptionUntil, undefined);
+  assert.equal(released.recheckSubscription, undefined);
+  assert.equal(released.premiumUntil, paidUntil + 30 * day);
+  assert.equal(activePremiumUntil(account.entitlements, released.premiumUntil - 1), released.premiumUntil);
+  assert.equal(activePremiumUntil(account.entitlements, released.premiumUntil), 0);
+});
+
+test('a receipt without a purchase date cannot replay gift days after a confirmed lapse', async t => {
+  t.mock.method(Date, 'now', () => now);
+  const start = now - 5 * day;
+  const { db, ref, account } = records({ subscriptionUntil: start, manualPremiumUntil: start + 30 * day });
+  account.manualStartedAt = start;
+  account.billingCheckedAt = start + day;
+  const id = await prepareBilling(db, uid);
+  await syncSubscription(db, ref, id, { allowSandbox: false, nativeProducts, fetcher: async () => Response.json(subscriber(now)) });
+  assert.equal((await getOrCreateAccountAccess(db, uid)).savedOrbitDays, 25);
+  assert.equal(account.entitlements.manualPremiumUntil, expires + 25 * day);
+});
+
+test('an early refund releases the grant once and a new paid term pauses only the unused time', async t => {
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  const { db, ref, account } = records({ subscriptionUntil: expires, manualPremiumUntil: expires + 30 * day });
+  account.manualStartedAt = expires;
+  const id = await prepareBilling(db, uid);
+  const sync = patch => syncSubscription(db, ref, id, { allowSandbox: false, nativeProducts,
+    fetcher: async () => Response.json(subscriber(clock, patch)) });
+  const read = () => getOrCreateAccountAccess(db, uid);
+  await sync({ refunded_at: 'refunded' });
+  clock += day;
+  await sync({ refunded_at: 'refunded' });
+  assert.equal((await read()).premiumUntil, now + 30 * day);
+  assert.equal((await read()).savedOrbitDays, undefined);
+  clock += 2 * day;
+  await sync({ purchase_date: new Date(now + 2 * day).toISOString() });
+  assert.equal((await read()).savedOrbitDays, 28);
+  assert.equal((await read()).premiumUntil, expires + 28 * day);
+  account.entitlements.manualPremiumUntil = 'lifetime';
+  clock += day;
+  await sync({ grace_period_expires_date: new Date(expires + day).toISOString() });
+  assert.equal((await read()).premiumUntil, 'lifetime');
+  assert.equal((await read()).savedOrbitDays, undefined);
 });
 
 test('webhook authenticates before lookup and reconciles both sides of transfers', async () => {

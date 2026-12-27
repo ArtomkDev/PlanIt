@@ -3,56 +3,14 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Camera, Flask } from 'phosphor-react-native';
 import { useScheduleActions, useScheduleData } from '../../context/ScheduleProvider';
 import { createCollegeTestSchedule } from '../../config/development/collegeSchedule';
-import { createUniversityContentSchedule } from '../../config/development/universityContentSchedule';
+import { contentCopy, createUniversityContentSchedule } from '../../config/development/universityContentSchedule';
+import { plannerNow } from '../../utils/plannerClock';
 import SettingsRow from '../ui/SettingsKit/SettingsRow';
-
-const copy = {
-  uk: {
-    college: {
-      title: 'Створити тестовий розклад',
-      description: 'Коледж «Освіта» · 2 тижні · заняття, викладачі та Zoom',
-      note: 'Дати-винятки з Word збережено в нотатках занять. Відлік тижнів — від поточного понеділка.',
-      created: 'Тестовий розклад створено',
-    },
-    content: {
-      title: 'Створити розклад для контенту',
-      description: 'Навчання · Група А · 7 предметів · 16 завдань',
-      note: 'Два тижні загальних предметів, контрастні градієнти, іконки й аудиторії. Завдання прив’язані до найближчих занять.',
-      created: 'Розклад для контенту створено',
-    },
-    contentEn: {
-      title: 'Створити англомовний розклад',
-      description: 'School · Year 10 · 7 subjects · 16 tasks',
-      note: 'Британський шкільний приклад: місцеві імена, назви предметів, кабінети та домашні завдання. Два тижні з іконками й градієнтами.',
-      created: 'Англомовний розклад створено',
-    },
-  },
-  en: {
-    college: {
-      title: 'Create test timetable',
-      description: 'Osvita College · 2 weeks · classes, teachers and Zoom',
-      note: 'Date exceptions from Word are kept in lesson notes. The cycle starts this Monday.',
-      created: 'Test timetable created',
-    },
-    content: {
-      title: 'Create content timetable',
-      description: 'Studies · Group A · 7 subjects · 16 tasks',
-      note: 'Two weeks of general subjects, readable gradients, icons and rooms. Tasks are linked to nearby classes. Sample content is in Ukrainian.',
-      created: 'Content timetable created',
-    },
-    contentEn: {
-      title: 'Create English school timetable',
-      description: 'School · Year 10 · 7 subjects · 16 tasks',
-      note: 'A British school example with local teacher names, classrooms and homework. Two weeks with subject icons and gradients.',
-      created: 'English content timetable created',
-    },
-  },
-};
 
 const presets = [
   { key: 'college', icon: Flask, createSchedule: createCollegeTestSchedule },
   { key: 'content', icon: Camera, createSchedule: createUniversityContentSchedule },
-  { key: 'contentEn', icon: Camera, createSchedule: () => createUniversityContentSchedule(new Date(), 'en') },
+  { key: 'contentEn', icon: Camera, createSchedule: date => createUniversityContentSchedule(date, 'en') },
 ];
 
 export default function CreateTestScheduleButton({ themeColors, onCreated, cardStyle }) {
@@ -60,11 +18,11 @@ export default function CreateTestScheduleButton({ themeColors, onCreated, cardS
   const { addSchedule, setGlobalDraft } = useScheduleActions();
   const createdRef = useRef(new Set());
   const [created, setCreated] = useState([]);
-  const text = copy[lang] || copy.en;
+  const text = contentCopy[lang];
 
   const handleCreate = ({ key, createSchedule }) => {
     if (createdRef.current.has(key)) return;
-    const schedule = createSchedule();
+    const schedule = createSchedule(new Date(plannerNow()));
     createdRef.current.add(key);
     addSchedule(schedule);
     setGlobalDraft(previous => ({ ...previous, currentScheduleId: schedule.id }));

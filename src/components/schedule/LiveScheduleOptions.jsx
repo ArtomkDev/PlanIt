@@ -28,6 +28,7 @@ export default function LiveScheduleOptions({ share, includeTasks, onChange, onF
   const button = (key, onPress) => <AppButton fullWidth label={t(key, lang)} themeColors={themeColors}
     disabled={disabled || !onPress} loading={loading} onPress={onPress} />;
   const request = requireApproval && (access === 'request' || access === 'declined');
+  const identityNotice = share.live ? 'share.collaboration.identity_notice' : 'share.identity_notice';
   const follow = () => onFollow(request ? comment.trim() || undefined : undefined);
   return <View style={{ alignSelf: 'stretch', gap: 12 }}>
     {access === 'signin' ? <>
@@ -39,7 +40,7 @@ export default function LiveScheduleOptions({ share, includeTasks, onChange, onF
       {button('share.check_request', onRefresh)}
     </> : <>
       {access === 'declined' && message('share.request_declined')}
-      {access !== 'owner' && message(access === 'active' ? 'share.live_hint' : 'share.identity_notice')}
+      {access !== 'owner' && message(access === 'active' ? 'share.live_hint' : identityNotice)}
       {allowTasks && <SettingsRow themeColors={themeColors} label={t('share.follow_tasks', lang)}
         disabled={disabled} showCaret={false} accessibilityRole="switch" accessibilityState={{ checked: includeTasks, disabled }}
         aria-checked={includeTasks} onPress={() => onChange(!includeTasks)} rightContentPointerEvents="none"

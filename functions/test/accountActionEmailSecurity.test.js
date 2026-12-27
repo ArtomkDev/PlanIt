@@ -8,6 +8,7 @@ import { accountRef, deliverOrbitWelcome, getOrCreateAccountAccess, ownerRef } f
 import * as refunds from '../src/orbitRefunds.js';
 import * as premium from '../src/premium.js';
 import { handleOwnerAccess, isOwnerSignIn, ownerStage } from '../src/ownerAccess.js';
+import { isCollaborationAction } from '../src/liveSchedules.js';
 import ownerApps from '../src/ownerApps.cjs';
 import { getClientIp, guardAccountRequest, hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS } from '../src/httpUtils.js';
 
@@ -103,6 +104,14 @@ const loadHandlers = ({
     hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS,
     Timestamp: { fromMillis: (millis) => millis },
     FieldValue: { serverTimestamp: () => now },
+    isCollaborationAction,
+    getAppCheck: () => ({
+      verifyToken: async (token, options) => {
+        assert.equal(options.consume, true);
+        if (token === 'invalid') throw new Error('invalid');
+        return { alreadyConsumed: token === 'replayed' };
+      },
+    }),
     liveOperation: async (_db, uid, _body, profile) => ({ uid, ...profile }),
     iosWidgetCloudHandler: () => {},
     accountDeletionHandler: () => {},
@@ -207,6 +216,26 @@ test('live schedule reads, follows and moderation use only verified, unrevoked t
     const result = await signed.invoke('liveSchedules', options);
     assert.deepEqual(result.body, { uid: defaultUser.uid, name: 'Reader' });
     assert.equal(result.headers['Cache-Control'], 'no-store');
+    assert.equal(signed.tokenChecks.at(-1).checkRevoked, true);
+  }
+});
+
+test('live editing, grants and history require a verified session and a single-use App Check token', async () => {
+  for (const action of ['requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
+    'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup']) {
+    const signed = loadHandlers({ tokenClaims: { email_verified: true } });
+    const invoke = (token, authorization = 'Bearer valid-token') => signed.invoke('liveSchedules', {
+      body: { action, uid: 'forged', identity: { uid: 'owner' } }, authorization, headers: { 'x-firebase-appcheck': token },
+    });
+    assert.equal((await invoke('fresh', null)).status, 401);
+    for (const token of [undefined, 'invalid', 'replayed']) {
+      const rejected = await invoke(token);
+      assert.equal(rejected.status, 403);
+      assert.equal(rejected.body.error, 'app_check');
+    }
+    const accepted = await invoke('fresh');
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.identity.uid, defaultUser.uid);
     assert.equal(signed.tokenChecks.at(-1).checkRevoked, true);
   }
 });

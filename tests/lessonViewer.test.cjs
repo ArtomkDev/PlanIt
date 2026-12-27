@@ -24,10 +24,10 @@ function load(relative, mocks = {}) {
 
 async function renderViewer(t, {
   subject = {}, lesson = {}, readOnly = false, nativeOverrides = {}, dialog = { alert: async () => {} },
-  deleteLesson = async () => false, premiumAppearance = false, ...props
+  deleteLesson = async () => false, premiumAppearance = false, landscape, appearance, ...props
 } = {}) {
   const native = {
-    View: 'View', Text: 'Text', TouchableOpacity: 'Button', ScrollView: 'PanelScroll',
+    View: 'View', Text: 'Text', TouchableOpacity: 'Button', ScrollView: 'PanelScroll', Pressable: 'Pressable',
     Platform: { OS: 'ios' },
     StyleSheet: { create: (value) => value, hairlineWidth: 1, absoluteFill: { position: 'absolute' } },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -40,12 +40,13 @@ async function renderViewer(t, {
     'phosphor-react-native': new Proxy({}, { get: (_, name) => name }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20 }) },
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ schedule: { subjects: [{ id: 'subject', name: 'Systems', ...subject }] }, global: {}, lang: 'uk', premiumAppearance }),
+      useScheduleData: () => ({ schedule: { subjects: [{ id: 'subject', name: 'Systems', ...subject }] }, global: { appearance }, lang: 'uk', premiumAppearance }),
       useScheduleActions: () => ({ setScheduleDraft() {} }),
     },
     '../../../context/DayScheduleProvider': { useOptionalDaySchedule: () => null },
     '../../../hooks/useLessonDeletion': { __esModule: true, default: () => deleteLesson },
-    '../../../config/themes': { getColors: () => theme, accentColors: {} },
+    '../../../config/themes': { getColors: () => ({ ...theme, landscape }), accentColors: {} },
+    '../../../components/StudyBackground': { default: 'StudyBackground' },
     '../../../components/ui/GradientBackground': 'GradientBackground',
     '../../../components/ClassPicture': { ClassPictureBackground: 'ClassPictureBackground' },
     '../../../config/subjectIcons': { getIconComponent: () => null },
@@ -85,6 +86,7 @@ async function renderViewer(t, {
     '../../../components/ui/CloseButton': buttonProps => React.createElement('Button', buttonProps),
     '../../../components/ui/MorphingLoader': 'Loader',
     '../../../components/ui/IconButton': { __esModule: true, default: (buttonProps) => React.createElement('Button', buttonProps) },
+    '../../../components/ui/SelectionButton': load('src/components/ui/SelectionButton.jsx', { 'react-native': native }),
     '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../../../utils/haptics': { triggerHaptic() {} },
@@ -117,6 +119,17 @@ async function renderViewer(t, {
     },
   };
 }
+
+test('class details carry the schedule background in both the sheet and the side panel', async t => {
+  for (const presentation of ['sheet', 'panel']) {
+    const viewer = await renderViewer(t, {
+      presentation, landscape: 'frost',
+      appearance: { screenBackgrounds: { schedule: { source: 'own', background: 7, opacity: 0.2 } } },
+    });
+    assert.deepEqual(viewer.root().findByType('StudyBackground').props,
+      { slot: 'schedule', landscape: 'frost', opacity: 0.2, saturation: 1 });
+  }
+});
 
 test('a native link failure is reported without an unhandled promise rejection', async t => {
   const alerts = [], opened = [];
@@ -216,12 +229,56 @@ test('height fits class details up to the safe top inset', async (t) => {
   assert.equal(viewer.sheet().snapPoints[0], compact);
 });
 
+test('all linked tasks can be read and checked in the class sheet and week panel', async t => {
+  const tasks = ['Read', 'Write', 'Prepare', 'Bring the notebook\nand the whole set of drawings'].map((text, index) => (
+    { text, id: String(index), completed: index === 0 }
+  ));
+  for (const presentation of ['sheet', 'panel']) {
+    const toggled = [];
+    const viewer = await renderViewer(t, {
+      presentation, relatedTasks: tasks, onToggleTask: task => toggled.push(task),
+      nativeOverrides: { Platform: { OS: presentation === 'panel' ? 'web' : 'ios' } },
+    });
+    const rows = viewer.root().findAllByType('Pressable').filter(row => row.props.accessibilityRole === 'checkbox');
+    assert.deepEqual(rows.map(row => row.props.accessibilityLabel), tasks.map(task => task.text));
+    assert.deepEqual(rows.map(row => row.props.accessibilityState.checked), [true, false, false, false]);
+    assert.equal(rows[0].findByType('CheckSquare').props.weight, 'fill');
+    assert.equal(rows[3].findByType('Square').props.weight, 'regular');
+    assert.equal(rows[3].findByType('Text').props.numberOfLines, undefined);
+    await act(async () => rows[0].props.onPress());
+    if (presentation === 'panel') {
+      await act(async () => rows[3].props.onKeyDown({ key: ' ', preventDefault() {}, stopPropagation() {} }));
+    } else {
+      await act(async () => rows[3].props.onPress());
+    }
+    assert.deepEqual(toggled, [tasks[0], tasks[3]]);
+  }
+});
+
 test('read-only previews retain navigation but omit editing and deletion', async (t) => {
   for (const presentation of ['sheet', 'panel']) {
-    const viewer = await renderViewer(t, { presentation, readOnly: true, onGoToLesson() {} });
+    const viewer = await renderViewer(t, {
+      presentation, readOnly: true, onGoToLesson() {}, relatedTasks: [{ id: 'task', text: 'Read' }],
+    });
+    const row = viewer.root().findByType('Pressable');
+    assert.equal(row.props.disabled, true);
+    assert.equal(row.props.onPress, undefined);
     assert.ok(viewer.buttons().includes('schedule.lesson_viewer.go_to_lesson'), presentation);
     assert.ok(!viewer.buttons().includes('common.delete'));
     assert.ok(!viewer.buttons().includes('common.edit'));
+  }
+});
+
+test('a live editor can open the class form without owner move and delete controls', async t => {
+  for (const presentation of ['sheet', 'panel']) {
+    const edits = [];
+    const viewer = await renderViewer(t, {
+      presentation, readOnly: true, onEdit: lesson => edits.push(lesson), onMove() {},
+    });
+    assert.ok(!viewer.buttons().includes('common.delete'));
+    assert.ok(!viewer.buttons().includes('schedule.week_grid.move'));
+    await act(async () => viewer.root().findAllByType('Button').find(node => node.props.accessibilityLabel === 'common.edit').props.onPress());
+    assert.equal(edits[0].subjectId, 'subject');
   }
 });
 

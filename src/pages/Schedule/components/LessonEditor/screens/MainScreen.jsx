@@ -1,6 +1,5 @@
 import TabSwitcher from "../../../../../components/ui/TabSwitcher";
-import ClassPicture from '../../../../../components/ClassPicture';
-import { getClassArtwork } from '../../../../../config/classPictures';
+import SubjectAppearance from '../ui/SubjectAppearance';
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View, Text, Platform, TouchableOpacity } from "react-native";
 import TextInput from '../../../../../components/ui/AppTextInput';
@@ -11,11 +10,8 @@ import { dateToTimeString, timeStringToDate } from '../../../../../components/ui
 import SelectionButton from '../../../../../components/ui/SelectionButton';
 import WebTimePicker from '../../../../../components/ui/WebTimePicker';
 import {
-  BookOpen,
   User,
   Link as LinkIcon,
-  Palette,
-  Image as ImageIcon,
   Clock,
   Bell,
   Plus,
@@ -36,12 +32,9 @@ import SettingsRow from "../../../../../components/ui/SettingsKit/SettingsRow";
 import AttachmentManager from "../../../../../components/attachments/AttachmentManager";
 
 import AppButton from "../../../../../components/ui/AppButton";
-import GradientBackground from "../../../../../components/ui/GradientBackground";
 import IconButton from "../../../../../components/ui/IconButton";
-import themes from "../../../../../config/themes";
 import { CONTROL_HEIGHT, RADIUS, SPACE } from "../../../../../config/uiTokens";
 import { getSettingsColumnStyle } from "../../../../../config/layoutMetrics";
-import { getIconComponent } from "../../../../../config/subjectIcons";
 import { useBottomSheetSurface } from "../../../../../context/BottomSheetSurfaceContext";
 import { useTimeFormat } from "../../../../../context/TimeFormatContext";
 import { useScheduleData } from "../../../../../context/ScheduleProvider";
@@ -65,7 +58,7 @@ import {
 } from "../../../../../utils/scheduleTime";
 
 // Common class types, offered as one-tap choices beside the free text.
-const CLASS_TYPE_KEYS = ["lecture", "practice", "lab", "seminar"];
+const CLASS_TYPE_PAIRS = [["lecture", "practice"], ["lab", "seminar"]];
 
 export default function LessonEditorMainScreen({
   themeColors,
@@ -73,12 +66,15 @@ export default function LessonEditorMainScreen({
   split,
   changesBarHeight = 0,
   onDelete,
+  onKeyPress,
   selectedSubjectId,
   currentSubject,
   gradients,
   setActivePicker,
   onDirectEdit,
   onEditSubjectColor,
+  onPickColor,
+  sharedSubject,
   getLabel,
   scopes,
   onScopeChange,
@@ -106,7 +102,6 @@ export default function LessonEditorMainScreen({
   placementDate,
   onDayChange,
   recurrenceSelection,
-  recurrenceSummary,
   onRecurrenceChange,
   scheduleRepeat,
   currentWeekNumber,
@@ -125,7 +120,7 @@ export default function LessonEditorMainScreen({
   enableFileDrop,
 }) {
   const clock = useTimeFormat();
-  const { lang, global, premiumAppearance } = useScheduleData();
+  const { lang, global } = useScheduleData();
   const dialog = useAppDialog();
   const { enableNotifications } = useNotificationAccess();
   const reminderRequestId = useRef(0);
@@ -144,7 +139,6 @@ export default function LessonEditorMainScreen({
     if (scrollOffsetRef?.current) scrollRef.current?.scrollTo({ y: scrollOffsetRef.current, animated: false });
   };
   const [timeChoicesVisible, setTimeChoicesVisible] = useState(false);
-  const [detailsVisible, setDetailsVisible] = useState(false);
   const customTime = instanceData?.timeMode === "custom";
   const [customSubjectReminderMinutes, setCustomSubjectReminderMinutes] = useState(String(CUSTOM_REMINDER_FALLBACK_MINUTES));
 
@@ -343,7 +337,7 @@ export default function LessonEditorMainScreen({
     const row = (onPress, expanded) => (
       <SettingsRow label={label} rightContent={renderTimeValue(value, isTimeModified)}
         onPress={onPress} themeColors={themeColors} icon={Clock}
-        accessibilityLabel={isWeb && value ? `${label}, ${clock.time(value)}` : undefined}
+        accessibilityLabel={value ? `${label}, ${clock.time(value)}` : undefined}
         accessibilityState={expanded === undefined ? undefined : { expanded }} />
     );
     if (isWeb) return (
@@ -352,50 +346,21 @@ export default function LessonEditorMainScreen({
     );
     return (
       <>
-        {row(() => toggleExpand(field))}
+        {row(() => toggleExpand(field), expandedField === field)}
         {expandedField === field && renderTimePicker(field, value)}
       </>
     );
   };
 
-  const renderIconValue = () => {
-    if (!currentSubject.icon) {
-      return <Text style={{ color: themeColors.textColor2, fontSize: 16 }}>{t('schedule.main_screen.none', lang)}</Text>;
-    }
-    const IconCmp = getIconComponent(currentSubject.icon);
-    return IconCmp ? (
-      <IconCmp size={20} color={themeColors.textColor2} weight="regular" />
-    ) : (
-      <Text style={{ color: themeColors.textColor2, fontSize: 16 }}>{t('schedule.main_screen.none', lang)}</Text>
-    );
-  };
-
-  const picture = getClassArtwork(currentSubject, premiumAppearance);
-  const cardGradient = currentSubject?.typeColor === "gradient"
-    ? gradients.find(item => item.id === currentSubject?.colorGradient) : null;
-  const cardColor = themes.accentColors[currentSubject?.color] || currentSubject?.color || themes.accentColors.grey;
   const scrollContent = [styles.scrollContent, getSettingsColumnStyle(split), {
     paddingBottom: footerInset ? footerInset + SPACE.lg : Math.max(SPACE.xl, insets.bottom + SPACE.lg),
   }];
   const scrollStyle = [styles.content, footerInset > 0 && { marginBottom: -footerInset }];
   const scrollIndicatorInsets = footerInset ? { bottom: footerInset } : undefined;
+  const showScope = isEditing || sharedSubject;
   const subjectSettings = (
-    <SettingsGroup
-      title={t('common.subject', lang)}
-      themeColors={themeColors}
-      actionLabel={selectedSubjectId ? t('common.change', lang) : undefined}
-      onAction={selectedSubjectId ? () => setActivePicker("subject") : undefined}
-    >
-      <SettingsRow
-        label={t('common.subject_name', lang)}
-        valuePosition="below"
-        value={safeGetLabel("subject", selectedSubjectId) || t('schedule.lesson_editor.not_selected', lang)}
-        onPress={() => setActivePicker("subject")}
-        themeColors={themeColors}
-        icon={BookOpen}
-      />
-      {isEditing && <Text style={{ padding: 12, fontSize: 13, lineHeight: 19, color: themeColors.textColor2 }}>{t('schedule.scope.subject_hint', lang)}</Text>}
-    </SettingsGroup>
+    <SubjectAppearance subject={currentSubject} gradients={gradients} shared={showScope}
+      themeColors={themeColors} openPicker={setActivePicker} onEditBackground={onEditSubjectColor} onPickColor={onPickColor} />
   );
   const deleteSettings = onDelete && (
     <SettingsGroup title={t('settings.sections.danger_zone', lang)} themeColors={themeColors}>
@@ -404,36 +369,19 @@ export default function LessonEditorMainScreen({
     </SettingsGroup>
   );
 
-  if (!selectedSubjectId) {
-    return (
-      <SheetScrollView
-        underHeader
-        style={scrollStyle}
-        scrollIndicatorInsets={scrollIndicatorInsets}
-        contentContainerStyle={scrollContent}
-        keyboardShouldPersistTaps="handled"
-        nestedScrollEnabled
-        bounces={false}
-        overScrollMode="never"
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.introduction}>
-          <BookOpen size={36} color={themeColors.accentTextColor} />
-          <Text style={[styles.introTitle, { color: themeColors.textColor }]}>{t('schedule.lesson_editor.start_with_subject', lang)}</Text>
-          <Text style={[styles.introText, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.start_with_subject_hint', lang)}</Text>
-        </View>
-        {subjectSettings}
-        {deleteSettings}
-      </SheetScrollView>
-    );
-  }
-
   const { array: teachersArr } = getArrayData("teachers", "people");
   const { array: linksArr } = getArrayData("links", "materials");
 
   const SlotSelectedIcon = multipleSlots ? CheckSquare : RadioButton;
   const SlotIcon = multipleSlots ? Square : CircleIcon;
 
+  const slotLabel = selectedSlotNumbers.length > 1
+    ? t('schedule.lesson_editor.selected_slots', lang, { count: selectedSlotNumbers.length })
+    : selectedSlotNumbers.length ? t('schedule.lesson_editor.slot_number', lang, { number: selectedSlotNumbers[0] })
+      : t('schedule.lesson_editor.slot_choose_or_add', lang);
+  const slotTime = selectedSlotNumbers.length > 1
+    ? [...selectedSlotNumbers].sort((a, b) => a - b).join(', ')
+    : clock.range(currentStart, currentEnd);
   const timeSettings = (
     <>
       <SettingsGroup
@@ -448,8 +396,8 @@ export default function LessonEditorMainScreen({
           <WeekdayChoice date={placementDate} onChange={onDayChange} label={t('schedule.lesson_editor.day', lang)}
             themeColors={themeColors} lang={lang} style={styles.dayChoice} />
         )}
-        <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>
-          <TabSwitcher themeColors={themeColors} activeTab={customTime ? 'custom' : 'default'}
+        <View style={styles.timeMode}>
+          <TabSwitcher themeColors={themeColors} style={styles.timeTabs} activeTab={customTime ? 'custom' : 'default'}
             tabs={[{ id: 'default', label: t('schedule.lesson_editor.time_default', lang) }, { id: 'custom', label: t('schedule.lesson_editor.time_custom', lang) }]}
             onTabPress={mode => {
               onTimeModeChange(mode === 'custom' ? 'custom' : 'slot');
@@ -466,12 +414,8 @@ export default function LessonEditorMainScreen({
           </Text>
         </View>
         </View> : <>
-          <SettingsRow label={selectedSlotNumbers.length > 1
-            ? t('schedule.lesson_editor.selected_slots', lang, { count: selectedSlotNumbers.length })
-            : selectedSlotNumbers.length ? t('schedule.lesson_editor.slot_number', lang, { number: selectedSlotNumbers[0] }) : t('schedule.lesson_editor.slot_choose_or_add', lang)}
-            accessibilityLabel={t('schedule.lesson_editor.choose_time', lang)}
-            valuePosition="below"
-            value={selectedSlotNumbers.length > 1 ? [...selectedSlotNumbers].sort((a, b) => a - b).join(', ') : clock.range(currentStart, currentEnd) || '—'} icon={Clock} themeColors={themeColors}
+          <SettingsRow label={slotLabel} value={slotTime} valuePosition="below" icon={Clock} themeColors={themeColors}
+            accessibilityLabel={[t('schedule.lesson_editor.choose_time', lang), slotLabel, slotTime].filter(Boolean).join(', ')}
             onPress={() => setTimeChoicesVisible(value => !value)} accessibilityState={{ expanded: timeChoicesVisible }} aria-expanded={timeChoicesVisible} />
           {timeChoicesVisible && <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 4 }}>
           {timeSlots.length > 0 && timeSlots.every((slot) => slot.occupied) && (
@@ -552,7 +496,7 @@ export default function LessonEditorMainScreen({
         <SettingsRow
           label={t('schedule.lesson_editor.repeat_label', lang)}
           valuePosition="below"
-          value={recurrenceSummary || recurrenceValue}
+          value={recurrenceValue}
           onPress={repeatCount > 1 ? () => toggleExpand("recurrence") : undefined}
           themeColors={themeColors}
           icon={CalendarDots}
@@ -639,13 +583,12 @@ export default function LessonEditorMainScreen({
 
   const locationSettings = (
     <SettingsGroup themeColors={themeColors} title={t('schedule.main_screen.location', lang)}
-      showScopeToggle={isEditing} scope={scopes.location} onScopeChange={scope => onScopeChange('location', scope)}>
+      showScopeToggle={showScope} scope={scopes.location} onScopeChange={scope => onScopeChange('location', scope)}>
       <View style={styles.locationFields}>
         {['building', 'room'].map(field => (
           <View key={field} style={styles.locationField}>
             <Text style={[styles.locationLabel, { color: themeColors.textColor2 }]}>{t(`common.${field}`, lang)}</Text>
-            <TextInput accessibilityLabel={t(`common.${field}`, lang)}
-              valuePosition="below"
+            <TextInput accessibilityLabel={t(`common.${field}`, lang)} onKeyPress={onKeyPress}
               value={getScopedValue(field, 'location') || ''}
               onChangeText={value => onScopedFieldChange(field, 'location', value)} autoCorrect={false}
               placeholder={t(`schedule.lesson_editor.placeholder_${field}`, lang)} placeholderTextColor={themeColors.textColor3}
@@ -660,12 +603,12 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('common.class_type', lang)}
-      showScopeToggle={isEditing} scope={scopes.type} onScopeChange={(scope) => onScopeChange('type', scope)}
+      showScopeToggle={showScope} scope={scopes.type} onScopeChange={(scope) => onScopeChange('type', scope)}
     >
       <View>
         <TextInput
           accessibilityLabel={t('common.class_type', lang)}
-          valuePosition="below"
+          onKeyPress={onKeyPress}
           value={getScopedValue('type', 'type') || ''}
           onChangeText={value => onScopedFieldChange('type', 'type', value)}
           autoCorrect={false}
@@ -674,22 +617,26 @@ export default function LessonEditorMainScreen({
           style={[styles.fieldInput, styles.typeInput, { backgroundColor: themeColors.backgroundColor, borderColor: themeColors.borderColor }]}
         />
         <View style={[styles.reminderChoiceGrid, styles.typeChoices]}>
-          {CLASS_TYPE_KEYS.map((key) => {
-            const label = t(`schedule.lesson_types.${key}`, lang);
-            const selected = (getScopedValue('type', 'type') || '') === label;
-            return (
-              <SelectionButton key={key} accessibilityRole="radio" accessibilityLabel={label}
-                accessibilityState={{ checked: selected }} aria-checked={selected}
-                onPress={() => { triggerHaptic("selection"); onScopedFieldChange('type', 'type', selected ? '' : label); }}
-                style={[styles.reminderChoice, iosSettings && styles.typeChoice, {
-                  backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor,
-                  borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
-                }]}>
-                <Text style={[styles.reminderChoiceText, styles.typeChoiceLabel,
-                  { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>{label}</Text>
-              </SelectionButton>
-            );
-          })}
+          {CLASS_TYPE_PAIRS.map(pair => (
+            <View key={pair[0]} style={styles.typePair}>
+              {pair.map(key => {
+                const label = t(`schedule.lesson_types.${key}`, lang);
+                const selected = (getScopedValue('type', 'type') || '') === label;
+                return (
+                  <SelectionButton key={key} accessibilityRole="radio" accessibilityLabel={label}
+                    accessibilityState={{ checked: selected }} aria-checked={selected}
+                    onPress={() => { triggerHaptic("selection"); onScopedFieldChange('type', 'type', selected ? '' : label); }}
+                    style={[styles.reminderChoice, styles.typeChoice, {
+                      backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor,
+                      borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
+                    }]}>
+                    <Text style={[styles.reminderChoiceText, styles.typeChoiceLabel,
+                      { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>{label}</Text>
+                  </SelectionButton>
+                );
+              })}
+            </View>
+          ))}
         </View>
       </View>
     </SettingsGroup>
@@ -699,7 +646,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.people', lang)}
-      showScopeToggle={isEditing} scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={!iosSettings && teachersArr.length ? () => setActivePicker('teacher', teachersArr.length) : undefined}
+      showScopeToggle={showScope} scope={scopes.people} onScopeChange={(scope) => onScopeChange('people', scope)} onAdd={!iosSettings && teachersArr.length ? () => setActivePicker('teacher', teachersArr.length) : undefined}
     >
       {teachersArr.length === 0 && !iosSettings ? (
          <AppButton
@@ -746,7 +693,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.materials', lang)}
-      showScopeToggle={isEditing} scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={!iosSettings && linksArr.length ? () => setActivePicker('link', linksArr.length) : undefined}
+      showScopeToggle={showScope} scope={scopes.materials} onScopeChange={(scope) => onScopeChange('materials', scope)} onAdd={!iosSettings && linksArr.length ? () => setActivePicker('link', linksArr.length) : undefined}
     >
       {linksArr.length === 0 && !iosSettings ? (
          <AppButton
@@ -793,7 +740,7 @@ export default function LessonEditorMainScreen({
     <SettingsGroup
       themeColors={themeColors}
       title={t('attachments.title', lang)}
-      showScopeToggle={isEditing} scope={scopes.attachments} onScopeChange={(scope) => onScopeChange('attachments', scope)}
+      showScopeToggle={showScope} scope={scopes.attachments} onScopeChange={(scope) => onScopeChange('attachments', scope)}
     >
       <AttachmentManager
         enableFileDrop={enableFileDrop}
@@ -811,117 +758,80 @@ export default function LessonEditorMainScreen({
         lang={lang}
       />
     </SettingsGroup>
-
   );
 
-  const preferencesSettings = (
-    <>
-      <SettingsGroup
-        themeColors={themeColors}
-        title={t('schedule.reminders.title', lang)}
-      >
-        <SettingsRow
-          label={t('schedule.reminders.mode', lang)}
-          valuePosition="below"
-          value={formatSubjectReminderValue()}
-          onPress={() => toggleExpand("reminder")}
-          accessibilityState={{ expanded: expandedField === "reminder" }}
-          themeColors={themeColors}
-          icon={Bell}
-        />
-
-        {expandedField === "reminder" && (
-          <View style={styles.reminderOptions}>
-            <View style={styles.reminderChoiceGrid}>
-              {[
-                { id: "default", label: t('schedule.reminders.default', lang) },
-                { id: "off", label: t('schedule.reminders.off', lang) },
-                ...REMINDER_PRESET_MINUTES.map((minutesBefore) => ({
-                  id: String(minutesBefore),
-                  label: `${minutesBefore} ${t('schedule.main_screen.minutes', lang)}`,
-                })),
-                { id: "custom", label: t('common.custom', lang) },
-              ].map((option) => {
-                const selected = reminderSelectionId === option.id;
-                return (
-                  <SelectionButton
-                    key={option.id}
-                    style={[
-                      styles.reminderChoice,
-                      {
-                        backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor,
-                        borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
-                      },
-                    ]}
-                    onPress={() => handleSubjectReminderSelection(option.id)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={option.label}
-                    accessibilityState={{ selected, checked: selected }} aria-selected={selected} aria-checked={selected}
-                  >
-                    <Text style={[styles.reminderChoiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>
-                      {option.label}
-                    </Text>
-                  </SelectionButton>
-                );
-              })}
-            </View>
-
-            {reminderSelectionId === "custom" && (
-              <View style={[styles.reminderInputWrapper, { backgroundColor: themeColors.backgroundColor, borderColor: themeColors.accentColor }]}>
-                <TextInput
-                  style={[styles.reminderInput, { color: themeColors.textColor }]}
-                  accessibilityLabel={t('schedule.reminders.custom_placeholder', lang)}
-                  value={customSubjectReminderMinutes}
-                  onChangeText={handleSubjectCustomReminderChange}
-                  placeholder={t('schedule.reminders.custom_placeholder', lang)}
-                  placeholderTextColor={themeColors.textColor2}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  returnKeyType="done"
-                />
-                <Text style={[styles.inputSuffix, { color: themeColors.textColor2 }]}>
-                  {t('schedule.main_screen.minutes', lang)}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-      </SettingsGroup>
-
-      <SettingsGroup
-        themeColors={themeColors}
-        title={t("settings.sections.appearance", lang)}
-      >
-        <SettingsRow
-          label={t('common.card_color', lang)}
-          rightContent={<GradientBackground gradient={cardGradient} fallbackColor={cardColor} style={styles.colorPreview}>
-            {picture && <ClassPicture picture={picture} ratio={1} />}
-          </GradientBackground>}
-          onPress={onEditSubjectColor}
-          themeColors={themeColors}
-          icon={Palette}
-        />
-        <SettingsRow
-          label={t('schedule.main_screen.subject_icon', lang)}
-          rightContent={renderIconValue()}
-          onPress={() => setActivePicker("icon")}
-          themeColors={themeColors}
-          icon={ImageIcon}
-        />
-      </SettingsGroup>
-    </>
-  );
-
-  const additionalDetails = (
-    <SettingsGroup themeColors={themeColors}>
+  const reminderSettings = (
+    <SettingsGroup
+      themeColors={themeColors}
+      title={t('schedule.lesson_editor.scope_global', lang)}
+    >
       <SettingsRow
-        label={t('schedule.lesson_editor.additional_details', lang)}
-        desc={t('schedule.lesson_editor.additional_details_hint', lang)}
+        label={t('schedule.reminders.mode', lang)}
+        valuePosition="below"
+        value={formatSubjectReminderValue()}
+        onPress={() => toggleExpand("reminder")}
+        accessibilityState={{ expanded: expandedField === "reminder" }}
         themeColors={themeColors}
-        onPress={() => setDetailsVisible(value => !value)}
-        accessibilityState={{ expanded: detailsVisible }}
-        aria-expanded={detailsVisible}
+        icon={Bell}
       />
+
+      {expandedField === "reminder" && (
+        <View style={styles.reminderOptions}>
+          <View style={styles.reminderChoiceGrid}>
+            {[
+              { id: "default", label: t('schedule.reminders.default', lang) },
+              { id: "off", label: t('schedule.reminders.off', lang) },
+              ...REMINDER_PRESET_MINUTES.map((minutesBefore) => ({
+                id: String(minutesBefore),
+                label: `${minutesBefore} ${t('schedule.main_screen.minutes', lang)}`,
+              })),
+              { id: "custom", label: t('common.custom', lang) },
+            ].map((option) => {
+              const selected = reminderSelectionId === option.id;
+              return (
+                <SelectionButton
+                  key={option.id}
+                  style={[
+                    styles.reminderChoice,
+                    {
+                      backgroundColor: selected ? themeColors.accentColor : themeColors.backgroundColor,
+                      borderColor: selected ? themeColors.accentColor : themeColors.borderColor,
+                    },
+                  ]}
+                  onPress={() => handleSubjectReminderSelection(option.id)}
+                  accessibilityRole="radio"
+                  accessibilityLabel={option.label}
+                  accessibilityState={{ selected, checked: selected }} aria-selected={selected} aria-checked={selected}
+                >
+                  <Text style={[styles.reminderChoiceText, { color: selected ? themeColors.textOnAccent : themeColors.textColor }]}>
+                    {option.label}
+                  </Text>
+                </SelectionButton>
+              );
+            })}
+          </View>
+
+          {reminderSelectionId === "custom" && (
+            <View style={[styles.reminderInputWrapper, { backgroundColor: themeColors.backgroundColor, borderColor: themeColors.accentColor }]}>
+              <TextInput
+                style={[styles.reminderInput, { color: themeColors.textColor }]}
+                accessibilityLabel={t('schedule.reminders.custom_placeholder', lang)}
+                value={customSubjectReminderMinutes}
+                onChangeText={handleSubjectCustomReminderChange}
+                placeholder={t('schedule.reminders.custom_placeholder', lang)}
+                placeholderTextColor={themeColors.textColor2}
+                keyboardType="number-pad"
+                onKeyPress={onKeyPress}
+                maxLength={4}
+                returnKeyType="done"
+              />
+              <Text style={[styles.inputSuffix, { color: themeColors.textColor2 }]}>
+                {t('schedule.main_screen.minutes', lang)}
+              </Text>
+            </View>
+          )}
+        </View>
+      )}
     </SettingsGroup>
   );
 
@@ -942,17 +852,19 @@ export default function LessonEditorMainScreen({
       onContentSizeChange={restoreScroll}
       scrollEventThrottle={32}
     >
-      {split ? (
+      {!selectedSubjectId ? timeSettings : split ? (
         <View style={styles.columnsRow}>
           <View style={styles.column}>
             {subjectSettings}
             {typeSettings}
             {peopleSettings}
+            {materialsSettings}
           </View>
           <View style={styles.column}>
             {timeSettings}
             {locationSettings}
-            {materialsSettings}
+            {reminderSettings}
+            {attachmentSettings}
           </View>
         </View>
       ) : (
@@ -961,40 +873,29 @@ export default function LessonEditorMainScreen({
           {timeSettings}
           {typeSettings}
           {locationSettings}
+          {reminderSettings}
           {peopleSettings}
           {materialsSettings}
+          {attachmentSettings}
         </View>
       )}
-      {additionalDetails}
-      {detailsVisible && (split ? (
-        <View style={styles.columnsRow}>
-          <View style={styles.column}>{attachmentSettings}</View>
-          <View style={styles.column}>{preferencesSettings}</View>
-        </View>
-      ) : (
-        <View>
-          {attachmentSettings}
-          {preferencesSettings}
-        </View>
-      ))}
       {deleteSettings}
     </SheetScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  dayChoice: { paddingHorizontal: 12, paddingTop: 12 },
+  dayChoice: { paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, gap: SPACE.xs },
+  timeMode: { padding: SPACE.sm },
+  timeTabs: { marginBottom: 0 },
   slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 12 },
-  slotOption: { flexBasis: '45%', flexGrow: 1, minWidth: 0, borderWidth: 1, borderRadius: 12 },
+  slotOption: { flexBasis: '45%', flexGrow: 1, minWidth: 148, borderWidth: 1, borderRadius: 12 },
   slotSelect: { minHeight: 64, padding: 10, gap: 4 },
   slotChoiceHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 26 },
   slotEdit: { position: 'absolute', top: 0, right: 0 },
   addSlot: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, borderWidth: 1, borderRadius: 12 },
   slotHint: { fontSize: 13, lineHeight: 18, paddingVertical: 4 },
   content: { flex: 1 },
-  introduction: { alignItems: 'center', padding: 24, gap: 12, marginBottom: 16 },
-  introTitle: { fontSize: 21, lineHeight: 28, fontWeight: '600', textAlign: 'center' },
-  introText: { fontSize: 15, lineHeight: 22, textAlign: 'center' },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 16,
@@ -1007,7 +908,8 @@ const styles = StyleSheet.create({
   fieldInput: { minHeight: 48, borderWidth: 1, borderRadius: RADIUS.control, paddingHorizontal: 12, fontSize: 16 },
   typeInput: { margin: 12 },
   typeChoices: { paddingHorizontal: 12, paddingBottom: 12 },
-  typeChoice: { flexBasis: '46%', flexGrow: 1, paddingVertical: 8 },
+  typePair: { flexDirection: 'row', flexBasis: 216, flexGrow: 1, gap: SPACE.sm },
+  typeChoice: { flex: 1, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs },
   typeChoiceLabel: { textAlign: 'center' },
   recurrenceHelp: {
     fontSize: 13,
@@ -1074,12 +976,6 @@ const styles = StyleSheet.create({
   durationText: {
     fontSize: 16,
     fontWeight: '600',
-  },
-  colorPreview: {
-    overflow: "hidden",
-    width: 34,
-    height: 34,
-    borderRadius: 8,
   },
   emptyAction: { margin: SPACE.sm },
 });

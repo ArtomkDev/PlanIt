@@ -18,6 +18,7 @@ import {
   ArrowUpRight,
   DownloadSimple,
   CheckSquare,
+  Square,
   Plus,
   Paperclip,
   ShareNetwork,
@@ -45,6 +46,7 @@ import {
   getTeacherContactTypeMeta,
 } from "../../../config/contactTypes";
 import { t } from "../../../utils/i18n";
+import { resolveStudyBackground } from "../../../utils/studyBackground";
 import { formatLessonLocation } from "../../../utils/scheduleDisplay";
 import {
   getLinkOpenUrl,
@@ -56,6 +58,7 @@ import { buildScheduleSlots, getLessonSlotNumber, calculateScheduleWeek, getSche
 import BottomSheet, { SheetScrollView } from "../../../components/ui/BottomSheet";
 import AppButton from "../../../components/ui/AppButton";
 import IconButton from "../../../components/ui/IconButton";
+import SelectionButton from "../../../components/ui/SelectionButton";
 import MorphingLoader from "../../../components/ui/MorphingLoader";
 import SidePanel from "../../../components/ui/SidePanel";
 import { TYPE } from "../../../config/uiTokens";
@@ -109,6 +112,7 @@ function LessonViewerContent({
   onEdit,
   onMove,
   onAddTask,
+  onToggleTask,
   onGoToLesson,
 }) {
   const clock = useTimeFormat();
@@ -131,6 +135,8 @@ function LessonViewerContent({
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
+  const background = resolveStudyBackground(global?.appearance, 'schedule', themeColors.landscape);
+  const Background = background ? require('../../../components/StudyBackground').default : null;
   const viewerSchedule = sourceSchedule || schedule;
   const currentDate = sourceDate || daySchedule?.currentDate || new Date();
   const getDayIndex = daySchedule?.getDayIndex || getScheduleDayIndex;
@@ -187,7 +193,7 @@ function LessonViewerContent({
   const actionForeground = getReadableForeground(themeColors.accentColor);
   const headerControlColor = colorWithAlpha(headerForeground, 0.14);
   const hasPrimaryAction = !!(onAddTask || onGoToLesson);
-  const hasFooter = hasPrimaryAction || !readOnly;
+  const hasFooter = hasPrimaryAction || !!onEdit || !readOnly;
   const maxSheetHeight = getSheetUsableHeight(height, insets.top);
   const measuredHeight = SHEET_HANDLE_HEIGHT + headerHeight + contentHeight + (hasFooter ? footerHeight : 0);
   const sheetHeight = headerHeight && contentHeight && (!hasFooter || footerHeight)
@@ -284,7 +290,6 @@ function LessonViewerContent({
     onClose?.();
   };
 
-  const visibleRelatedTasks = Array.isArray(relatedTasks) ? relatedTasks.slice(0, 3) : [];
   const subjectName = fullSubject.name || t('common.untitled', lang);
   const subjectIcon = MainIcon && (
     <View style={[styles.subjectIcon, { backgroundColor: headerControlColor }]}>
@@ -317,8 +322,8 @@ function LessonViewerContent({
       headerForeground,
       onClose: handleClose,
       closeAccessibilityLabel: t('common.close', lang),
-      closeShortcut: readOnly ? undefined : 'Esc',
-      footer: readOnly ? !!onGoToLesson && (
+      closeShortcut: readOnly && !onEdit ? undefined : 'Esc',
+      footer: readOnly && !onEdit ? !!onGoToLesson && (
         <AppButton label={t('schedule.lesson_viewer.go_to_lesson', lang)} themeColors={themeColors} onPress={goToLesson}
           style={styles.panelAction} />
       ) : (
@@ -327,12 +332,12 @@ function LessonViewerContent({
             <AppButton label={t('common.edit', lang)} themeColors={themeColors} shortcut="E" onPress={editLesson}
               style={styles.panelAction} />
           )}
-          {!!onMove && (
+          {!readOnly && !!onMove && (
             <AppButton label={t('schedule.lesson_viewer.move', lang)} accessibilityLabel={t('schedule.week_grid.move', lang)}
               variant="secondary" themeColors={themeColors} onPress={onMove} style={styles.panelAction} />
           )}
-          <IconButton icon={Trash} iconWeight="bold" themeColors={themeColors} accessibilityLabel={t('common.delete', lang)}
-            onPress={handleDelete} iconColor={themeColors.dangerColor} style={{ backgroundColor: themeColors.dangerSoft }} />
+          {!readOnly && <IconButton icon={Trash} iconWeight="bold" themeColors={themeColors} accessibilityLabel={t('common.delete', lang)}
+            onPress={handleDelete} iconColor={themeColors.dangerColor} style={{ backgroundColor: themeColors.dangerSoft }} />}
         </>
       ),
       bottomInset: insets.bottom,
@@ -394,6 +399,7 @@ function LessonViewerContent({
       )}
       accessibilityLabel={subjectName}
     >
+          {Background && <Background {...background} />}
           <ContentScroll
             style={styles.contentScroll}
             contentContainerStyle={[
@@ -611,39 +617,39 @@ function LessonViewerContent({
               </View>
             )}
 
-            {(visibleRelatedTasks.length > 0 || (isPanel && !!onAddTask)) && (
+            {(relatedTasks.length > 0 || (isPanel && !!onAddTask)) && (
               <View style={styles.section}>
                 <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>
                   {t('schedule.lesson_viewer.related_tasks', lang)}
                 </Text>
-                {visibleRelatedTasks.map((task, index) => (
-                  <View
-                    key={task?.id || index}
-                    style={[styles.rowCard, { backgroundColor: themeColors.backgroundColor2 }]}
-                  >
-                    <View style={[styles.rowIcon, { backgroundColor: themeColors.backgroundColor3 }]}>
-                      <CheckSquare
-                        size={18}
-                        color={task?.completed ? themeColors.accentTextColor : themeColors.textColor}
-                        weight={task?.completed ? "fill" : "regular"}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={[
-                          styles.rowTitle,
-                          {
-                            color: themeColors.textColor,
-                            textDecorationLine: task?.completed ? "line-through" : "none",
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {task?.text || t('tasks.empty_text', lang)}
+                {relatedTasks.map((task, index) => {
+                  const completed = !!task.completed;
+                  const Icon = completed ? CheckSquare : Square;
+                  const title = task.text || t('tasks.empty_text', lang);
+                  const canToggle = !!onToggleTask && !!task.id;
+                  return (
+                    <SelectionButton
+                      key={task.id || index}
+                      accessibilityLabel={title}
+                      accessibilityState={{ checked: completed, disabled: !canToggle }}
+                      aria-checked={completed}
+                      disabled={!canToggle}
+                      onPress={canToggle ? () => onToggleTask(task) : undefined}
+                      style={[styles.rowCard, { backgroundColor: themeColors.backgroundColor2 }]}
+                    >
+                      <View style={[styles.rowIcon, { backgroundColor: themeColors.backgroundColor3 }]}>
+                        <Icon size={22} color={completed ? themeColors.accentTextColor : themeColors.textColor2}
+                          weight={completed ? "fill" : "regular"} />
+                      </View>
+                      <Text style={[styles.rowContent, styles.rowTitle, {
+                        color: completed ? themeColors.textColor2 : themeColors.textColor,
+                        textDecorationLine: completed ? "line-through" : "none",
+                      }]}>
+                        {title}
                       </Text>
-                    </View>
-                  </View>
-                ))}
+                    </SelectionButton>
+                  );
+                })}
                 {isPanel && !!onAddTask && (
                   <TouchableOpacity
                     accessibilityRole="button"
@@ -708,7 +714,7 @@ function LessonViewerContent({
               </TouchableOpacity>
             )}
 
-            {!readOnly && !!onEdit && (
+            {!!onEdit && (
             <TouchableOpacity
                 style={[
                   styles.actionButton,

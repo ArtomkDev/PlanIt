@@ -564,3 +564,130 @@ test('a copy repeats like its class, also after that class is gone, and its week
   assert.equal(below.slotDurations.length, 5, 'a slot below the last one is added with it');
   assert.equal(moves.pasteLessonCopy(schedule, mathCopy, wednesday, { startTime: '11:00', endTime: '10:00' }, 'copy'), schedule);
 });
+
+async function renderLiveEditor(t, { date = new Date(2026, 10, 2), lesson, changes, confirm, send } = {}) {
+  const source = { ...makeSchedule(), id: 'group', liveCode: 'LIVE', version: 1, sourceVersion: 10, editAccess: 'editor', ...changes };
+  const submitted = [], closed = [];
+  const dialog = { confirm };
+  const Component = load('src/pages/Schedule/components/LiveClassEditor.jsx', {
+    ...mocks,
+    '../../../context/AppDialogContext': { useAppDialog: () => dialog },
+    '../../../components/ui/AppTextInput': 'Input',
+  }).default;
+  const draft = { date, liveSchedule: source, lesson: lesson || time.prepareScheduleDays(source)(date).cards[0] };
+  const element = (schedule = source) => React.createElement(Component, {
+    draft, schedule, themeColors, lang: 'en', onClose: () => closed.push(true),
+    onSubmit: (original, operation) => {
+      assert.equal(original, source);
+      submitted.push(operation);
+      return send?.(operation);
+    },
+  });
+  let tree;
+  await act(async () => { tree = create(element()); });
+  t.after(async () => act(async () => tree.unmount()));
+  const find = (type, label) => tree.root.findAllByType(type).find(node => node.props.label === label)?.props;
+  return {
+    source, submitted, closed, tree,
+    update: async patch => act(async () => tree.update(element({ ...source, ...patch }))),
+    row: label => find('Row', label),
+    button: label => find('Button', label),
+    input: label => find('Row', label).rightContent.props,
+    time: label => find('WebTimePicker', label),
+    alert: () => tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'alert')?.props.children,
+  };
+}
+
+test('a live class addition uses the chosen slot and subject, and validates the time before sending', async t => {
+  const form = await renderLiveEditor(t, { lesson: { index: null, subjectId: null, slotNumber: 2 } });
+  assert.equal(form.button('Add for everyone').disabled, true);
+  assert.equal(form.time(tr('schedule.main_screen.start_time')).value, '09:25');
+  await act(async () => form.row('Math').onPress());
+  assert.equal(form.button('Add for everyone').disabled, false);
+  const changeEnd = value => act(async () => form.time(tr('schedule.main_screen.end_time')).onChange(value));
+  await changeEnd('09:20');
+  assert.equal(form.button('Add for everyone').disabled, true);
+  await changeEnd('10:00');
+  const changeStart = value => act(async () => form.time(tr('schedule.main_screen.start_time')).onChange(value));
+  await changeStart('09:00');
+  assert.equal(form.button('Add for everyone').disabled, true);
+  assert.equal(form.alert(), tr('task_assistant.class_conflict'));
+  await changeStart('09:25');
+  await act(async () => form.input('Room').onChangeText(' 12 '));
+  await act(async () => { form.button('Add for everyone').onPress(); form.button('Add for everyone').onPress(); });
+  assert.deepEqual(form.submitted, [{ action: 'addClass', dayIndex: 0, week: 1,
+    values: { subjectId: 'math', room: '12', startTime: '09:25', endTime: '10:00' } }]);
+  assert.deepEqual(form.closed, [true]);
+  assert.equal(form.source.schedule[0].week1.length, 1, 'the form leaves the local grid untouched');
+});
+
+test('live edits send only changed fields on the original date override, with paired custom times', async t => {
+  const original = { subjectId: 'math', startTime: '11:00', endTime: '12:00', room: '5', type: 'Lecture' };
+  const form = await renderLiveEditor(t, {
+    date: new Date(2026, 10, 10),
+    changes: { dateLessons: [{ date: '2026-11-10', lessons: [original] }] },
+  });
+  assert.equal(form.button('Save for everyone').disabled, true);
+  assert.equal(form.input('Room').value, '5');
+  await act(async () => form.input('Room').onChangeText(''));
+  await act(async () => form.time(tr('schedule.main_screen.start_time')).onChange('11:20'));
+  await act(async () => form.button('Save for everyone').onPress());
+  assert.deepEqual(form.submitted, [{ action: 'updateClass', dayIndex: 1, week: 2, date: '2026-11-10', index: 0,
+    values: { room: '', startTime: '11:20', endTime: '12:00' } }]);
+  assert.equal(original.room, '5');
+});
+
+test('live deletion needs confirmation and a protected class remains editable after rejection', async t => {
+  let confirmed = false;
+  const form = await renderLiveEditor(t, {
+    confirm: async options => {
+      assert.equal(options.destructive, true);
+      assert.match(options.title, /Math/);
+      return confirmed;
+    },
+    send: async operation => { if (operation.action === 'deleteClass') throw new Error('protected_class'); },
+  });
+  await act(async () => form.button('Delete class').onPress());
+  assert.deepEqual(form.submitted, []);
+  confirmed = true;
+  await act(async () => form.button('Delete class').onPress());
+  assert.deepEqual(form.submitted, [{ action: 'deleteClass', dayIndex: 0, week: 1, index: 0 }]);
+  assert.equal(form.alert(), tr('schedule.live_edit.protected_class'));
+  assert.deepEqual(form.closed, []);
+  await act(async () => form.input('Building').onChangeText('A'));
+  await act(async () => form.button('Save for everyone').onPress());
+  assert.deepEqual(form.submitted[1].values, { building: 'A' });
+});
+
+test('a revision arriving during confirmation cancels live deletion and blocks stale saves', async t => {
+  let resolve;
+  const form = await renderLiveEditor(t, { confirm: () => new Promise(done => { resolve = done; }) });
+  await act(async () => { form.button('Delete class').onPress(); });
+  await form.update({ sourceVersion: 11 });
+  await act(async () => resolve(true));
+  assert.equal(form.alert(), tr('schedule.live_edit.stale_version'));
+  assert.equal(form.button('Save for everyone'), undefined);
+  assert.deepEqual(form.submitted, []);
+});
+
+test('an old card cannot target the class that replaced it at the same index', async t => {
+  const form = await renderLiveEditor(t, { lesson: { index: 0, subjectId: 'chemistry' } });
+  assert.equal(form.alert(), tr('schedule.live_edit.stale_version'));
+  assert.equal(form.button('Save for everyone'), undefined);
+  assert.equal(form.button('Delete class').disabled, true);
+  assert.deepEqual(form.submitted, []);
+});
+
+test('a failed live edit keeps the draft for retry, but server conflicts require reopening', async t => {
+  let reason = 'app_check';
+  const form = await renderLiveEditor(t, { send: async () => { throw new Error(reason); } });
+  await act(async () => form.input('Room').onChangeText('12'));
+  await act(async () => form.button('Save for everyone').onPress());
+  assert.equal(form.alert(), tr('task_assistant.app_check'));
+  assert.equal(form.input('Room').value, '12');
+  reason = 'stale_version';
+  await act(async () => form.button('Save for everyone').onPress());
+  assert.equal(form.alert(), tr('schedule.live_edit.stale_version'));
+  assert.equal(form.button('Save for everyone'), undefined);
+  assert.deepEqual(form.closed, []);
+});

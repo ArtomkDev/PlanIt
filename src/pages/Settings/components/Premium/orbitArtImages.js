@@ -12,19 +12,9 @@ export const orbitArt = {
   'theme-linen': require('../../../../../assets/orbit/theme-linen.png'),
   'theme-lagoon': require('../../../../../assets/orbit/theme-lagoon.png'),
   'theme-pine': require('../../../../../assets/orbit/theme-pine.png'),
+  'theme-dusk': require('../../../../../assets/orbit/theme-dusk.png'),
   'theme-midnight': require('../../../../../assets/orbit/theme-midnight.png'),
   'picture-jellyfish': require('../../../../../assets/orbit/picture-jellyfish.png'),
   'picture-vinyl': require('../../../../../assets/orbit/picture-vinyl.png'),
   'picture-flyingSaucer': require('../../../../../assets/orbit/picture-flyingSaucer.png'),
-};
-
-export const orbitBackdrops = {
-  'sakura': require('../../../../../assets/orbit/backdrop-sakura.png'),
-  'linen': require('../../../../../assets/orbit/backdrop-linen.png'),
-  'lagoon': require('../../../../../assets/orbit/backdrop-lagoon.png'),
-  'pine': require('../../../../../assets/orbit/backdrop-pine.png'),
-  'midnight': require('../../../../../assets/orbit/backdrop-midnight.png'),
-  'jellyfish': require('../../../../../assets/orbit/backdrop-jellyfish.png'),
-  'vinyl': require('../../../../../assets/orbit/backdrop-vinyl.png'),
-  'flyingSaucer': require('../../../../../assets/orbit/backdrop-flyingSaucer.png'),
 };

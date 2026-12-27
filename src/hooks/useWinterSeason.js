@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { isWinterSeason, winterMode } from '../config/winter';
+import { usePlannerClock } from '../utils/plannerClock';
 
 export default function useWinterSeason() {
+  const frozenAt = usePlannerClock();
   const [available, setAvailable] = useState(() => isWinterSeason(new Date()));
 
   useEffect(() => {
-    if (winterMode !== 'auto') return undefined;
+    if (frozenAt != null || winterMode !== 'auto') return undefined;
     let timer;
     const refresh = () => {
       clearTimeout(timer);
@@ -22,7 +24,7 @@ export default function useWinterSeason() {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, []);
+  }, [frozenAt]);
 
-  return available;
+  return frozenAt == null ? available : isWinterSeason(new Date(frozenAt));
 }

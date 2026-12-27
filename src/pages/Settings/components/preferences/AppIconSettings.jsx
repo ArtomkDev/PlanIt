@@ -42,25 +42,7 @@ const HERO_ICON_SIZE = 72;
 const SWITCH_CARD_SIZE = 168;
 const RING_GAP = 3;
 const CONTINUOUS_CURVE = Platform.OS === 'ios' ? { borderCurve: 'continuous' } : null;
-const PACK_TILE_WIDTH = 80;
-const PACK_ROW_SPACING = SPACE.lg + 2 * SPACE.md;
-
-function buildPackRows(capacity) {
-  if (!capacity) return APP_ICON_PACKS.map(pack => [pack]);
-  const rows = [];
-  let remaining = 0;
-  for (const pack of APP_ICON_PACKS) {
-    if (pack.icons.length > remaining) {
-      rows.push([]);
-      remaining = capacity;
-    }
-    rows[rows.length - 1].push(pack);
-    remaining -= pack.icons.length;
-  }
-  return rows;
-}
-
-const packRowKey = row => row.map(pack => pack.id).join('-');
+const ORBIT_COLUMNS = 4;
 
 const IconTile = React.memo(function IconTile({
   icon,
@@ -93,7 +75,7 @@ const IconTile = React.memo(function IconTile({
       onPress={() => onSelect(icon)}
       style={({ pressed }) => [
         styles.tile,
-        (Platform.OS === 'web' || Reflection) && styles.compactTile,
+        Reflection && styles.compactTile,
         pressed && !reduceMotion && styles.tilePressed,
         pressed && { opacity: PRESSED_OPACITY },
       ]}
@@ -159,17 +141,15 @@ const ORBIT_ART = {
 };
 
 const IconPack = React.memo(function IconPack({
-  pack, palette, clocks, lang, isDark, isFocused, reduceMotion, previewDark, wide,
+  pack, palette, clocks, lang, isDark, isFocused, reduceMotion, previewDark,
   selectedId, switching, locked, previewIcon, decorationColor, onSelect,
 }) {
   const title = t(`settings.app_icon_screen.packs.${pack.id}`, lang);
   const artwork = ORBIT_ART[pack.id];
   const winter = pack.theme === 'winter';
-  const columns = wide ? pack.icons.length : 4;
-  const gridStyle = wide ? styles.wideGrid : (Platform.OS === 'web' || artwork) && styles.fourColumnGrid;
   const handleSelect = useCallback(icon => onSelect(icon, pack), [onSelect, pack]);
   const grid = (
-    <View style={[styles.grid, gridStyle]}
+    <View style={[styles.grid, artwork && styles.fourColumnGrid]}
       accessibilityRole={locked ? undefined : 'radiogroup'}>
       {pack.icons.map((icon, index) => (
         <IconTile
@@ -179,8 +159,8 @@ const IconPack = React.memo(function IconPack({
           previewing={locked && icon === previewIcon}
           Reflection={artwork?.Reflection}
           sheenClock={artwork && !reduceMotion && clocks?.fast}
-          row={Math.floor(index / columns)}
-          column={index % columns}
+          row={Math.floor(index / ORBIT_COLUMNS)}
+          column={index % ORBIT_COLUMNS}
           selected={icon.id === selectedId}
           switching={switching}
           previewDark={previewDark}
@@ -233,10 +213,6 @@ export default function AppIconSettings({ navigation }) {
   const iosSwitchInFlight = useRef(null);
   const [previewOverride, setPreviewOverride] = useState(null);
   const [heroSize, setHeroSize] = useState(DEFAULT_HERO_SIZE);
-  const webWidth = Platform.OS === 'web' ? heroSize.width : 0;
-  const availableTiles = Math.floor((webWidth - PACK_ROW_SPACING) / PACK_TILE_WIDTH);
-  const rowCapacity = availableTiles >= 16 ? 16 : availableTiles >= 12 ? 12 : 0;
-  const packRows = useMemo(() => buildPackRows(rowCapacity), [rowCapacity]);
 
   const changingIcon = Platform.OS === 'ios' && isFocused && switching;
   const progressLabel = changingIcon && t('settings.app_icon_screen.changing', lang);
@@ -248,12 +224,12 @@ export default function AppIconSettings({ navigation }) {
   const clocks = useAmbientClocks(CLOCK_DURATIONS, !reduceMotion && isFocused);
   const showHeroArt = clipsNativeMotion || visiblePacks.length === 0 || visiblePacks.includes(APP_ICON_PACKS[0].id);
   const onViewableItemsChanged = useCallback(({ viewableItems }) => {
-    setVisiblePacks(viewableItems.flatMap(({ item }) => item.map(pack => pack.id)));
+    setVisiblePacks(viewableItems.map(({ item }) => item.id));
   }, []);
 
   const showIosAppearanceToggle = Platform.OS === 'ios';
   const previewAppearance = previewOverride ?? (isDarkTheme ? 'dark' : 'light');
-  const previewDark = Platform.OS === 'web' ? isDarkTheme : showIosAppearanceToggle && previewAppearance === 'dark';
+  const previewDark = showIosAppearanceToggle && previewAppearance === 'dark';
   const orbitIconSource = useCallback(id => getOrbitIconVector(id, previewDark), [previewDark]);
 
   const selectedMeta = useMemo(() => {
@@ -266,7 +242,6 @@ export default function AppIconSettings({ navigation }) {
 
   const triggerHeroBurst = useCallback(() => {
     if (reduceMotion) return;
-    const useNativeDriver = Platform.OS !== 'web';
     heroScale.setValue(0.88);
     heroRipple.setValue(0);
     Animated.parallel([
@@ -274,13 +249,13 @@ export default function AppIconSettings({ navigation }) {
         toValue: 1,
         friction: 6,
         tension: 220,
-        useNativeDriver,
+        useNativeDriver: true,
         isInteraction: false,
       }),
       Animated.timing(heroRipple, {
         toValue: 1,
         duration: 520,
-        useNativeDriver,
+        useNativeDriver: true,
         isInteraction: false,
       }),
     ]).start();
@@ -323,12 +298,7 @@ export default function AppIconSettings({ navigation }) {
     dialog.alert({ title: t('common.error', lang), message: details ? `${message}\n\n${details}` : message });
   }, [dialog, lang]);
 
-  useEffect(() => {
-    if (Platform.OS === 'web') {
-      return appIcons.subscribeAppIcon(() => setSelectedId(appIcons.getAppIconId()));
-    }
-    return appIcons.onAppIconSwitchError(showSwitchError);
-  }, [showSwitchError]);
+  useEffect(() => appIcons.onAppIconSwitchError(showSwitchError), [showSwitchError]);
   useEffect(() => {
     if (!isFocused || isPremium) setPreviewPack(null);
     if (isFocused && !initialSelection.current) setSelectedId(appIcons.getAppIconId());
@@ -402,13 +372,12 @@ export default function AppIconSettings({ navigation }) {
     }],
   }), [heroRipple]);
 
-  const renderPack = pack => {
+  const renderPack = ({ item: pack }) => {
     const locked = pack.premium && !isPremium;
     const decoration = lastPressedByPack[pack.id] ?? (pack === selectedMeta.pack ? selectedMeta.icon : pack.icons[0]);
     return (
       <IconPack
         pack={pack}
-        wide={webWidth >= 800}
         palette={packThemes[pack.id]}
         clocks={clipsNativeMotion || visiblePacks.includes(pack.id) ? clocks : null}
         lang={lang}
@@ -431,17 +400,9 @@ export default function AppIconSettings({ navigation }) {
       wideContent
       contentContainerStyle={styles.container}
       listProps={{
-        data: packRows,
-        keyExtractor: packRowKey,
-        renderItem: ({ item: row }) => row.length === 1 ? renderPack(row[0]) : (
-          <View style={styles.packRow}>
-            {row.map(pack => (
-              <View key={pack.id} style={{ flex: pack.icons.length, minWidth: 0 }}>
-                {renderPack(pack)}
-              </View>
-            ))}
-          </View>
-        ),
+        data: APP_ICON_PACKS,
+        keyExtractor: pack => pack.id,
+        renderItem: renderPack,
         initialNumToRender: 2,
         maxToRenderPerBatch: 1,
         // Native cards stay mounted, because rebuilding their SVG views stalls scrolling.
@@ -522,7 +483,7 @@ export default function AppIconSettings({ navigation }) {
                   style={[
                     styles.heroIconWrap,
                     { backgroundColor: isDarkTheme ? '#18181B' : '#FFFFFF', transform: [{ scale: heroScale }] },
-                    Platform.OS === 'web' ? { boxShadow: SHADOW.raised.web } : SHADOW.raised.native,
+                    SHADOW.raised.native,
                   ]}
                 >
                   <Image
@@ -688,7 +649,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   container: {
-    paddingHorizontal: Platform.OS === 'web' ? SPACE.md : SPACE.lg,
+    paddingHorizontal: SPACE.lg,
   },
   header: {
     paddingTop: SPACE.xs,
@@ -811,10 +772,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 0,
   },
-  packRow: {
-    flexDirection: 'row',
-    gap: SPACE.lg,
-  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -826,14 +783,10 @@ const styles = StyleSheet.create({
     width: '25%',
     minWidth: 82,
     maxWidth: 116,
-    flexShrink: Platform.OS === 'web' ? 1 : 0,
+    flexShrink: 0,
     alignItems: 'center',
     paddingVertical: 8,
     paddingHorizontal: 4,
-  },
-  wideGrid: {
-    flexWrap: 'nowrap',
-    justifyContent: 'center',
   },
   fourColumnGrid: {
     width: '100%',

@@ -1,27 +1,28 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Dimensions, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { CalendarBlank, CaretDown } from 'phosphor-react-native';
 import AppBlur from '../../components/ui/AppBlur';
 import AppGlass from '../../components/ui/AppGlass';
 import EdgeGradientScrim from '../../components/ui/EdgeGradientScrim';
+import GlassHeaderLayout from '../../components/ui/GlassHeaderLayout';
 import GradientBackground from '../../components/ui/GradientBackground';
-import { BAR_HEIGHT, getSettingsColumnStyle, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
-import { PRESSED_OPACITY, RADIUS, SPACE, TYPE } from '../../config/uiTokens';
+import { BAR_HEIGHT, getAppHeaderTopInset, getSettingsColumnStyle, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
+import { PRESSED_OPACITY, SPACE, TYPE } from '../../config/uiTokens';
 import { useScheduleData, useScheduleLayout } from '../../context/ScheduleProvider';
 import { SnowEdge } from '../../context/SnowEdgeContext';
 import useAppTheme from '../../hooks/useAppTheme';
 import useKeyboardInset from '../../hooks/useKeyboardInset';
 import useScrollEdgeBlur from '../../hooks/useScrollEdgeBlur';
-import { resolveStudyBackground } from '../../utils/studyBackground';
+import { StudyBackgroundContext } from '../../context/StudyBackgroundContext';
 import { getFloatingBarLayout, usesNativeTabBar } from '../../navigation/navigationMetrics';
 import { useAccountAccess } from '../Settings/AccountAccessContext';
 import TaskAssistant from '../Settings/components/Premium/TaskAssistant';
 
-const HEADER_RADIUS = 28;
+const HEADER_RADIUS = 22;
 
-function ChatMaterial({ target, colors, colorScheme, borderRadius = Platform.OS === 'ios' ? HEADER_RADIUS : RADIUS.surface }) {
+function ChatMaterial({ target, colors, colorScheme, borderRadius = HEADER_RADIUS }) {
   if (Platform.OS === 'ios') {
     return <AppGlass pointerEvents="none" style={StyleSheet.absoluteFill} variant="chrome"
       borderRadius={borderRadius} elevated solidColor={colors.backgroundColor2} />;
@@ -43,17 +44,11 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const { tabBarHeight } = useScheduleLayout();
   const [viewport, setViewport] = useState(null);
   const { ref: pageRef, onLayout: onPageLayout, inset: keyboardInset, visible: typing } = useKeyboardInset();
-  const [stageHeight, setStageHeight] = useState(0);
-  const [header, setHeader] = useState({ height: 64 });
-  const headerRef = useRef(null);
+  const [stageHeight, setStageHeight] = useState(() => Dimensions.get('window').height);
+  const [headerHeight, setHeaderHeight] = useState(HEADER_RADIUS * 2);
   const [composerHeight, setComposerHeight] = useState(BAR_HEIGHT);
   const target = useRef(null);
   const ios = Platform.OS === 'ios';
-  useLayoutEffect(() => {
-    // Web onLayout fires after paint. The messages start below the header, so measure it before the first frame.
-    const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = headerRef.current ?? {};
-    if (Platform.OS === 'web' && height > 0) setHeader({ x, y, width, height });
-  }, [!scope, !meter]);
   useEffect(() => {
     if (Platform.OS !== 'web') return undefined;
     const visible = window.visualViewport;
@@ -81,32 +76,28 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   const compact = height > 0 && height < 360;
   const hideHeader = height > 0 && height < 190 && !!composer;
   const gap = compact ? SPACE.xs : ios ? SPACE.sm : SPACE.md;
-  const headerTop = insets.top + gap;
-  const headerSpace = hideHeader ? 0 : header.height + gap;
-  const top = insets.top + headerSpace;
-  const headerGlass = !hideHeader && header.width
-    ? [{ x: header.x + SPACE.md, y: header.y, width: header.width, height: header.height, radius: HEADER_RADIUS }]
-    : [];
+  const headerTop = ios ? getAppHeaderTopInset(insets.top + gap) : insets.top + gap;
+  const top = hideHeader ? insets.top : headerTop + headerHeight;
+  const headerSpace = top - insets.top;
   const dockGap = typing || viewport ? gap : SPACE.lg;
   // UIKit fades its own tab bar accessory in, so the input belongs to the screen and lines up with the native bar.
   const nativeBar = navigationInset > 0 && usesNativeTabBar(global)
     ? getFloatingBarLayout(0, insets.bottom, true, true) : null;
   const composerBottom = nativeBar ? nativeBar.bottom + nativeBar.height + nativeBar.gap : navigationInset + dockGap;
-  const composerInset = nativeBar ? nativeBar.margin : SPACE.lg;
+  const composerInset = nativeBar ? Math.max(SPACE.md, nativeBar.margin) : SPACE.lg;
   const bottom = composer ? composerBottom + composerHeight : navigationInset;
   const Scroll = ios ? Animated.ScrollView : ScrollView;
   const edges = useScrollEdgeBlur({ enabled: global?.blur !== false, topGap: gap, bottomGap: gap });
   const composerLimit = height ? Math.max(112, Math.min(height * 0.66, height - headerSpace - gap - dockGap)) : 320;
-  // The tab navigator draws the photo behind the see-through page.
-  const photo = !!resolveStudyBackground(global?.appearance, 'assistant');
+  const hasBackground = React.useContext(StudyBackgroundContext);
   return <View ref={pageRef} onLayout={onPageLayout}
-    style={[styles.page, viewport, { backgroundColor: photo ? undefined : colors.backgroundColor,
+    style={[styles.page, viewport, { backgroundColor: hasBackground ? undefined : colors.backgroundColor,
     paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: keyboardInset }]}>
     <View style={[styles.page, ios && styles.iosStage]}
       onLayout={event => setStageHeight(event.nativeEvent.layout.height)}>
       <SnowEdge viewport />
       <Backdrop ref={target} style={styles.page}>
-        {!ios && !photo && <GradientBackground pointerEvents="none" style={StyleSheet.absoluteFill} angle={70}
+        {!ios && !hasBackground && <GradientBackground pointerEvents="none" style={StyleSheet.absoluteFill} angle={70}
           colors={[colors.accentSoft, colors.backgroundColor, colors.backgroundColor, colors.accentSoft]} />}
         <Scroll ref={scrollRef} {...edges?.scrollProps} style={[styles.page, Platform.OS === 'web' && {
           scrollPaddingTop: top, scrollPaddingBottom: bottom,
@@ -123,10 +114,6 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
           </View>
         </Scroll>
       </Backdrop>
-      {top > 0 && <EdgeGradientScrim edge="top" color={colors.backgroundColor} iosOnly={false}
-        headerGlass={ios && global?.blur !== false && global?.liquidGlass !== false ? headerGlass : null}
-        headerTop={hideHeader ? undefined : headerTop}
-        height={top} barHeight={top} intensity="header" blurOpacity={edges?.top} style={ios && styles.iosEdge} />}
       {ios && bottom > 0 && <EdgeGradientScrim edge="bottom" color={colors.backgroundColor}
         navigation={{
           settings: global, bottomInset: insets.bottom, showTabs: navigationInset > 0,
@@ -136,32 +123,38 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
           },
         }}
         height={bottom} barHeight={bottom} intensity="subtle" blurOpacity={edges?.bottom} style={styles.iosEdge} />}
-      {!hideHeader && <View ref={headerRef} style={[getSettingsColumnStyle(), styles.bar, !ios && styles.inset, styles.header, { top: headerTop }]}
-        onLayout={event => setHeader(event.nativeEvent.layout)}>
-        <ChatMaterial {...material} />
-        <SnowEdge inset={ios ? HEADER_RADIUS : RADIUS.surface} />
-        <View style={styles.headerRow}>
-          <Pressable style={({ pressed, hovered }) => [styles.heading, pressed && styles.pressed,
-            hovered && scope?.onPress && { backgroundColor: colors.hoverColor }]}
-            disabled={!scope?.onPress} onPress={scope?.onPress}
-            accessibilityRole={scope?.onPress ? 'button' : 'header'} accessibilityState={scope?.accessibilityState}
-            accessibilityLabel={scope ? [title, scope.label, scope.value].join(', ') : title}>
-            <View style={[styles.mark, !ios && { backgroundColor: colors.accentSoft }]}>
-              <CalendarBlank size={22} weight="duotone" color={colors.accentTextColor} />
-            </View>
-            <View style={styles.headingText}>
-              {(!compact || !scope) && <Text numberOfLines={1} style={[TYPE.subtitle, { color: colors.textColor }]}>{title}</Text>}
-              {scope && <View style={styles.scope}>
-                <Text numberOfLines={1} style={[TYPE.caption, styles.name, { color: colors.textColor2 }]}>{scopeSummary || scope.value}</Text>
-                {scope.onPress && <CaretDown size={14} color={colors.accentTextColor}
-                  style={scope.accessibilityState.expanded && styles.up} />}
-              </View>}
-            </View>
-          </Pressable>
-          {menu}
-        </View>
-        {meter}
-      </View>}
+      <GlassHeaderLayout pointerEvents="box-none" enabled={ios && global?.blur !== false && global?.liquidGlass !== false}
+        style={[styles.headerOverlay, ios && styles.iosEdge, ios && styles.headerInset, { height: top }]}
+        backdrop={top > 0 && <EdgeGradientScrim edge="top" color={colors.backgroundColor} iosOnly={false}
+          headerTop={hideHeader ? undefined : headerTop} height={top} barHeight={top}
+          intensity="header" blurOpacity={edges?.top} />}>
+        {!hideHeader && <View pointerEvents="box-none"
+          style={[getSettingsColumnStyle(), !ios && styles.inset, styles.header, { marginTop: headerTop }]}
+          onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
+          <View style={styles.heading}>
+            <ChatMaterial {...material} />
+            <SnowEdge inset={HEADER_RADIUS} />
+            <Pressable style={({ pressed, hovered }) => [styles.schedule, pressed && styles.pressed,
+              hovered && scope?.onPress && { backgroundColor: colors.hoverColor }]}
+              disabled={!scope?.onPress || scope.disabled} onPress={scope?.onPress}
+              accessibilityRole={scope?.onPress ? 'button' : 'header'} accessibilityState={scope?.accessibilityState}
+              accessibilityLabel={scope ? [title, scope.label, scope.value].join(', ') : title}>
+              {scope && <CalendarBlank size={19} weight="duotone" color={colors.accentTextColor} style={styles.icon} />}
+              <Text numberOfLines={1} style={[TYPE.label, styles.name, { color: colors.textColor }]}>
+                {scopeSummary || scope?.value || title}
+              </Text>
+              {scope?.onPress && <CaretDown size={14} color={colors.accentTextColor}
+                style={[styles.icon, scope.accessibilityState.expanded && styles.up]} />}
+            </Pressable>
+          </View>
+          {(menu || meter) && <View style={styles.actions}>
+            <ChatMaterial {...material} />
+            <SnowEdge inset={HEADER_RADIUS} />
+            {meter}
+            {menu}
+          </View>}
+        </View>}
+      </GlassHeaderLayout>
       {!!composer && <View style={[styles.bar, styles.dock, {
         bottom: composerBottom, paddingHorizontal: ios ? composerInset - SPACE.md : SPACE.lg,
       }]}
@@ -175,12 +168,13 @@ function ChatLayout({ title, scope, scopeSummary, children, composer, menu, mete
   </View>;
 }
 
-export default function Assistant({ navigation, route, tabParams }) {
+export default function Assistant({ navigation, route, tabParams, assistantPending }) {
   const { lang } = useScheduleData();
   const { colors } = useAppTheme();
   const { isPremium } = useAccountAccess();
   const { scheduleId, voiceRequest, createRequest } = tabParams ?? route.params ?? {};
   return <TaskAssistant Layout={ChatLayout} lang={lang} themeColors={colors} isPremium={isPremium}
+    assistantPending={assistantPending} onOpenSchedule={id => navigation.navigate('AssistantTab', { scheduleId: id })}
     scheduleId={typeof scheduleId === 'string' ? scheduleId : undefined}
     voiceRequest={typeof voiceRequest === 'number' ? voiceRequest : undefined}
     onVoiceHandled={() => navigation.setParams({ voiceRequest: undefined })}
@@ -205,15 +199,17 @@ const styles = StyleSheet.create({
   chatEnd: { justifyContent: 'flex-end' },
   bar: { position: 'absolute' },
   dock: { left: 0, right: 0 },
+  headerOverlay: { position: 'absolute', top: 0, left: 0, right: 0 },
+  headerInset: { paddingHorizontal: SPACE.md },
   inset: { width: '94%' },
   rim: { borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  header: { padding: SPACE.sm, gap: SPACE.xs },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm },
-  mark: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: RADIUS.card },
-  heading: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: SPACE.md, borderRadius: RADIUS.control },
-  headingText: { flex: 1, minWidth: 0 },
-  scope: { flexDirection: 'row', alignItems: 'center', gap: SPACE.xs },
-  name: { flexShrink: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.sm },
+  heading: { flexShrink: 1, minWidth: 0 },
+  schedule: { minHeight: 44, paddingHorizontal: SPACE.md, flexDirection: 'row',
+    alignItems: 'center', gap: SPACE.xs, borderRadius: HEADER_RADIUS },
+  actions: { flexDirection: 'row', alignItems: 'center', minHeight: 44, maxWidth: '65%' },
+  icon: { flexShrink: 0 },
+  name: { flexShrink: 1, minWidth: 0 },
   up: { transform: [{ rotate: '180deg' }] },
   pressed: { opacity: PRESSED_OPACITY },
 });

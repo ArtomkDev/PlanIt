@@ -1,18 +1,22 @@
 import { randomUUID } from 'expo-crypto';
 import {
   CLASS_PICTURE_HINTS, PICTURE_CATALOG_VERSION, CLASS_SCOPES, CLASS_TIME, isClassChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_SUBJECTS,
-  MAX_SUBJECT_LENGTH, MAX_TASK_LENGTH, MAX_TASKS, COMMAND_LIMITS, containsContact, parseDemoLines, validStyleMix,
+  MAX_CLASS_SHIFT_MINUTES, MAX_SUBJECT_LENGTH, MAX_TASK_LENGTH, MAX_TASKS, COMMAND_LIMITS, containsContact,
+  parseDemoLines, validStyleMix, validTaskUpdate,
 } from '../../functions/src/taskAssistantContract.cjs';
 import { isPatternCommand, mentionsPatterns, patternWishes, validPatternRequest } from '../../functions/src/classPatternContract.cjs';
 import { icons, tones } from '../../functions/src/scheduleRecognition/contract.cjs';
 import { app, auth } from '../config/firebase';
 import { recognitionDebug, recognitionDevProject, taskAssistantEnabled } from '../config/scheduleRecognition';
 import { getAccountRequestHeaders, premiumSandboxEnabled } from './accountAccessService';
+import { createAiQuota } from './aiQuota';
 import { describeFiles, MAX_ASSISTANT_FILES, validMessageFiles } from '../utils/assistantFiles';
 import { createTaskSubjectMatcher } from '../utils/taskSubjectMatching';
 import { formatLocalDateKey, normalizeScheduleDate } from '../utils/scheduleTime';
 
 export { taskAssistantEnabled, MAX_COMMAND_LENGTH, MAX_TASKS, COMMAND_LIMITS, premiumSandboxEnabled, parseDemoLines };
+
+export const assistantQuota = createAiQuota(requestTaskAssistant);
 
 const validLimit = n => Number.isInteger(n) && n >= 1 && n <= 100;
 
@@ -29,6 +33,15 @@ const validRefs = (refs, known, required) => Array.isArray(refs) && refs.length 
 function validateDraft(item, today, demo, known) {
   const validLabel = value => typeof value === 'string' && value.trim() && !containsContact(value);
   const validName = value => validLabel(value) && value.length <= MAX_SUBJECT_LENGTH;
+  if (item?.operation === 'updateTask') {
+    if (!validLabel(item.target) || item.target.length > MAX_TASK_LENGTH || !validTaskUpdate(item)) throw new Error('unavailable');
+    const changes = {};
+    for (const key of ['priority', 'difficulty', 'estimatedMinutes', 'completed']) {
+      if (item[key] != null) changes[key] = item[key];
+    }
+    const target = item.target.trim();
+    return { operation: item.operation, text: target, target, changes };
+  }
   if (item?.operation === 'styleClasses') {
     const { styles, mix } = item;
     if (mix !== undefined && !validStyleMix(mix)) throw new Error('unavailable');
@@ -66,14 +79,21 @@ function validateDraft(item, today, demo, known) {
     return { operation, target: target.trim(), text: item.text.trim() };
   }
   if (isClassChange(item)) {
-    const { start, end, previousStart, room } = item;
+    const { previousStart, shiftMinutes } = item;
+    const shift = operation === 'shiftClass';
+    const roomOnly = operation === 'changeRoom';
+    const start = shift || roomOnly ? null : item.start;
+    const end = shift || roomOnly ? null : item.end;
+    const room = shift ? null : item.room;
+    if ((shift && (!Number.isInteger(shiftMinutes) || !shiftMinutes || Math.abs(shiftMinutes) > MAX_CLASS_SHIFT_MINUTES))
+      || (roomOnly && !validName(room))) throw new Error('unavailable');
     if (![start, end, previousStart].every(value => value === null || (typeof value === 'string' && CLASS_TIME.test(value)))
       || (room !== null && (!validLabel(room) || room.length > 80))) throw new Error('unavailable');
     if (operation === 'moveClass' && item.fromDate !== null && (typeof item.fromDate !== 'string'
       || item.fromDate !== formatLocalDateKey(normalizeScheduleDate(item.fromDate)))) throw new Error('unavailable');
     if (item.scope !== undefined && !CLASS_SCOPES.includes(item.scope)) throw new Error('unavailable');
     return { operation, text: draft.subjectName || draft.text, date: item.date, start, end, previousStart, room,
-      scope: item.scope ?? 'once',
+      scope: item.scope ?? 'once', ...(shift && { shiftMinutes }),
       ...(draft.subjectMention && { subjectMention: draft.subjectMention }),
       ...(operation === 'moveClass' && { fromDate: item.fromDate }) };
   }
@@ -151,6 +171,7 @@ export async function requestTaskAssistant(uid, signal, command) {
     Object.assign(body, {
       action: 'draft', today: today ?? formatLocalDateKey(), requestId: requestId ?? randomUUID(), adult,
       ...(messages ? { messages } : { text: text.trim() }), consent: TASK_ASSISTANT_CONSENT, details: true, classes: true,
+      ...(messages && mode !== 'demo' && command.updates !== false && { updates: true }),
       ...(mode && { mode }), ...(messages && command.appLanguage && { appLanguage: command.appLanguage }),
       ...(subjects && mode !== 'demo' && { subjects, pictureCatalog: PICTURE_CATALOG_VERSION,
         ...(subjects.length && messages.some(mentionsPatterns) && { patterns: true }) }),
@@ -202,6 +223,7 @@ async function submitCompatible(uid, signal, body) {
   } catch (error) {
     // Strict older endpoints reject unknown fields before reserving quota.
     if (error.status !== 400 || error.message !== 'invalid' || !body.messages || signal.aborted) throw error;
+    if (body.updates) return submitCompatible(uid, signal, { ...body, updates: undefined });
     if (body.patterns) {
       const response = await submitCompatible(uid, signal, { ...body, patterns: undefined });
       return { ...response, legacyPatterns: true };

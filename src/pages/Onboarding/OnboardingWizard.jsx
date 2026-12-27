@@ -481,6 +481,7 @@ export default function OnboardingWizard({ onImportSchedule, onRecognizeSchedule
       )}
       {__DEV__ && (
         <View style={styles.devTools}>
+          {React.createElement(require('../../components/development/DevScreenshotToggles').default, { themeColors, quickStart: true })}
           {React.createElement(require('../../components/development/CreateTestScheduleButton').default, { themeColors })}
         </View>
       )}

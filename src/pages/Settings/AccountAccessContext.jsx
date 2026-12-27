@@ -21,6 +21,12 @@ function leaseUntil(expires, now, limit) {
   return Number.isSafeInteger(expires) && expires > now ? Math.min(limit, expires) : 0;
 }
 
+function accountLeaseUntil(account, now) {
+  const serverTime = Number.isSafeInteger(account.serverTime) ? account.serverTime : now;
+  const end = leaseUntil(account.premiumUntil, serverTime, serverTime + DAY);
+  return end ? now + (end - serverTime) : 0;
+}
+
 function verifiedLease(value, uid, sessionStart) {
   const lease = typeof value === 'string' ? readLease(value) : value;
   return lease?.uid === uid && lease.sessionStart === sessionStart
@@ -118,20 +124,22 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
       const request = new AbortController();
       controller = request;
       const timer = setTimeout(() => request.abort(), 15000);
+      let fallback;
       try {
         if (!online.current) throw new Error('offline');
         let account = await requestAccountAccess(uid, request.signal);
         if (controller !== request) return;
         if (account.recheckSubscription && !account.premiumSandbox && (account.billingAvailable || account.webBillingAvailable)) {
+          if (account.premiumUntil) {
+            fallback = { until: accountLeaseUntil(account, Date.now()), revision: account.accessRevision ?? 0 };
+          }
           await requestPremiumAccess(uid, 'sync');
           if (controller !== request) return;
           account = await requestAccountAccess(uid, request.signal);
           if (controller !== request) return;
         }
         const now = Date.now();
-        const serverTime = Number.isSafeInteger(account.serverTime) ? account.serverTime : now;
-        const end = leaseUntil(account.premiumUntil, serverTime, serverTime + DAY);
-        const until = end ? now + (end - serverTime) : 0;
+        const until = accountLeaseUntil(account, now);
         manualUntil = account.premiumSandbox && (!account.subscriptionStore || account.subscriptionStore === 'planit_dev')
           ? leaseUntil(account.manualPremiumUntil, now, until) : null;
         setResult({ uid, sessionStart, account, until, revision: account.accessRevision ?? 0 });
@@ -144,6 +152,9 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
         if (denied) {
           manualUntil = null;
           saveLease(0);
+        } else if (fallback) {
+          // A store outage cannot invalidate the independent access verified before the receipt check.
+          saveLease(fallback.until, fallback.revision);
         }
         const cached = verifiedLease(lease ?? (sessionStart ? await AsyncStorage.getItem(key).catch(() => null) : null), uid, sessionStart);
         if (controller !== request) return;

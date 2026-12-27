@@ -12,7 +12,7 @@ export const GRID_GAP = 6;
 export const GRID_PADDING = 12;
 export const CELL_GAP = 4;
 export const MIN_ROW_HEIGHT = 64;
-// The lowest slot still holds its number and its times on two lines, the lowest class one line of its title.
+// The lowest slot still holds its number and times, the lowest class one line of its title.
 const MIN_SLOT_HEIGHT = 40;
 const MIN_CARD_HEIGHT = 32;
 const DEFAULT_SLOT_MINUTES = 60;
@@ -21,7 +21,7 @@ const FOLD_AFTER = 90;
 const FOLD_HEIGHT = 28;
 const SCALE_STEPS = 12;
 export const MARK_HEIGHT = 16;
-// Below this a row has no room for its times above and below its number.
+// Shorter rows use a single 24-hour range or three compact lines with AM and PM.
 export const LOW_ROW_HEIGHT = 58;
 const DAY_MINUTES = 24 * 60;
 // Moving or stretching a class goes in these steps; a slot edge this near takes it instead.
@@ -50,6 +50,29 @@ const getRange = (start, end) => {
   return from === null || to === null ? null : { start: from, end: to < from ? to + DAY_MINUTES : to };
 };
 
+// Use the same edges as the cards, before leaving a small gap between consecutive classes.
+const getAxisSpan = (axis, range) => ({
+  start: getAxisTop(axis, range.start), end: getAxisTop(axis, range.end, 'end'),
+});
+
+export const getWeekGridSpan = (axis, time) => {
+  const range = getRange(time?.start, time?.end);
+  return range && range.end > range.start ? getAxisSpan(axis, range) : null;
+};
+
+export const getWeekGridProgress = (axis, lessons, minute) => {
+  for (const { timeInfo } of lessons) {
+    const range = getRange(timeInfo?.start, timeInfo?.end);
+    if (!range || minute < range.start || minute >= range.end) continue;
+    const { start, end } = getAxisSpan(axis, range);
+    return {
+      top: start, height: end - start, filled: getAxisTop(axis, minute) - start,
+      elapsed: minute - range.start, duration: range.end - range.start,
+    };
+  }
+  return null;
+};
+
 const getMedian = (values) => [...values].sort((left, right) => left - right)[Math.floor((values.length - 1) / 2)];
 
 // The rows of the week on one time axis: a slot, a break and a class are as tall as they are long, so a class of four
@@ -58,7 +81,7 @@ const getMedian = (values) => [...values].sort((left, right) => left - right)[Ma
 // `classes` are the week's lessons, each with an optional `minHeight`. The cell at a time of its own, when shown,
 // stays above the axis. Returns each row's place, the extra room before it (`rowGaps`) and below the last one (`tail`),
 // the axis with its place in the content, and the `edges` of slots and classes a dragged class is drawn to.
-export const getWeekGridLayout = (viewportHeight, rows, classes = [], { minHeight = 0 } = {}) => {
+export const getWeekGridLayout = (viewportHeight, rows, classes = [], { minHeight = 0, zoom = 100 } = {}) => {
   const onAxis = rows.filter((row) => !row.ownTime);
   const slots = onAxis.map((row) => ({
     ...(getRange(row.start, row.end) || { start: 0, end: DEFAULT_SLOT_MINUTES }),
@@ -91,6 +114,8 @@ export const getWeekGridLayout = (viewportHeight, rows, classes = [], { minHeigh
       axis = build(scale);
     }
   }
+  // Zoom the fitted time scale. Minimum card heights and folded breaks still apply.
+  if (zoom !== 100) axis = build(axis.scale * zoom / 100);
   let bottom = axisTop - GRID_GAP;
   const rowTops = [];
   const rowHeights = [];
@@ -131,10 +156,7 @@ export const getWeekGridSpareCount = (viewportHeight, rows, spareRows = [], clas
 // Where the classes of one day stand: top and height on the axis, left and right as shares of the column. Classes
 // that overlap share the width; one that follows another without a break leaves CELL_GAP between them.
 export const getWeekGridDayPlaces = (axis, lessons) => {
-  const cards = lessons.map((lesson) => {
-    const range = getRange(lesson.timeInfo?.start, lesson.timeInfo?.end) || { start: 0, end: 0 };
-    return { start: getAxisTop(axis, range.start), end: getAxisTop(axis, range.end, 'end') };
-  });
+  const cards = lessons.map((lesson) => getWeekGridSpan(axis, lesson.timeInfo) || { start: 0, end: 0 });
   return layoutLanes(cards).map(({ lane, span, lanes }, index) => {
     const { start, end } = cards[index];
     const followed = cards.some((other) => other.start >= end && other.start < end + CELL_GAP);
@@ -165,24 +187,29 @@ export const getWeekGridMarks = ({ axis, axisTop, rowTops, rowHeights }, lessons
   return { times, folds };
 };
 
-// Where the two times of a pointed class go beside the scale: within its stretch, or just outside when that would cover a
-// slot's number or another time. The same time already standing there is simply drawn over.
-export const getWeekGridGuideTops = ({ rowTops, rowHeights }, marks, start, end) => {
-  const times = marks.times.map((mark) => mark.top);
-  const others = marks.folds.map((fold) => fold.top + (fold.height - MARK_HEIGHT) / 2);
+// Keep the two times inside the band, or just outside if a label is in the way.
+// When neither fits, cover the entire conflicting label so no stray digits remain.
+export const getWeekGridGuide = ({ axis, axisTop, rowTops, rowHeights }, marks, start, end) => {
+  const slot = rowTops.indexOf(start);
+  if (slot >= 0 && rowHeights[slot] < LOW_ROW_HEIGHT && start + rowHeights[slot] === end) {
+    return { tops: [], covered: [] };
+  }
+  const labels = marks.times.map(({ top }) => ({ top, time: true }));
+  for (const fold of marks.folds) labels.push({ top: fold.top + (fold.height - MARK_HEIGHT) / 2 });
   rowTops.forEach((top, index) => {
-    const middle = top + rowHeights[index] / 2;
-    if (rowHeights[index] < LOW_ROW_HEIGHT) others.push(middle - MARK_HEIGHT, middle);
-    else {
-      times.push(top, top + rowHeights[index] - MARK_HEIGHT);
-      others.push(middle - MARK_HEIGHT / 2);
-    }
+    const height = rowHeights[index];
+    if (height < LOW_ROW_HEIGHT) labels.push({ top, height });
+    else labels.push({ top, time: true }, { top: top + height - MARK_HEIGHT, time: true },
+      { top: top + (height - MARK_HEIGHT) / 2 });
   });
-  const isClear = (label, top) => Math.abs(label - top) >= MARK_HEIGHT;
-  const isFree = (top) => others.every((label) => isClear(label, top))
-    && times.every((label) => Math.abs(label - top) <= 1 || isClear(label, top));
+  const overlaps = (label, top) => !(label.time && top === label.top)
+    && top < label.top + (label.height || MARK_HEIGHT) && top + MARK_HEIGHT > label.top;
+  const isFree = (top) => top >= axisTop && top + MARK_HEIGHT <= axisTop + axis.height
+    && !labels.some((label) => overlaps(label, top));
   const pick = (inside, outside) => (isFree(inside) || !isFree(outside) ? inside : outside);
-  return [pick(start, start - MARK_HEIGHT), pick(end - MARK_HEIGHT, end)];
+  const tops = [pick(start, start - MARK_HEIGHT), pick(end - MARK_HEIGHT, end)];
+  const covered = labels.filter((label) => tops.some((top) => overlaps(label, top)));
+  return { tops, covered };
 };
 
 // The start a dragged class takes when its top edge is at `top` on the axis: a nearby slot edge pulls its start or

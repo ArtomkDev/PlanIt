@@ -106,7 +106,7 @@ test('falls back to English for a missing localized key', () => {
 test('legal browser links follow the configured website origin and normalized document language', () => {
   const documents = compile('src/config/legalDocuments.generated.js', { '../utils/i18n': { normalizeLanguage } });
   const links = compile('src/utils/legalDocumentLinks.js', {
-    '../config/legalDocuments.generated': documents, './i18n': { normalizeLanguage },
+    './i18n': { normalizeLanguage },
     '../config/website.cjs': { WEBSITE_URL: 'https://new.example.com' },
   });
   assert.equal(Object.hasOwn(documents.LEGAL_DOCUMENTS, 'provider'), false);
@@ -116,15 +116,19 @@ test('legal browser links follow the configured website origin and normalized do
     assert.equal(links.getLegalDocumentBrowserUrl(type, 'pl'), `https://new.example.com/en/wiki/${type}`);
   }
   assert.equal(links.getLegalDocumentBrowserUrl('missing', 'en'), 'https://new.example.com/en/wiki/privacy');
+  assert.equal(links.getLegalDocumentBrowserUrl('__proto__', 'en'), 'https://new.example.com/en/wiki/privacy');
 });
 
 test('all legal documents are complete in both languages and use safe fallback lookup', () => {
+  const metadata = require('../src/config/legalMetadata.generated.json');
   const { getLegalDocument, LEGAL_DOCUMENTS, LEGAL_DOCUMENTS_UK } = compile('src/config/legalDocuments.generated.js', {
     '../utils/i18n': { normalizeLanguage },
   });
   for (const type of Object.keys(LEGAL_DOCUMENTS)) {
     const english = getLegalDocument(type, 'en');
     const ukrainian = getLegalDocument(type, 'uk-UA');
+    assert.deepEqual(metadata[type], { slug: english.slug, version: english.version });
+    assert.deepEqual(metadata[type], { slug: ukrainian.slug, version: ukrainian.version });
     assert.equal(ukrainian, LEGAL_DOCUMENTS_UK[type]);
     assert.notEqual(ukrainian.title, english.title);
     assert.equal(ukrainian.sections.length, english.sections.length);
@@ -213,9 +217,7 @@ async function mountLegalDocument(context, documentType = 'privacy') {
     },
   };
   const documents = compile('src/config/legalDocuments.generated.js', { '../utils/i18n': { normalizeLanguage } });
-  const links = compile('src/utils/legalDocumentLinks.js', {
-    '../config/legalDocuments.generated': documents, './i18n': { normalizeLanguage },
-  });
+  const links = compile('src/utils/legalDocumentLinks.js', { './i18n': { normalizeLanguage } });
   const Screen = compile('src/pages/Settings/components/LegalDocumentScreen.jsx', {
     'react-native': native,
     'expo-status-bar': { StatusBar: () => null },

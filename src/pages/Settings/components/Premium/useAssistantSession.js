@@ -41,5 +41,5 @@ export default function useAssistantSession(uid, schedule, lang, enabled, schedu
     return () => { clearTimeout(timer); listener.remove(); };
   }, [uid, store, schedule, schedules, lang, queue, sending, storageError, enabled]);
 
-  return { ...state, change: store.change, snapshot: store.snapshot, update: store.update, retryStorage: store.retryStorage };
+  return { ...state, change: store.change, retryStorage: store.retryStorage };
 }

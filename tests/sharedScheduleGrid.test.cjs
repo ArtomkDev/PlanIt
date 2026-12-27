@@ -204,7 +204,7 @@ async function mountPreview(t, schedule) {
     'phosphor-react-native': new Proxy({}, { get: (_target, name) => name }),
     '../ui/AppButton': 'AppButton',
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
-    './LessonCard': 'LessonCard',
+    './LessonCard': { __esModule: true, default: 'LessonCard', getLessonCardRadius: () => 14 },
     '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
   }).default;
   let tree;

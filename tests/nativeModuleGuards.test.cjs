@@ -563,8 +563,13 @@ test('matches Tasks colors exactly and only swaps colors on the main interface',
   const blurSource = fs.readFileSync(appBlurPath, 'utf8');
   const notificationPanelSource = fs.readFileSync(notificationPanelPath, 'utf8');
 
-  assert.match(tasksSource, /styles\.container,\s*!photo && \{\s*backgroundColor:\s*themeColors\.backgroundColor\s*\}/,
-    'Tasks keeps the main background unless the shared background photo shows through');
+  for (const source of [tasksSource, scheduleSource]) {
+    assert.match(source, /const hasBackground = React\.useContext\(StudyBackgroundContext\)/);
+    assert.doesNotMatch(source, /<ThemeLandscape\b|<StudyBackdrop\b/);
+  }
+  assert.match(tasksSource, /styles\.container,\s*!hasBackground && \{\s*backgroundColor:\s*themeColors\.backgroundColor\s*\}/,
+    'Tasks keeps the main background unless a shared photo or landscape shows through');
+  assert.match(scheduleSource, /styles\.container,\s*!hasBackground && screenColorStyle/);
   assert.match(tasksSource, /backgroundColor:\s*themeColors\.backgroundColor2/);
   assert.match(scheduleSource, /\[themeColors\.backgroundColor,\s*themeColors\.backgroundColor2\]/);
   assert.match(headerSource, /\[themeColors\.backgroundColor2,\s*themeColors\.backgroundColor\]/);

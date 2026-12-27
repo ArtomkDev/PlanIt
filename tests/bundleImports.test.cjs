@@ -143,18 +143,22 @@ test('loading navigation defers secondary screens and every lazy route resolves 
   };
   loaded._compile(transformed, filename);
   assert.equal(typeof loaded.exports.default, 'function');
-  const routes = [];
+  // Shared loaders and screen render functions defer imports just like inline getComponent callbacks.
+  const routes = new Set();
   babel.traverse(babel.parseSync(source, options), {
-    JSXAttribute(attribute) {
-      if (attribute.node.name.name !== 'getComponent') return;
-      const request = attribute.node.value.expression.body.object.arguments[0].value;
-      routes.push(request);
-      const target = require.resolve(path.resolve(path.dirname(filename), `${request}.jsx`));
-      assert.ok(babel.parseSync(fs.readFileSync(target, 'utf8'), options).program.body.some(node => node.type === 'ExportDefaultDeclaration'), target);
+    CallExpression({ node }) {
+      if (node.callee.name !== 'require') return;
+      const request = node.arguments[0]?.value;
+      if (request?.startsWith('../pages/')) routes.add(request);
     },
   });
-  assert.equal(routes.length, 29);
-  assert.ok(routes.includes('../pages/Assistant/Assistant'));
+  assert.equal(routes.size, 30);
+  assert.ok(routes.has('../pages/Assistant/Assistant'));
+  assert.ok(routes.has('../pages/Settings/components/preferences/GeneralSettings'));
+  for (const request of routes) {
+    const target = require.resolve(path.resolve(path.dirname(filename), `${request}.jsx`));
+    assert.ok(babel.parseSync(fs.readFileSync(target, 'utf8'), options).program.body.some(node => node.type === 'ExportDefaultDeclaration'), target);
+  }
 });
 
 for (const [file, deferred] of [
@@ -196,6 +200,7 @@ for (const [screen, editor] of [['Schedule', 'LessonEditor'], ['Tasks', 'TaskEdi
     loaded.require = name => {
       assert.ok(!name.includes(editor), `eager editor: ${name}`);
       if (name === 'react') return require('react');
+      if (name === '../../config/uiTokens') return require('../src/config/uiTokens.js');
       if (name === 'react-native') return {
         Animated: { createAnimatedComponent: component => component },
         Platform: { OS: 'android', select: value => value.android || value.default },

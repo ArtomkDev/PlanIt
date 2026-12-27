@@ -32,8 +32,7 @@ function load(relative, mocks = {}) {
   return mod.exports;
 }
 
-const themes = load('src/config/themes.js').default;
-const { premiumThemes } = load('src/config/themes.js');
+const { default: themes, orbitThemes, premiumThemes, winterThemes } = load('src/config/themes.js');
 
 function mockTimers(t, delays) {
   const timers = new Set();
@@ -1975,8 +1974,113 @@ test(`onboarding refuses an invalid lesson duration: ${duration || 'empty'}`, as
 });
 }
 
+test('all Orbit landscapes extend their scenery as the container changes, keeping details in proportion', async t => {
+  const names = Object.keys(premiumThemes);
+  const Landscape = load('src/components/ThemeLandscape.jsx', {
+    'react-native': { View: 'View', Image: 'Image', StyleSheet: { create: x => x } },
+    'react-native-svg': { __esModule: true, default: 'Svg', G: 'G', Circle: 'Circle', Path: 'Path',
+      Defs: 'Defs', LinearGradient: 'Gradient', Stop: 'Stop' },
+    '../config/orbitBackdrops': { orbitBackdrops: Object.fromEntries(names.map(key => [key, key])) },
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Landscape)); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.toJSON(), null);
+  const layout = (width, height) => act(async () => {
+    tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width, height } } });
+  });
+  for (const name of names) {
+    await act(async () => tree.update(React.createElement(Landscape, { name })));
+    assert.equal(tree.root.findByType('Image').props.source, name);
+    assert.equal(tree.root.findByType('Image').props.resizeMode, 'contain');
+    await layout(768, 320);
+    const scene = () => tree.root.findByType('Svg');
+    assert.equal(scene().props.viewBox, '0 0 384 160');
+    assert.equal(scene().props.preserveAspectRatio, 'xMidYMax meet');
+    const paths = () => scene().findAllByType('Path').map(node => node.props.d);
+    const tablet = paths();
+    await layout(3440, 378);
+    assert.equal(scene().props.viewBox, '0 0 1457 160');
+    const wide = paths();
+    assert.ok(wide.some(d => d.endsWith('V160H0Z') && !tablet.includes(d)), name + ' extends its terrain');
+    assert.ok(tablet.some(d => wide.includes(d)), name + ' retains its original detail');
+    await layout(0, 0);
+    assert.equal(scene().props.viewBox, '0 0 1457 160');
+    await layout(390, 195);
+    assert.equal(tree.root.findByType('Image').props.source, name);
+  }
+});
+
+test('every Orbit motion loops, respects system and navigation state and stops with the switch', async t => {
+  const names = Object.keys(premiumThemes);
+  let focused = true, reduced = false, tree;
+  const states = [];
+  const listeners = new Set();
+  const motion = {
+    AmbientView: 'Detail',
+    createAmbientClocks: durations => ({
+      clocks: Object.fromEntries(Object.keys(durations).map(key => [key, { interpolate: range => range }])),
+      update: state => states.push(state),
+    }),
+  };
+  const Landscape = load('src/components/ThemeLandscape.jsx', {
+    'react-native': {
+      View: 'View', Image: 'Image', StyleSheet: { create: x => x },
+      AppState: { currentState: 'active', addEventListener: (_, fn) => {
+        listeners.add(fn);
+        return { remove: () => listeners.delete(fn) };
+      } },
+    },
+    'react-native-svg': { __esModule: true, default: 'Svg', Circle: 'Circle', Path: 'Path' },
+    '@react-navigation/native': { useIsFocused: () => focused },
+    '../hooks/useReducedMotionPreference': () => reduced,
+    '../config/orbitBackdrops': { orbitBackdrops: Object.fromEntries(names.map(key => [key, key])) },
+    '../pages/Settings/ambientMotion': motion, './ambientMotion': motion,
+  }).default;
+  const render = (name, animate = true) => React.createElement(Landscape, { name, animate });
+  await act(async () => { tree = create(render('midnight')); });
+  t.after(() => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('View').props.onLayout({ nativeEvent: { layout: { width: 390, height: 195 } } }));
+  const details = () => tree.root.findAllByType('Detail');
+  const artwork = new Set();
+  for (const name of names) {
+    await act(async () => tree.update(render(name)));
+    assert.equal(listeners.size, 1);
+    assert.ok(details().length > 0, name);
+    const shapes = tree.root.findAll(node => node.type === 'Path' || node.type === 'Circle');
+    assert.ok(shapes.length > 0, name);
+    artwork.add(shapes.map(({ props }) => props.d ?? [props.cx, props.cy, props.r].join(',')).join(' '));
+    for (const { props: { style } } of details()) {
+      for (const curve of [style.opacity, ...style.transform.flatMap(op => Object.values(op))]) {
+        assert.equal(curve.outputRange[0], curve.outputRange.at(-1), name + ' closes the loop');
+        assert.ok(curve.outputRange.every(value => Number.isFinite(parseFloat(value))));
+      }
+      assert.ok(style.opacity.outputRange.every(value => value >= 0 && value <= 1));
+      assert.ok(new Set(style.opacity.outputRange).size > 1, name);
+    }
+  }
+  assert.equal(artwork.size, names.length);
+  for (const listener of listeners) listener('background');
+  assert.equal(states.at(-1), 'background');
+  for (const listener of listeners) listener('active');
+  assert.equal(states.at(-1), 'active');
+  for (const [focus, reduce, enabled] of [[false, false, true], [true, true, true], [true, false, false]]) {
+    focused = focus;
+    reduced = reduce;
+    await act(async () => tree.update(render('pine', enabled)));
+    assert.equal(details().length, 0);
+    assert.equal(listeners.size, 0);
+    assert.equal(tree.root.findByType('Image').props.source, 'pine');
+    focused = true;
+    reduced = false;
+    await act(async () => tree.update(render('midnight')));
+    assert.ok(details().length > 0);
+  }
+});
+
 async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light', 'blue'] }, lang = 'uk', { dialog = true, orbit = false } = {}) {
   const updates = [], routes = [];
+  let orbitAnimations = true;
   let value = initial, accentPreview = null, tree, changes, guard, warnings = 0;
   const setAccentPreview = next => {
     accentPreview = typeof next === 'function' ? next(accentPreview) : next;
@@ -1990,7 +2094,9 @@ async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light'
     warnUnsavedChanges: () => { warnings++; },
   };
   const Component = load('src/pages/Settings/components/preferences/ThemeSettings.jsx', {
-    'react-native': { View: 'View', Text: 'Text', Pressable: 'Button', StyleSheet: { create: x => x, hairlineWidth: 1 }, Platform: { OS: platform } },
+    'react-native': { View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Button', StyleSheet: { create: x => x, hairlineWidth: 1 }, Platform: { OS: platform } },
+    '../config/orbitBackdrops': { orbitBackdrops: Object.fromEntries(Object.keys(premiumThemes).map(key => [key, key])) },
+    './ThemeLandscapeMotion': { __esModule: true, default: 'LandscapeMotion' },
     '@react-navigation/native': {
       useFocusEffect: callback => React.useEffect(callback, [callback]),
       usePreventRemove: (enabled, callback) => { guard = { enabled, callback }; },
@@ -1999,6 +2105,7 @@ async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light'
     'phosphor-react-native': new Proxy({ PencilSimple: 'Pencil' }, { get: (icons, key) => icons[key] ?? key }),
     '../../../../context/ScheduleProvider': {
       useScheduleData: () => ({ global: { ...value, theme: previewTheme() }, savedAccent: value.theme[1], accentPreview, lang, canEditPremiumAppearance: orbit }),
+      useScheduleLayout: () => ({ orbitAnimations, setOrbitAnimations: enabled => { orbitAnimations = enabled; tree.update(render()); } }),
       useScheduleActions: () => ({
         setAccentPreview,
         setGlobalDraft: updater => { value = updater(value); updates.push(value); tree.update(render()); },
@@ -2014,7 +2121,8 @@ async function mountThemeScreen(t, platform = 'ios', initial = { theme: ['light'
     '../../../../utils/iosGlass': { isIOSLiquidGlassRuntimeSupported: () => false },
     '../../../../components/ui/BrandIcons': { OrbitIcon: 'Orbit' },
     '../../../../services/studyBackground': { readStudyBackground: async () => null, clearStudyBackgrounds: async () => {} },
-    '../../../../components/StudyBackground': { StudyBackgroundImage: 'Photo' }, '../../../../components/ui/AppSlider': 'Slider',
+    '../../../../components/StudyBackground': { StudyBackgroundImage: 'Photo', StudyLandscape: 'StudyLandscape' },
+    '../../../../components/ui/AppSlider': 'Slider',
     '../../AccountAccessContext': { useAccountAccess: () => ({}) },
     '../../../../components/ui/ContextMenu': 'Menu',
   }).default;
@@ -2272,10 +2380,56 @@ test('the theme screen removes emoji and the result demo, labels all colors, and
   assert.equal(labels.length, Object.keys(themes.accentColors).length + 3 + Object.keys(premiumThemes).length);
   assert.ok(labels.every(label => label && !label.includes('settings.theme_screen')));
   assert.ok(!screen.root().findAllByType('Text').some(node => node.props.children === 'Результат'));
-  assert.equal(screen.root().findAllByType('Switch').length, 0);
+  assert.deepEqual(screen.root().findAllByType('Switch').map(node => node.props.testID), ['orbit-animations-switch']);
   const web = await mountThemeScreen(t, 'web', { theme: ['dark', 'blue'], blur: true }, 'en');
-  await act(async () => web.root().findByType('Switch').props.onValueChange(false));
+  assert.deepEqual(web.root().findAllByType('Switch').map(node => node.props.testID), ['orbit-animations-switch', 'theme-blur-switch']);
+  await act(async () => web.root().findByProps({ testID: 'theme-blur-switch' }).props.onValueChange(false));
   assert.deepEqual(web.value(), { theme: ['dark', 'blue'], blur: false });
+});
+
+test('the Orbit switch controls both collections and their locked previews without selecting a theme', async t => {
+  const screen = await mountThemeScreen(t, 'android');
+  const toggle = () => screen.root().findByProps({ testID: 'orbit-animations-switch' });
+  const animated = () => screen.root().findAllByType('LandscapeMotion').map(node => node.props.name);
+  assert.equal(toggle().props.value, true);
+  assert.equal(toggle().props.accessibilityLabel, 'Анімації фону');
+  const layout = () => act(async () => {
+    for (const node of screen.root().findAllByType('Image')) {
+      if (Object.hasOwn(premiumThemes, node.props.source)) {
+        node.parent.props.onLayout({ nativeEvent: { layout: { width: 90, height: 45 } } });
+      }
+    }
+  });
+  await screen.press('premium.midnight');
+  await layout();
+  assert.deepEqual(animated(), [...Object.keys(orbitThemes), 'midnight', ...Object.keys(winterThemes)]);
+  await screen.press('premium.festive');
+  await layout();
+  const all = [...Object.keys(premiumThemes), 'festive'];
+  assert.deepEqual(animated(), all);
+  await act(async () => toggle().props.onValueChange(false));
+  assert.equal(toggle().props.value, false);
+  assert.deepEqual(animated(), []);
+  assert.equal(screen.root().findAllByType('Image').length, all.length);
+  await act(async () => toggle().props.onValueChange(true));
+  assert.deepEqual(animated(), all);
+  assert.deepEqual(screen.updates, []);
+  assert.deepEqual(screen.routes, []);
+});
+
+test('the winter series has its own heading and applies each palette with Orbit', async t => {
+  const screen = await mountThemeScreen(t, 'ios', { theme: ['light', 'blue'] }, 'uk', { orbit: true });
+  const label = key => i18n.t('premium.' + key, 'uk');
+  const order = ['themes', ...Object.keys(orbitThemes), 'winter_series', ...Object.keys(winterThemes)].map(label);
+  const choices = screen.root().findAll(node => (node.type === 'Text' && node.props.accessibilityRole === 'header')
+    || node.type === 'Button').map(node => node.props.accessibilityLabel ?? node.props.children);
+  assert.deepEqual(choices.filter(name => order.includes(name)), order);
+  for (const [key, { mode }] of Object.entries(winterThemes)) {
+    await screen.press('premium.' + key);
+    assert.deepEqual(screen.value().theme, [mode, key]);
+    const selected = screen.root().findAllByType('Button').find(node => node.props.accessibilityLabel === label(key));
+    assert.equal(selected.props.accessibilityState.checked, true);
+  }
 });
 
 test('Orbit themes sit beside the modes and an accent keeps an Orbit theme instead of leaving it', async t => {
@@ -2291,6 +2445,7 @@ test('Orbit themes sit beside the modes and an accent keeps an Orbit theme inste
   const linen = themes.getColors('light', 'linen');
   assert.deepEqual(screen.value().theme, ['light', {
     background: linen.backgroundColor, surface: linen.backgroundColor2,
+    text: linen.textColor, landscape: 'linen', buttonRadius: 12,
     accent: themes.accentColors.red, button: themes.accentColors.red, radius: 12,
   }]);
   assert.deepEqual(checked(), [i18n.t('settings.theme_screen.modes.light', 'uk'), i18n.t('settings.theme_screen.colors.red', 'uk')]);
@@ -2324,6 +2479,11 @@ test('without Orbit a theme tile previews the theme and leads to Orbit without c
   await screen.press('premium.sakura');
   assert.equal(unlock().length, 0, 'a second tap closes the preview');
 
+  await screen.press('premium.dusk');
+  assert.equal(screen.updates.length, 0);
+  assert.equal(screen.root().findAllByType('Image').filter(node => node.props.source === 'dusk').length, 2);
+  assert.ok(screen.root().findAllByType('Text').some(node => node.props.children === 'Фізика · 10:30–11:50'));
+
   await screen.press('colors.red');
   assert.deepEqual(screen.value().theme, ['dark', 'linen'], 'with the changes bar the color waits for saving');
   await act(async () => screen.changes().save());
@@ -2341,7 +2501,7 @@ test('with an accent waiting in the changes bar Orbit changes ask to save it fir
   assert.deepEqual(screen.value().theme, ['dark', 'pine']);
 });
 
-function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions, presentation, onPreventRemove }) {
+function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions, presentation, onPreventRemove, changeLiveSchedule }) {
   return load('src/pages/Settings/components/ScheduleEditorScreen.jsx', {
     '../../../config/scheduleRecognition': { showScheduleRecognition: true },
     '../../../components/modals/ImportScheduleModal': { default: 'ImportModal' },
@@ -2361,8 +2521,13 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     'expo-crypto': { randomUUID: () => 'new-schedule' },
+    '../../../services/liveScheduleService': { changeLiveSchedule },
+    '../../services/liveScheduleService': { changeLiveSchedule },
+    '../../context/AppDialogContext': { useAppDialog: () => dialog },
+    '../ui/TabSwitcher': 'Tabs', '../ui/SettingsKit/SettingsGroup': 'Group',
+    '../ui/SettingsKit/SettingsRow': props => React.createElement('Row', props, props.rightContent),
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ schedules, global: {}, lang: 'uk' }),
+      useScheduleData: () => ({ schedules, global: {}, lang: 'uk', user: { uid: 'follower' } }),
       useScheduleActions: () => actions,
       useScheduleLayout: () => ({ tabBarHeight: 80 }),
     },
@@ -2411,9 +2576,9 @@ test('scanning from the editor uses the open schedule and protects unsaved edits
   }
 });
 
-test('settings of a followed schedule offer a copy, its tasks, the schedule list and leaving it', async t => {
+test('followers can request editing access, copy a schedule, toggle its tasks and leave', async t => {
   const calls = { copied: [], followed: [], unfollowed: [], params: [], navigated: [], confirms: [] };
-  const copying = Promise.withResolvers();
+  const copying = Promise.withResolvers(), requests = [];
   const live = { id: 'live', name: 'Курс', version: 2, liveCode: 'LIVE', allowTasks: true, includeTasks: false };
   const Component = loadScheduleEditor({
     navigation: {
@@ -2423,6 +2588,7 @@ test('settings of a followed schedule offer a copy, its tasks, the schedule list
     route: { name: 'ScheduleEditorScreen', params: { scheduleId: 'live' } },
     dialog: { confirm: async options => { calls.confirms.push(options); return true; }, alert: async () => { throw new Error('no action should fail'); } },
     schedules: [live, { id: 'own', name: 'Робота' }],
+    changeLiveSchedule: async (...args) => requests.push(args),
     actions: {
       copyLiveSchedule: async id => { calls.copied.push(id); await copying.promise; return { id: 'copy' }; },
       followSchedule: async (...args) => calls.followed.push(args),
@@ -2435,12 +2601,17 @@ test('settings of a followed schedule offer a copy, its tasks, the schedule list
   t.after(async () => act(async () => tree.unmount()));
   const row = key => tree.root.findAllByType('Row').find(node => node.props.label === tr(key));
   assert.deepEqual(tree.root.findAllByType('Row').map(node => node.props.label), [
-    tr('settings.schedule_switcher.create_copy'), tr('share.follow_tasks'), tr('settings.layer.schedules'), tr('share.unfollow'),
+    tr('share.collaboration.requestEdit'), tr('settings.schedule_switcher.create_copy'), tr('share.follow_tasks'),
+    tr('settings.layer.schedules'), tr('share.unfollow'),
   ]);
-  assert.equal(tree.root.findAllByType('Input').length, 0, 'a followed schedule has nothing to edit');
+  assert.equal(tree.root.findAllByType('Input').length, 0, 'a follower cannot edit schedule settings');
+  await act(async () => row('share.collaboration.requestEdit').props.onPress());
+  assert.deepEqual(requests, [['follower', { action: 'requestEdit', code: 'LIVE' }]]);
+  assert.equal(row('share.collaboration.pending').props.onPress, undefined);
+  assert.equal(row('share.collaboration.history'), undefined);
 
   await act(async () => { row('settings.schedule_switcher.create_copy').props.onPress(); });
-  assert.deepEqual(tree.root.findAllByType('Row').map(node => !!node.props.loading), [true, false, false, false], 'only the pressed row is loading');
+  assert.deepEqual(tree.root.findAllByType('Row').map(node => !!node.props.loading), [false, true, false, false, false], 'only the pressed row is loading');
   await act(async () => copying.resolve());
   assert.ok(!tree.root.findAllByType('Row').some(node => node.props.loading));
   assert.deepEqual(calls.copied, ['live']);
@@ -2457,6 +2628,62 @@ test('settings of a followed schedule offer a copy, its tasks, the schedule list
   assert.equal(calls.confirms[0].destructive, true);
   assert.deepEqual(calls.unfollowed, ['live']);
   assert.deepEqual(calls.navigated, ['ScheduleSwitcher', 'popTo:ScheduleSwitcher'], 'leaving replaces the editor of the schedule that is gone');
+});
+
+test('editors can create backups and only restore the checkpoint authorized by the server', async t => {
+  const requests = [], confirmations = [], alerts = [];
+  const live = { id: 'live', name: 'Курс', version: 2, liveCode: 'LIVE', editAccess: 'editor' };
+  const errors = ['limit_reached', 'app_check'];
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => true, goBack() {}, dispatch() {} },
+    route: { name: 'ScheduleEditorScreen', params: { scheduleId: 'live' } },
+    dialog: {
+      confirm: async options => { confirmations.push(options); return true; },
+      alert: options => alerts.push(options.message),
+    },
+    schedules: [live], actions: {}, onPreventRemove() {},
+    changeLiveSchedule: async (uid, operation) => {
+      assert.equal(uid, 'follower');
+      requests.push(operation);
+      if (operation.action === 'requestEdit') throw new Error(errors.shift());
+      if (operation.action !== 'collaboration') return { updated: true };
+      return {
+        sourceVersion: 11, events: [],
+        backups: [
+          { id: 'current', version: 10, at: Date.now(), automatic: true, actor: 'ID-22', canRestore: true },
+          { id: 'prior', version: 9, at: Date.now() - 1000, automatic: true, actor: 'ID-22' },
+          { id: 'manual', version: 8, at: Date.now() - 2000, actor: 'owner', canRestore: false },
+        ],
+      };
+    },
+  });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = key => tree.root.findAllByType('Row').find(node => node.props.label === tr('share.collaboration.' + key));
+  assert.equal(row('requestEdit'), undefined);
+  assert.deepEqual(requests, []);
+  await act(async () => row('history').props.onPress());
+  await act(async () => row('createBackup').props.onPress());
+  assert.deepEqual(requests[1], { action: 'createBackup', code: 'LIVE', sourceVersion: 11 });
+  const controls = tree.root.findAllByType('Button');
+  assert.equal(controls.filter(item => item.props.tooltip === tr('share.collaboration.deleteBackup')).length, 0);
+  const restore = controls.filter(item => item.props.label === tr('share.collaboration.restore'));
+  assert.equal(restore.length, 1);
+  await act(async () => restore[0].props.onPress());
+  assert.equal(confirmations[0].destructive, true);
+  assert.deepEqual(requests.slice(-2), [
+    { action: 'restoreBackup', code: 'LIVE', sourceVersion: 11, backupId: 'current' },
+    { action: 'collaboration', code: 'LIVE' },
+  ]);
+  delete live.editAccess;
+  await act(async () => tree.update(React.createElement(Component)));
+  assert.equal(row('history'), undefined, 'revocation removes the audit and cached backup rows');
+  assert.equal(row('createBackup'), undefined);
+  await act(async () => row('requestEdit').props.onPress());
+  await act(async () => row('requestEdit').props.onPress());
+  assert.deepEqual(alerts, [tr('share.collaboration.request_limit'), tr('task_assistant.app_check')]);
+  assert.equal(row('pending'), undefined);
 });
 
 test('schedule settings delete the schedule after confirmation and close without asking about its edits', async t => {

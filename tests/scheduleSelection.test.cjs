@@ -336,6 +336,26 @@ test('my schedules distinguishes a live subscription from an editable copy with 
   assert.deepEqual(rows.map(row => row.props.accessibilityLabel), ['Наживо · Курс', 'Курс']);
 });
 
+test('live schedule actions open access or history for the chosen subscription without switching schedules', async t => {
+  const screen = await renderScreen(t, { state: { schedules: [
+    { id: 'one', name: 'Навчання' },
+    { id: 'reader', name: 'Курс', version: 1, liveCode: 'LIVE1', editAccess: 'requested' },
+    { id: 'editor', name: 'Група', version: 2, liveCode: 'LIVE2', editAccess: 'editor' },
+  ] } });
+  assert.match(screen.text(), /Редактор/);
+  await screen.menu('Наживо · Курс');
+  const access = screen.action('Доступ до редагування');
+  assert.equal(access.props.desc, 'Запит очікує на схвалення власника');
+  assert.equal(screen.action('Резервні копії й журнал змін'), undefined);
+  await act(async () => access.props.onPress());
+  await screen.menu('Наживо · Група');
+  await act(async () => screen.action('Резервні копії й журнал змін').props.onPress());
+  assert.deepEqual(screen.calls.navigated, [
+    ['ScheduleEditorScreen', { scheduleId: 'reader' }], ['ScheduleEditorScreen', { scheduleId: 'editor' }],
+  ]);
+  assert.deepEqual(screen.calls.selected, []);
+});
+
 test('screen uses shared tabs and separate selection/menu; copying account schedule is deduplicated', async t => {
   const ui = await renderScreen(t);
   assert.equal(ui.tree.root.findAllByType('Tabs').length, 1);

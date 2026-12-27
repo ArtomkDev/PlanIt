@@ -593,6 +593,11 @@ test('header controls use local frames, including a moved group, a resized row, 
   assert.deepEqual([blur().blurStartY, blur().blurEndY], [157, 104.5], 'moving controls never shifts the header fade');
 });
 
+const assistantGlass = [
+  { x: 12, y: 55, width: 172, height: 44, radius: 22 },
+  { x: 244, y: 55, width: 172, height: 44, radius: 22 },
+];
+
 test('the Dev Client with the old bitmap filter uses the measured glass contours on all four headers', async t => {
   const Scrim = loadScrim('ios', false, {}, {}).default;
   let tree;
@@ -641,16 +646,19 @@ test('the Dev Client with the old bitmap filter uses the measured glass contours
   assert.equal(tasks(200, 137), 0);
   assert.ok(tasks(2, 155) > 0);
   assert.equal(tasks(2, 157), 0);
-  const chat = await draw([{ x: 12, y: 55, width: 404, height: 86, radius: 28 }], 141);
-  assert.equal(chat(200, 62), 0);
-  assert.equal(chat(200, 55), chat(2, 55));
-  assert.equal(chat(200, 56), 0);
-  assert.ok(chat(13, 56) > 0);
-  assert.ok(chat(200, 54) > 0);
-  assert.ok(chat(4, 106) > 0);
-  assert.equal(chat(200, 106), 0);
-  assert.ok(chat(4, 139) > 0);
-  assert.equal(chat(4, 141), 0);
+  const chat = await draw(assistantGlass, 99);
+  for (const x of [98, 330]) {
+    assert.ok(chat(x, 54) > 0);
+    assert.equal(chat(x, 55), chat(2, 55), 'blur covers the rim');
+    assert.equal(chat(x, 56), 0);
+    assert.equal(chat(x, 77), 0, 'the schedule and action lenses both see sharp content');
+    assert.equal(chat(x, 97), 0);
+  }
+  assert.ok(chat(13, 56) > 0 && chat(245, 56) > 0, 'the rounded corners stay outside both lenses');
+  assert.ok(chat(214, 77) > 0);
+  assert.equal(chat(214, 77), chat(4, 77), 'the gap blurs just like the outside margin');
+  assert.ok(chat(214, 97) > 0);
+  assert.equal(chat(214, 99), 0);
   const settings = await draw([], 107);
   for (const x of [0, 12, 105, 214, 427]) {
     assert.equal(settings(x, 24), settings(0, 24));
@@ -836,8 +844,11 @@ test('header blur reaches full strength halfway up each panel, independent of sa
   let tree;
   t.after(async () => act(async () => tree.unmount()));
   for (const [name, headerTop, barHeight, midpoint, headerGlass] of [
-    ['assistant', 55, 141, 98, [{ x: 12, y: 55, width: 404, height: 86, radius: 28 }]],
-    ['compact assistant', 4, 64, 34, [{ x: 12, y: 4, width: 366, height: 60, radius: 28 }]],
+    ['assistant', 55, 99, 77, assistantGlass],
+    ['compact assistant', 8, 52, 30, [
+      { x: 12, y: 8, width: 186, height: 44, radius: 22 },
+      { x: 206, y: 8, width: 172, height: 44, radius: 22 },
+    ]],
     ['schedule', 52, 157, 104.5, [{ x: 12, y: 103, width: 404, height: 48, radius: 18 }]],
     ['tasks', 47, 157, 102, [{ x: 16, y: 113, width: 396, height: 32, radius: 16 }]],
     ['inbox', 55, 193, 124, [{ x: 80, y: 142, width: 112, height: 36, radius: 18 }]],

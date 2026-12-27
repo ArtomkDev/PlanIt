@@ -492,6 +492,22 @@ test('a test subscription ending refreshes membership while the lifetime grant s
   assert.equal(view.access.isPremium, true);
 });
 
+test('a failed renewal check keeps a newly verified grant, but an access denial clears it', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  let status = 503;
+  const view = await mountAccountAccess(t, {
+    requestAccountAccess: async () => ({ billingAvailable: true, recheckSubscription: true, premiumUntil: now + 60000 }),
+    requestPremiumAccess: async () => { throw Object.assign(new Error('unavailable'), { status }); },
+  });
+  assert.equal(view.access.isPremium, true);
+  assert.equal(view.access.offlineUntil, now + 60000);
+  status = 403;
+  await act(async () => view.access.retry());
+  assert.equal(view.access.isPremium, false);
+  assert.equal(view.cached, null);
+});
+
 test('membership stays pending through an overlapping account refresh and waits for a fresh read', async t => {
   const initial = { premiumSandbox: true };
   let request = async () => initial;
@@ -822,10 +838,14 @@ const poseAt = ({ opacity = 1, transform = [] }, phase) => Object.fromEntries(
   Object.entries(Object.assign({ opacity }, ...transform)).map(([property, curve]) => [property, valueAt(curve, phase)]),
 );
 
-const orbitImages = fs.readFileSync(path.resolve(__dirname, '../src/pages/Settings/components/Premium/orbitArtImages.js'), 'utf8');
-const [orbitArt, orbitBackdrops] = orbitImages.split('export const ').slice(1).map(block => (
-  Object.fromEntries([...block.matchAll(/'([^']+)': require\('([^']+)'\)/g)].map(([, name, file]) => [name, file]))
-));
+function readOrbitImages(source) {
+  const filename = path.resolve(__dirname, '../src', source);
+  const code = fs.readFileSync(filename, 'utf8');
+  return Object.fromEntries([...code.matchAll(/'([^']+)': require\('([^']+)'\)/g)]
+    .map(([, name, file]) => [name, path.resolve(path.dirname(filename), file)]));
+}
+const orbitArt = readOrbitImages('pages/Settings/components/Premium/orbitArtImages.js');
+const orbitBackdrops = readOrbitImages('config/orbitBackdrops.js');
 
 async function mountPremiumScreen(t, access, services = {}, platform = 'android', user = { uid: 'owner' }, flags = {}) {
   const calls = [];
@@ -879,10 +899,11 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
   Object.assign(artwork, {
     'expo-image': { Image: 'Image' },
     './OrbitIllustrations': illustrations,
-    './orbitArtImages': { orbitArt, orbitBackdrops },
-    '../../../../config/appIconPreviews': { getPreviewSource: id => id },
+    './orbitArtImages': { orbitArt },
+    '../../../../config/orbitBackdrops': { orbitBackdrops },
     '../../../../config/themes': load('config/themes.js', {}),
   });
+  artwork['../../../../components/ThemeLandscapeArt'] = load('components/ThemeLandscapeArt.jsx', artwork);
   artwork['./OrbitBackdrops'] = load('pages/Settings/components/Premium/OrbitBackdrops.jsx', artwork);
   artwork['./OrbitScenes'] = load('pages/Settings/components/Premium/OrbitScenes.jsx', artwork);
   const { orbitScenes } = artwork['./OrbitScenes'];
@@ -908,7 +929,8 @@ async function mountPremiumScreen(t, access, services = {}, platform = 'android'
       ...shared, '../../config/uiTokens': load('config/uiTokens.js', {}),
     }),
     '../../../../config/scheduleRecognition': { cloudRecognitionEnabled: flags.scans ?? true },
-    '../../../../services/appIconService': { supportsAppIcons: flags.icons ?? true },
+    '../../../../services/appIconService': platform === 'web' ? require('../src/services/appIconService.web.js')
+      : { supportsAppIcons: flags.icons ?? true },
     '../../../../services/taskAssistantService': { taskAssistantEnabled: flags.assistant ?? true },
     '../../../../components/modals/ImportScheduleModal': { default: 'ImportModal' },
     './OrbitIllustrations': illustrations,
@@ -1091,16 +1113,17 @@ test('Orbit offers guest sign-in, groups benefits in mobile carousels and retain
   assert.deepEqual(calls.splice(0), ['signIn']);
   assert.ok(tree.root.findByProps({ label: 'premium.themes' }));
   assert.equal(tree.root.findAllByProps({ accessibilityLabel: 'premium.catalog' }).length, 0);
-  const icons = tree.root.findByProps({ label: 'premium.exclusive_app_icons' });
-  assert.equal(icons.props.desc, 'premium.web_app_icon_packs');
-  icons.props.onPress();
-  assert.deepEqual(calls.splice(0), [['AppIcon']]);
   assert.equal(tree.root.findByType('Layout').props.wideContent, true);
+  const { orbitThemes, winterThemes } = load('config/themes.js', {});
+  for (const id of Object.keys(winterThemes)) {
+    assert.ok(orbitBackdrops[id]);
+    assert.equal(orbitArt['theme-' + id], undefined);
+  }
   const card = label => tree.root.findByProps({ label });
   const groups = [
     ['weekly_planner.title', 'study.focus', 'study.report'],
     ['premium.storage', 'premium.assistant_title', 'premium.scan_title'],
-    ['premium.exclusive_app_icons', 'premium.themes', 'premium.compare_pictures'],
+    ['premium.themes', 'premium.compare_pictures'],
   ];
   const checkBenefits = mobile => {
     const rows = tree.root.findAllByType('Scroll');
@@ -1126,10 +1149,10 @@ test('Orbit offers guest sign-in, groups benefits in mobile carousels and retain
       const layers = { 'premium.themes': 2, 'premium.compare_pictures': 3 };
       for (const label of labels) assert.equal(card(label).findAllByType('Svg').length, layers[label] ?? 1);
     }
-    assert.equal(card('premium.themes').findAllByType('Selection').length, 5);
+    assert.deepEqual(card('premium.themes').findAllByType('Selection').map(node => node.props.accessibilityLabel),
+      Object.keys(orbitThemes).map(id => 'premium.' + id));
     assert.equal(typeof card('study.focus').props.onPress, 'function');
-    assert.deepEqual(card('premium.exclusive_app_icons').findAllByType('Image').map(item => item.props.source),
-      ['jade', 'fuji', 'prism']);
+    assert.equal(tree.root.findAllByProps({ label: 'premium.exclusive_app_icons' }).length, 0);
   };
   assert.equal(tree.root.findByProps({ accessibilityLabel: 'premium.title' }).findAllByType('Path').length, 3);
   checkBenefits(true);
@@ -1165,9 +1188,8 @@ test('Orbit offers guest sign-in, groups benefits in mobile carousels and retain
   assert.equal(extension(), undefined);
   checkBenefits(false);
   const swatch = (id = 'sakura') => tree.root.findByProps({ accessibilityLabel: 'premium.' + id });
-  const { premiumThemes } = load('config/themes.js', {});
   const checkPalette = id => {
-    const { accent, surface } = premiumThemes[id];
+    const { accent, surface } = orbitThemes[id];
     const preview = card('premium.themes');
     assert.ok(preview.findAllByType('Path').some(path => path.props.fill === accent));
     assert.ok(preview.findAllByType('View').some(view =>
@@ -1178,17 +1200,17 @@ test('Orbit offers guest sign-in, groups benefits in mobile carousels and retain
   checkPalette('midnight');
   const backgrounds = new Set();
   const scenes = new Set();
-  for (const id of ['midnight', 'pine', 'lagoon', 'linen', 'sakura']) {
+  for (const id of ['midnight', 'dusk', 'pine', 'lagoon', 'linen', 'sakura']) {
     await act(async () => swatch(id).props.onPress());
     assert.equal(swatch(id).props.accessibilityState.checked, true);
     assert.equal(swatch(id).props['aria-checked'], true);
     checkPalette(id);
     const preview = card('premium.themes').findByProps({ palette: true });
     backgrounds.add(preview.findByType('Gradient').props.colors.join());
-    scenes.add(preview.findByProps({ preserveAspectRatio: 'none' }).children[0].type);
+    scenes.add(preview.findByProps({ preserveAspectRatio: 'xMidYMax meet' }).children[0].type);
   }
-  assert.equal(backgrounds.size, 5);
-  assert.equal(scenes.size, 5);
+  assert.equal(backgrounds.size, 6);
+  assert.equal(scenes.size, 6);
   assert.deepEqual(calls, []);
   tree.root.findByProps({ label: 'premium.themes' }).props.onPress();
   assert.deepEqual(calls.splice(0), [['Theme', { preset: 'sakura' }]]);
@@ -1382,15 +1404,20 @@ test('Orbit flight loops smoothly, pauses below the poster and respects reduced 
 
 test('the bundled Orbit pictures follow the current vector scenes', () => {
   const script = path.resolve(__dirname, '../scripts/generate-orbit-art.cjs');
-  assert.match(execFileSync(process.execPath, [script, '--check'], { encoding: 'utf8' }), /^Checked 16 Orbit scenes/);
+  assert.match(execFileSync(process.execPath, [script, '--check'], { encoding: 'utf8' }), /^Checked 17 Orbit scenes and 12 backdrops/);
 });
 
 test('the apps show a bundled picture for every Orbit scene instead of live vectors', async t => {
   for (const platform of ['ios', 'android']) {
-    const { tree, orbitScenes } = await mountPremiumScreen(t, () => ({}), {}, platform);
+    const { tree, orbitScenes, calls } = await mountPremiumScreen(t, () => ({}), {}, platform);
+    const icons = tree.root.findByProps({ label: 'premium.exclusive_app_icons' });
+    assert.equal(icons.props.desc, 'premium.app_icon_packs');
+    assert.equal(icons.props.action, 'premium.preview_icons');
+    icons.props.onPress();
+    assert.deepEqual(calls, [['AppIcon']]);
     assert.deepEqual(Object.keys(orbitArt), Object.keys(orbitScenes));
     for (const file of Object.values({ ...orbitArt, ...orbitBackdrops })) {
-      const density = path.resolve(__dirname, '../src/pages/Settings/components/Premium', file.replace('.png', '@3x.png'));
+      const density = file.replace('.png', '@3x.png');
       assert.ok(fs.existsSync(density), file);
     }
     const pictures = {
@@ -1403,6 +1430,11 @@ test('the apps show a bundled picture for every Orbit scene instead of live vect
       const card = tree.root.findByProps({ label });
       assert.equal(card.findAllByType('Svg').length, 0, label);
       const backdrops = names.map(name => orbitBackdrops[name.split('-')[1]]).filter(Boolean);
+      if (label === 'premium.themes') {
+        const backdrop = card.findAllByType('Image')[0];
+        assert.equal(backdrop.props.contentFit, 'contain');
+        assert.equal(backdrop.props.contentPosition, 'bottom');
+      }
       assert.deepEqual(card.findAllByType('Image').map(image => image.props.source),
         [...backdrops, ...names.map(name => orbitArt[name])], label);
     }
@@ -1421,7 +1453,7 @@ test('iOS Orbit advances only when a countdown ends and starts one fresh fill fo
     reduceMotion: false,
     measure: callback => callback(10, 100, 300, 150),
   });
-  const themes = ['midnight', 'sakura', 'linen', 'lagoon', 'pine'];
+  const themes = ['midnight', 'sakura', 'linen', 'lagoon', 'pine', 'dusk'];
   const pictures = ['jellyfish', 'vinyl', 'flyingSaucer'];
   const check = step => {
     const selected = tree.root.findAllByType('Selection').filter(node => node.props['aria-checked'])
@@ -1472,7 +1504,7 @@ test('Orbit switches on countdown completion, reuses scenes and pins manual choi
   assert.deepEqual(selected(), ['midnight', 'jellyfish']);
   for (let i = 0; i < 5; i++) await tick(200);
   const initial = layers();
-  assert.equal(initial.length, 8);
+  assert.equal(initial.length, 9);
   await tick(1500);
   assert.deepEqual(selected(), ['sakura', 'jellyfish']);
   await tick(2500);
@@ -1578,6 +1610,7 @@ test('a late Orbit row measurement cannot restart a manually pinned picture', as
 
 test('guests can preview the Orbit picture pack without leaving the page or losing their choice on resize', async t => {
   const { tree, resize, calls, illustrations } = await mountPremiumScreen(t, () => ({}), {}, 'web', null);
+  assert.equal(tree.root.findByType('Comparison').props.limits, null);
   assert.equal(tree.root.findAllByProps({ accessibilityLabel: 'premium.catalog' }).length, 0);
   const { CLASS_PICTURE_PACKS } = require('../src/config/classPictures.js');
   const { pictures } = CLASS_PICTURE_PACKS.find(pack => pack.id === 'glass');
@@ -1615,6 +1648,7 @@ test('guests can preview the Orbit picture pack without leaving the page or losi
 test('the Premium screen keeps offers and restore behind store availability and respects the verified plan', async t => {
   let access = { account: {}, isPremium: false };
   const { calls, tree, render, buttons, button } = await mountPremiumScreen(t, () => access);
+  assert.equal(tree.root.findByType('Comparison').props.limits, undefined);
   assert.equal(buttons().length, 0);
   access.account = { trialAvailable: true, billingAvailable: true, storeProducts: { play_store: 'planit:monthly' } };
   await act(async () => tree.update(render()));
@@ -1650,13 +1684,19 @@ test('the Premium screen keeps offers and restore behind store availability and 
 function loadPremiumDetails({ focused = () => true, online = () => true, requestTaskAssistant,
   getRecognitionQuota, platform = 'android', taskAssistantEnabled = true, cloudRecognitionEnabled = true } = {}) {
   const i18n = load('utils/i18n.js', { '../locales/uk.js': load('locales/uk.js', {}), '../locales/en.js': load('locales/en.js', {}) });
+  const aiQuota = load('services/aiQuota.js', {});
+  const useAiQuota = load('hooks/useAiQuota.js', {
+    'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
+  });
   return load('pages/Settings/components/Premium/PremiumDetails.jsx', {
     'react-native': { View: 'View', Text: 'Text', Platform: { OS: platform }, StyleSheet: { create: value => value } },
     '@react-navigation/native': { useIsFocused: focused },
     'phosphor-react-native': { CheckCircleIcon: 'Checked', CircleIcon: 'Empty' },
     '../../../../../functions/src/scheduleRecognition/contract.cjs': require('../functions/src/scheduleRecognition/contract.cjs'),
     '../../../../components/schedule/recognition/RecognitionQuota': 'RecognitionQuota',
+    '../../../../hooks/useAiQuota': useAiQuota,
     '../../../../hooks/useRecognitionQuota': load('hooks/useRecognitionQuota.js', {
+      './useAiQuota': useAiQuota, '../services/aiQuota': aiQuota,
       '../services/scheduleRecognitionService': { getRecognitionQuota },
       '../utils/storage': { getRecognitionHistory: () => assert.fail('Usage meters must not load history') },
     }),
@@ -1667,7 +1707,8 @@ function loadPremiumDetails({ focused = () => true, online = () => true, request
     '../../../../config/uiTokens': { TYPE: {}, RADIUS: {}, SPACE: {} },
     '../../../../config/attachmentQuota': { getAccountStorageLimit: require('../functions/src/attachmentLimits.cjs').getAttachmentStorageLimit },
     '../../../../config/appIcons.cjs': require('../src/config/appIcons.cjs'),
-    '../../../../services/appIconService': { supportsAppIcons: true },
+    '../../../../services/appIconService': platform === 'web' ? require('../src/services/appIconService.web.js')
+      : { supportsAppIcons: true },
     '../../../../config/classPictures': require('../src/config/classPictures.js'),
     '../../../../config/scheduleRecognition': { cloudRecognitionEnabled },
     '../../../../context/ScheduleProvider': { useScheduleSync: () => ({ isOnline: online() }) },
@@ -1678,7 +1719,7 @@ function loadPremiumDetails({ focused = () => true, online = () => true, request
       getAttachmentLibraryUsage: () => 40 * 1024 ** 2,
     },
     '../../../../services/taskAssistantService': {
-      ...require('../functions/src/taskAssistantContract.cjs'), taskAssistantEnabled, requestTaskAssistant,
+      ...require('../functions/src/taskAssistantContract.cjs'), taskAssistantEnabled, assistantQuota: aiQuota.createAiQuota(requestTaskAssistant),
     },
     '../../../../utils/i18n': i18n,
     '../../../../utils/scheduleDisplay': load('utils/scheduleDisplay.js', { './i18n': i18n }),
@@ -1692,6 +1733,12 @@ test('Orbit highlights replanning, storage and adult AI responses and respects s
   await act(async () => { tree = create(render()); });
   t.after(() => act(async () => tree.unmount()));
   const rows = () => tree.root.findAllByProps({ accessible: true }).map(row => row.props.accessibilityLabel);
+  const note = () => tree.root.findAllByProps({ children: 'Показано стандартні ліміти ШІ до отримання даних акаунта.' });
+  assert.equal(rows()[2], 'Ліміт відповідей ШІ · 18+');
+  assert.equal(tree.root.findByProps({ 'aria-busy': true }).props.accessibilityLabel, rows()[2]);
+  assert.equal(note().length, 0);
+  await act(async () => tree.update(render(null)));
+  assert.equal(note().length, 1);
   assert.deepEqual(rows(), [
     'Автоматичне перенесення завдань у плані, Free, Ні, Orbit, Так',
     'Хмарне сховище, Free, 50 МБ, Orbit, 500 МБ',
@@ -1699,6 +1746,7 @@ test('Orbit highlights replanning, storage and adult AI responses and respects s
   ]);
   const limits = { free: 4, premium: 30 };
   await act(async () => tree.update(render(limits)));
+  assert.equal(note().length, 0);
   const adjusted = rows();
   assert.match(adjusted[2], /Free, 4 .*Orbit, 30 /);
   await act(async () => tree.root.findAllByType('Row')[0].props.onPress());
@@ -1729,7 +1777,7 @@ test('web comparison only quotes a loaded price and omits mobile features', asyn
   t.after(() => act(async () => tree.unmount()));
   await act(async () => tree.root.findByType('Row').props.onPress());
   const labels = () => tree.root.findAllByProps({ accessible: true }).map(row => row.props.accessibilityLabel).join('\n');
-  assert.doesNotMatch(labels(), /Widgets|Class reminders|banner ads|price|monthly/i);
+  assert.doesNotMatch(labels(), /App icons|Widgets|Class reminders|banner ads|price|monthly/i);
   await act(async () => tree.update(render('€4.99')));
   assert.match(labels(), /Orbit, €4.99/);
   assert.match(labels(), /Sort by urgency, Free, Yes, Orbit, Yes/);
@@ -1744,9 +1792,13 @@ test('Orbit explains retained files and appearance separately from billing', asy
   await open('Що буде з файлами після завершення Orbit?');
   assert.match(tree.root.findByType('Text').props.children, /ліміт Free — 50 МБ загалом/);
   await open('Чи збережеться оформлення після завершення Orbit?');
-  assert.match(tree.root.findByType('Text').props.children, /тема, іконка й фонове фото залишаться/);
+  assert.match(tree.root.findByType('Text').props.children, /тема й фонове фото залишаться/);
   await open('Чи спишуть кошти після пробного періоду?');
   assert.match(tree.root.findByType('Text').props.children, /Paddle спише кошти одразу/);
+  const native = loadPremiumDetails().PremiumDetails;
+  await act(async () => tree.update(React.createElement(native, { lang: 'uk', colors: {} })));
+  await open('Чи збережеться оформлення після завершення Orbit?');
+  assert.match(tree.root.findByType('Text').props.children, /тема, іконка й фонове фото залишаться/);
 });
 
 test('sample plan measures completed minutes like the weekly planner and excludes breaks', async t => {
@@ -1784,9 +1836,40 @@ test('the assistant limit keeps its place with a loader until the server answers
   assert.equal(meters().length, 2);
   assert.equal(tree.root.findAllByType('Loader').length, 1);
   assert.equal(meters()[1].props.accessibilityState.busy, true);
+  assert.equal(meters()[1].props.accessibilityValue, undefined);
+  assert.equal(meters()[1].children.length, 0);
+  const hint = () => meters()[1].parent.children.at(-1);
+  assert.equal(hint().type, 'Text');
+  assert.equal(hint().props.children.trim(), '');
   await act(async () => answer.resolve({ quota: { used: 1, limit: 4, resetAt: null } }));
   assert.equal(meters().length, 2);
+  assert.equal(hint().props.children, 'До 4 відповідей на 24 години');
   assert.equal(tree.root.findAllByType('Loader').length, 0);
+});
+
+test('Orbit reserves the same two usage meters and reset lines while both quotas load', async t => {
+  const drafts = Promise.withResolvers();
+  const scans = Promise.withResolvers();
+  const { PremiumUsage } = loadPremiumDetails({ requestTaskAssistant: () => drafts.promise, getRecognitionQuota: () => scans.promise });
+  let tree;
+  await act(async () => { tree = create(React.createElement(PremiumUsage, { uid: 'me', colors: {}, lang: 'en', onLimits() {} })); });
+  t.after(() => act(async () => tree.unmount()));
+  const meters = () => tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).slice(1);
+  const layout = () => meters().map(node => node.parent.children.map(child => child.type));
+  const before = layout();
+  assert.deepEqual(before, [['View', 'View', 'Text'], ['View', 'View', 'Text']]);
+  for (const meter of meters()) {
+    assert.equal(meter.props.accessibilityState.busy, true);
+    assert.equal(meter.props.accessibilityValue, undefined);
+    assert.equal(meter.children.length, 0);
+  }
+  const resetAt = Date.now() + 60000;
+  await act(async () => drafts.resolve({ quota: { used: 2, limit: 3, resetAt } }));
+  assert.deepEqual(layout(), before);
+  await act(async () => scans.resolve({ used: 1, limit: 10, resetAt }));
+  assert.deepEqual(layout(), before);
+  assert.deepEqual(meters().map(meter => meter.props.accessibilityValue.text), ['2 / 3', '1 / 10']);
+  assert.equal(tree.root.findAllByProps({ children: 'Resets on ' + resetAt }).length, 2);
 });
 
 test('Orbit distinguishes an unverified app from a failed quota lookup', async t => {
@@ -1851,6 +1934,13 @@ test('the Premium usage meters refresh on reset, focus and reconnect without sen
   focused = false;
   await act(async () => tree.update(render()));
   assert.equal(requestTaskAssistant.mock.callCount(), 3);
+  focused = true;
+  await act(async () => tree.update(render()));
+  assert.equal(requestTaskAssistant.mock.callCount(), 3, 'rapid tab switches reuse the confirmed response');
+  assert.equal(getRecognitionQuota.mock.callCount(), 2);
+  await act(async () => t.mock.timers.tick(31_000));
+  focused = false;
+  await act(async () => tree.update(render()));
   focused = true;
   await act(async () => tree.update(render()));
   assert.equal(requestTaskAssistant.mock.callCount(), 4);
@@ -2075,6 +2165,11 @@ test('Dev tests use the verified account and never offer a real purchase or stor
   assert.equal(button('premium.dev_buy'), undefined);
   await update({ ...active, manualPremiumUntil: 'lifetime' });
   assert.equal(button('premium.dev_renew'), undefined);
+  const deferred = until + 30 * 86400000;
+  await update({ ...active, manualPremiumUntil: deferred, premiumUntil: deferred, savedOrbitDays: 30 });
+  assert.ok(hasText('saved_days'));
+  assert.ok(!hasText('grant_renewal'));
+  await press('dev_renew', 'devRenew');
   await update({ ...active, premiumUntil: 'lifetime', manualPremiumUntil: 'lifetime' });
   assert.ok(hasText('lifetime'));
   assert.ok(hasText('dev_renewing'));
@@ -2484,6 +2579,13 @@ test('Orbit waits for a verified grant and a foreground screen, then confirms on
   assert.deepEqual(calls, [['owner', 'reserveOrbitWelcome', 'grant']]);
   assert.equal(tree.root.findAllByType('Pressable').length, 0);
   assert.equal(tree.root.findAllByType('Text')[1].props.children, 'premium.lifetime');
+  const paidUntil = Date.now() + 86400000;
+  access.account = { ...verified, subscriptionUntil: paidUntil, renewing: true,
+    savedOrbitDays: 30, premiumUntil: paidUntil + 30 * 86400000 };
+  await act(async () => tree.update(render(true)));
+  assert.equal(tree.root.findAllByType('Text')[1].props.children, 'premium.renews');
+  access.account = verified;
+  await act(async () => tree.update(render(true)));
   const scene = tree.root.findAllByType('Svg').find(svg => svg.findAllByType(art.Plum).length);
   assert.equal(scene.findAllByType(art.Star).length, 1);
   assert.equal(scene.findAllByType(art.Paw).length, 2);
@@ -2650,11 +2752,9 @@ test('background photos stay on the device and only generated cache files are de
   assert.deepEqual(removed, ['file:///cache/smaller.jpeg']);
 });
 
-test('the tab photo layer keeps one photo across tabs and fades between different ones', async t => {
-  const photos = { all: 'data:image/jpeg;base64,all', tasks: 'data:image/jpeg;base64,tasks' };
+function mountTabBackdrop(t, state, photos) {
   const animations = [];
   class Value { constructor(value) { this.value = value; } }
-  const state = { appearance: { background: 1 } };
   const { StudyBackdrop } = load('components/StudyBackground.jsx', {
     'react-native': {
       View: 'View', Platform: { OS: 'ios' }, StyleSheet: { absoluteFill: {} },
@@ -2665,26 +2765,37 @@ test('the tab photo layer keeps one photo across tabs and fades between differen
     },
     'expo-image': { Image: 'Image' },
     '../config/motion': load('config/motion.js', {}),
-    '../context/ScheduleProvider': { useScheduleData: () => ({ user: { uid: 'me' }, global: { appearance: state.appearance } }) },
+    './ThemeLandscape': 'Landscape',
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ user: { uid: 'me' }, global: { appearance: state.appearance } }),
+      useScheduleLayout: () => ({ orbitAnimations: state.orbitAnimations ?? true }),
+    },
     '../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
     '../services/studyBackground': { peekStudyBackground: (uid, slot) => photos[slot], readStudyBackground: async () => null },
     '../utils/studyBackground': load('utils/studyBackground.js', {}),
   });
   let tree;
-  const show = screen => act(async () => {
-    const element = React.createElement(StudyBackdrop, { screen });
+  const show = (screen, landscape) => act(async () => {
+    const element = React.createElement(StudyBackdrop, { screen, landscape });
     if (tree) tree.update(element); else tree = create(element);
   });
   const finish = () => act(async () => animations.splice(0).forEach(({ value, config, done }) => {
     value.value = config.toValue;
     done?.({ finished: true });
   }));
-  const layers = () => tree.root.findAllByType('AnimatedView').map(node => ({
+  t.after(() => act(async () => tree.unmount()));
+  return { root: () => tree.root, show, finish, animations };
+}
+
+test('the tab photo layer keeps one photo across tabs and fades between different ones', async t => {
+  const photos = { all: 'data:image/jpeg;base64,all', tasks: 'data:image/jpeg;base64,tasks' };
+  const state = { appearance: { background: 1 } };
+  const { root, show, finish, animations } = mountTabBackdrop(t, state, photos);
+  const layers = () => root().findAllByType('AnimatedView').map(node => ({
     uri: node.findByType('Image').props.source.uri, fade: node.props.style[1].opacity.fade.value,
     look: node.props.style[1].opacity.look.value, node,
   }));
   await show('schedule');
-  t.after(() => act(async () => tree.unmount()));
   await finish();
   assert.deepEqual(layers().map(({ uri, fade, look }) => [uri, fade, look]), [[photos.all, 1, 0.14]], 'the first photo is there at once');
   const first = layers()[0].node;
@@ -2712,6 +2823,50 @@ test('the tab photo layer keeps one photo across tabs and fades between differen
   await show('tasks');
   await finish();
   assert.equal(layers().length, 0, 'a tab without a photo fades the photo out');
+});
+
+test('one landscape spans the tabs, respects screen settings and yields to device photos', async t => {
+  const photos = { all: 'data:image/jpeg;base64,all', tasks: 'data:image/jpeg;base64,tasks' };
+  const state = { appearance: { backgroundStyle: { opacity: 0.4, saturation: 1.3 } } };
+  const { root, show, finish } = mountTabBackdrop(t, state, photos);
+  const visit = async screen => { await show(screen, 'aurora'); await finish(); };
+  const landscape = () => root().findByType('Landscape');
+  const opacity = () => root().findByType('AnimatedView').props.style[1].opacity.look.value;
+
+  await visit('schedule');
+  const first = landscape();
+  assert.equal(first.props.name, 'aurora');
+  assert.equal(first.props.animate, true);
+  assert.equal(opacity(), 0.4);
+  assert.equal(Object.assign({}, ...first.props.style).filter, 'saturate(1.3)');
+  for (const screen of ['tasks', 'assistant', 'settings']) {
+    await visit(screen);
+    assert.equal(landscape(), first, screen);
+  }
+
+  state.orbitAnimations = false;
+  state.appearance.screenBackgrounds = { assistant: { source: 'shared', opacity: 0.25 } };
+  await visit('assistant');
+  assert.equal(landscape(), first);
+  assert.equal(landscape().props.animate, false);
+  assert.equal(opacity(), 0.25);
+
+  state.appearance.background = 1;
+  state.appearance.screenBackgrounds = {
+    tasks: { source: 'own', background: 2 },
+    assistant: { source: 'own', background: 3, saturation: 0 },
+    settings: { source: 'none' },
+  };
+  for (const [screen, uri] of [['schedule', photos.all], ['tasks', photos.tasks]]) {
+    await visit(screen);
+    assert.equal(root().findByType('Image').props.source.uri, uri);
+    assert.equal(root().findAllByType('Landscape').length, 0);
+  }
+  await visit('assistant');
+  assert.equal(landscape().props.name, 'aurora', 'no local copy of the chosen photo');
+  assert.equal(Object.assign({}, ...landscape().props.style).filter, 'saturate(0)');
+  await visit('settings');
+  assert.equal(root().findAllByType('AnimatedView').length, 0);
 });
 
 test('web checkout uses a localized Paddle monthly offer and only server verification can grant access', async t => {
@@ -2902,6 +3057,7 @@ test('Orbit measures the web pane before onLayout and keeps the offer in place w
   const price = Promise.withResolvers();
   const { tree, button, resize, calls, illustrations } = await mountPremiumScreen(t, () => ({ account, isPremium: true }), {}, 'web',
     { uid: 'owner' }, { embedded: true, paneWidth: 918, monthlyOffer: () => price.promise });
+  assert.equal(tree.root.findAllByProps({ label: 'premium.exclusive_app_icons' }).length, 0);
   const sky = () => tree.root.findByType(illustrations.OrbitSky).findByType('SvgGradient').parent.parent.props.viewBox;
   assert.equal(sky(), '0 0 1000 320');
   assert.equal(tree.root.findAllByType('Scroll').length, 0);
@@ -3003,6 +3159,59 @@ test('web payment rows keep Paddle refund support available after expiry without
   access = { account: { webBillingAvailable: true, trialUntil: Date.now() + 86400000 }, isPremium: true };
   await act(async () => tree.update(render()));
   assert.equal(row('web_refund'), undefined);
+});
+
+test('Orbit distinguishes saved days from lifetime access and warns only about active renewal', async t => {
+  const previous = global.window;
+  global.window = new EventTarget();
+  t.after(() => { if (previous === undefined) delete global.window; else global.window = previous; });
+  const i18n = load('utils/i18n.js', { '../locales/uk.js': load('locales/uk.js', {}), '../locales/en.js': load('locales/en.js', {}) });
+  const until = Date.now() + 20 * 86400000;
+  for (const [lang, platform, store, manage, expected] of [
+    ['uk', 'android', 'play_store', 'manage_google', '30 невикористаних днів Orbit'],
+    ['en', 'web', 'paddle', 'web_cancel', '30 unused days of Orbit'],
+  ]) {
+    const paid = { subscriptionStore: store, subscriptionUntil: until, renewing: true, billingLinked: true,
+      billingAvailable: true, webBillingAvailable: true };
+    const gift = { ...paid, savedOrbitDays: 30, premiumUntil: until + 30 * 86400000 };
+    let account = gift;
+    const { button, tree, render, resize } = await mountPremiumScreen(t, () => ({ isPremium: true, account }), {
+      requestPremiumAccess: async () => ({ active: account.subscriptionUntil > Date.now() }),
+    }, platform, { uid: 'owner' }, { i18n, lang });
+    const update = async next => {
+      account = next;
+      await act(async () => tree.update(render()));
+    };
+    const date = value => new Date(value).toLocaleDateString(i18n.getLocale(lang), { year: 'numeric', month: 'long', day: 'numeric' });
+    const copy = (key, values) => i18n.t('premium.' + key, lang, values);
+    const visible = text => tree.root.findAllByType('Text').some(node => node.props.children === text);
+    assert.ok(visible(expected));
+    assert.ok(visible(copy('saved_days_start')));
+    assert.ok(visible(copy('renews', { date: date(until) })));
+    assert.ok(!visible(copy('until', { date: date(gift.premiumUntil) })));
+    assert.ok(visible(copy('grant_renewal')));
+    assert.ok(button(copy(manage)));
+    await resize(930);
+    await update({ ...gift, renewing: false });
+    assert.ok(visible(expected));
+    assert.ok(visible(copy('subscription_until', { date: date(until) })));
+    assert.ok(!visible(copy('grant_renewal')));
+    const lifetime = { ...paid, premiumUntil: 'lifetime' };
+    await update(lifetime);
+    assert.ok(visible(copy('lifetime_paid')));
+    assert.ok(visible(copy('grant_renewal')));
+    assert.ok(button(copy(manage)));
+    assert.ok(!visible(expected));
+    for (const change of [{ renewing: false }, { billingIssue: true }, { autoResumeAt: until }]) {
+      await update({ ...lifetime, ...change });
+      assert.ok(!visible(copy('grant_renewal')));
+    }
+    await update({ ...paid, premiumUntil: until });
+    assert.ok(!visible(copy('grant_renewal')));
+    await update({ premiumUntil: gift.premiumUntil });
+    assert.ok(!visible(copy('saved_days_start')));
+    assert.ok(visible(copy('until', { date: date(gift.premiumUntil) })));
+  }
 });
 
 test('Orbit explains card removal after cancellation and expiry and opens only the signed-in Paddle portal', async t => {
@@ -3437,6 +3646,7 @@ function loadThemeEditor(file, state, extraMocks = {}) {
     'react-native': { View: 'View', Text: 'Text', Image: 'Image', StyleSheet: { create: s => s, hairlineWidth: 1 }, Platform: { OS: 'ios' } },
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     '../../../../config/themes': themes, '../../../../config/uiTokens': load('config/uiTokens.js', {}),
+    '../../../../components/ThemeLandscape': 'ThemeLandscape',
     '../../../../components/ui/SettingsKit/SettingsGroup': 'Group', '../../../../components/ui/SettingsKit/SettingsRow': 'Row',
     '../../../../components/ui/SectionLabel': 'Label', '../../../../components/ui/SelectionButton': 'Selection',
     '../../../../components/ui/AppButton': 'Button', '../../../../components/ui/ContextMenu': 'Menu',
@@ -3566,7 +3776,7 @@ test('a background photo can be shared by every screen or chosen per screen with
   const state = { global: { theme: ['light', 'blue'], appearance: { background: 1, photoLevel: 'high', lesson: 'plain' } } };
   let picking = Promise.resolve();
   const { themes, component } = loadThemeEditor('BackgroundPhotoEditor.jsx', state, {
-    '../../../../components/StudyBackground': { StudyBackgroundImage: 'Photo' },
+    '../../../../components/StudyBackground': { StudyBackgroundImage: 'Photo', StudyLandscape: 'StudyLandscape' },
     '../../../../components/ui/AppSlider': 'Slider', '../../../../components/ui/AppSwitch': 'Switch',
     '../../../../services/studyBackground': {
       pickStudyBackground: async () => { await picking; return tasksPhoto; },
@@ -3642,12 +3852,31 @@ test('a background photo can be shared by every screen or chosen per screen with
   await press(row('photo_separate'));
   assert.deepEqual(state.global.appearance.screenBackgrounds, {});
   await press(selection('premium.photo_all'));
+  state.global.theme = ['dark', 'aurora'];
+  await rerender();
+  assert.equal(photo().uri, shared);
+  assert.equal(tree.root.findAllByType('StudyLandscape').length, 0);
   await press(row('no_photo'));
   assert.equal(photos.all, null);
   assert.equal(state.global.appearance.background, null);
   assert.equal(backgrounds.resolveStudyBackground(state.global.appearance, 'tasks'), null);
   assert.equal(state.global.appearance.lesson, 'plain');
   assert.equal(guarded.length, 9, 'every change waits for an unsaved accent');
+
+  const scene = () => tree.root.findByType('StudyLandscape').props;
+  assert.deepEqual(scene(), { name: 'aurora', opacity: 0.5, saturation: 0 });
+  await act(async () => slider('photo_saturation').props.onSlidingComplete(110));
+  await rerender();
+  await press(selection('task_assistant.tab'));
+  assert.equal(scene().saturation, 1.1);
+  await press(row('photo_separate'));
+  await act(async () => slider('photo_visibility').props.onSlidingComplete(30));
+  await rerender();
+  assert.equal(scene().opacity, 0.3);
+  await press(selection('premium.photo_source, premium.photo_source_none'));
+  assert.equal(tree.root.findAllByType('StudyLandscape').length, 0);
+  await press(selection('common.schedule'));
+  assert.equal(scene().opacity, 0.5);
 });
 
 test('saved Orbit themes are tiles that apply, update, rename and delete a whole design', async t => {

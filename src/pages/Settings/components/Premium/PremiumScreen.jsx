@@ -51,7 +51,7 @@ function TestSubscription({ account, monthly, button, colors, lang, restored, bu
       <AppButton fullWidth themeColors={colors} variant="secondary" label={copy('dev_preview')}
         disabled={busy || preview} onPress={() => setPreview(true)} />
       {OrbitWelcomePreview && <OrbitWelcomePreview lang={lang} reduced={reduceMotion} onClose={() => setPreview(false)} />}
-      {!manual && (monthly ? button('devRenew', copy('dev_renew'), 'tinted')
+      {(!manual || (monthly && account.savedOrbitDays > 0)) && (monthly ? button('devRenew', copy('dev_renew'), 'tinted')
         : button('devBuy', copy(pending ? 'dev_approve' : 'dev_buy'), 'tinted'))}
       {!manual && !monthly && (pending ? button('devDecline', copy('dev_decline'), 'secondary')
         : button('devPending', copy('dev_pending'), 'secondary'))}
@@ -174,11 +174,15 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
     && canStart && productId === undefined && !!store.appleTest;
   const canRestore = available && (web ? !billing || paddle : !billing && !pending) && !verifying;
   const expires = account?.premiumUntil;
+  const savedDays = paid && isPremium ? account.savedOrbitDays : 0;
+  const lifetimePaid = paid && !simulated && expires === 'lifetime';
+  const showRenewalWarning = (savedDays > 0 || lifetimePaid) && !simulated && account.renewing === true
+    && !account.billingIssue && !(account.autoResumeAt > now) && !verifying && !checkingAccess && !failed;
   const subscriptionStatus = simulated ? (account.renewing ? 'dev_renewing' : 'dev_until')
     : (account?.renewing ? 'renews' : 'subscription_until');
   const subscriptionProvidesAccess = paid && account.subscriptionUntil === expires;
   const trialProvidesAccess = account?.trialUntil > now && account.trialUntil === expires;
-  const status = subscriptionProvidesAccess ? subscriptionStatus
+  const status = subscriptionProvidesAccess ? subscriptionStatus : lifetimePaid ? 'lifetime_paid'
     : expires === 'lifetime' ? 'lifetime' : trialProvidesAccess ? 'trial_until' : 'until';
   const daysLeft = trialProvidesAccess ? Math.ceil((expires - now) / 86400000) : 0;
   const date = value => new Date(value).toLocaleDateString(getLocale(lang),
@@ -322,7 +326,13 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {!isPremium && !account?.premiumEnded && <Text style={[styles.pitch, { color: palette.textColor2 }, !wide && styles.center]}>
         {copy('pitch')}
       </Text>}
-      {isPremium && !trialSummary && (expires === 'lifetime' || expires > now) && <Text style={hint}>{copy(status, {
+      {savedDays > 0 && <View accessibilityLiveRegion="polite" style={styles.noticeText}>
+        <Text style={[TYPE.subtitle, !wide && styles.center, { color: palette.textColor }]}>
+          {copy('saved_days', { count: savedDays })}
+        </Text>
+        <Text style={hint}>{copy('saved_days_start')}</Text>
+      </View>}
+      {isPremium && !trialSummary && !savedDays && (expires === 'lifetime' || expires > now) && <Text style={hint}>{copy(status, {
         date: typeof expires === 'number' ? date(expires) : '',
       })}</Text>}
       {isPremium && activating && <Text accessibilityLiveRegion="polite" style={hint}>{copy('activated_info')}</Text>}
@@ -349,6 +359,7 @@ function Membership({ uid, colors, lang, onPrice, width, headerHeight, legal, sc
       {paid && !subscriptionProvidesAccess && <Text style={hint}>
         {copy(subscriptionStatus, { date: date(account.subscriptionUntil) })}
       </Text>}
+      {showRenewalWarning && <Text accessibilityLiveRegion="polite" style={hint}>{copy('grant_renewal')}</Text>}
       {(!uid || trial) && <Text style={hint}>{copy('trial_account')}</Text>}
       {!uid && <AppButton fullWidth size="lg" icon={ArrowRight} iconPosition="end" label={copy('sign_in')} themeColors={palette}
         onPress={() => signIn()} />}
@@ -447,7 +458,7 @@ export default function PremiumScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const headerHeight = !embedded && !wide ? getSettingsHeaderHeight(insets.top) : 0;
   const [price, setPrice] = useState(null);
-  const [limits, setLimits] = useState(null);
+  const [limits, setLimits] = useState();
   const { user, lang, global, schedule } = useScheduleData();
   const { colors } = useAppTheme();
   const { isPremium } = useAccountAccess();
@@ -459,7 +470,7 @@ export default function PremiumScreen({ navigation }) {
       dialog.alert({ title: t('common.error', lang), message: t('settings.about_screen.link_open_failed', lang) });
     });
   };
-  const comparison = <PlanComparison lang={lang} colors={colors} price={price} limits={limits} />;
+  const comparison = <PlanComparison lang={lang} colors={colors} price={price} limits={user?.uid ? limits : null} />;
   const coverHeader = headerHeight ? { title: <OrbitLogo lang={lang} />, backgroundColor: '#211D3C' } : undefined;
   return <SettingsScreenLayout title={copy('subscription')} scrollRef={scrollRef} wideContent
     coverHeader={coverHeader} contentContainerStyle={styles.content}>

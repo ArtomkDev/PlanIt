@@ -194,7 +194,9 @@ const focusedRoutes = state => {
 test('application URLs use short public paths and restore the requested screen', () => {
   const navigator = fs.readFileSync(require.resolve('../src/navigation/TabNavigator.jsx'), 'utf8');
   const settingsScreens = [...navigator.matchAll(/<Stack.Screen name="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(Object.keys(navigationConfig.screens.MainLayout.screens.Tabs.screens.SettingsTab.screens).sort(), settingsScreens.sort());
+  const webScreens = settingsScreens.filter(name => name !== 'AppIcon');
+  assert.deepEqual(Object.keys(navigationConfig.screens.MainLayout.screens.Tabs.screens.SettingsTab.screens).sort(), webScreens.sort());
+  assert.equal(getStateFromPath('/settings/app-icon', navigationConfig), undefined);
   const routes = {
     '/': ['ScheduleTab'],
     '/tasks': ['TasksTab'],
@@ -203,7 +205,6 @@ test('application URLs use short public paths and restore the requested screen',
     '/settings/admin': ['SettingsTab', 'Administration'],
     '/settings/account/password': ['SettingsTab', 'ChangePassword'],
     '/settings/theme': ['SettingsTab', 'Theme'],
-    '/settings/app-icon': ['SettingsTab', 'AppIcon'],
     '/settings/files': ['SettingsTab', 'FileLibrary'],
     '/settings/general': ['SettingsTab', 'General'],
     '/settings/keyboard': ['SettingsTab', 'KeyboardShortcuts'],

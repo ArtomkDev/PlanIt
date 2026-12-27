@@ -13,6 +13,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { t } from "../../../utils/i18n";
+import { usePlannerClock } from "../../../utils/plannerClock";
 import { normalizeScheduleDate, normalizeScheduleRepeat } from "../../../utils/scheduleTime";
 import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigation";
 
@@ -174,7 +175,7 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
   const reduceMotion = useReducedMotionPreference();
   const locale = t("locale", lang);
   const selected = getCalendarDayNumber(currentDate);
-  const today = getCalendarDayNumber(new Date());
+  const today = getCalendarDayNumber(usePlannerClock() ?? Date.now());
   const startDay = useMemo(() => {
     if (!globalSettings?.starting_week) return 1;
     const date = new Date(globalSettings?.starting_week);

@@ -5,9 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BottomSheet, { SheetScrollView } from '../../../components/ui/BottomSheet';
 import CloseButton from '../../../components/ui/CloseButton';
 import AppButton from '../../../components/ui/AppButton';
-import AppDateTimePicker from '../../../components/ui/AppDateTimePicker';
-import { dateToTimeString, timeStringToDate } from '../../../components/ui/TimeFieldPicker';
-import WebTimePicker from '../../../components/ui/WebTimePicker';
 import TabSwitcher from '../../../components/ui/TabSwitcher';
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
@@ -20,6 +17,7 @@ import { t } from '../../../utils/i18n';
 import useWindowClass from '../../../hooks/useWindowClass';
 import { getFittedSheetSnapPoints, getSafeBottomPadding, isWindowAtLeast, SHEET_HANDLE_HEIGHT } from '../../../config/layoutMetrics';
 import { SHEET_HEADER, SURFACE } from '../../../config/uiTokens';
+import ClassTimeFields from './ClassTimeFields';
 import LessonScopeSelector from './LessonScopeSelector';
 import WeekdayChoice from './WeekdayChoice';
 
@@ -84,26 +82,6 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
   const choices = slots.map(slot => ({ slotNumber: slot.number, label: `${t('schedule.lesson_editor.slot_number', lang, { number: slot.number })} · ${clock.range(slot.start, slot.end)}` }));
   const selectedChoice = choices.find(choice => choice.slotNumber === slotNumber);
   const timeError = plan.reason === 'time' && timeMode === 'custom';
-  const renderCustomField = field => {
-    const label = t(field === 'startTime' ? 'schedule.main_screen.start_time' : 'schedule.main_screen.end_time', lang);
-    const value = customTime[field];
-    if (Platform.OS === 'web') return <View key={field} style={styles.timeField}>
-      <Text style={{ color: themeColors.textColor2, fontSize: 13 }}>{label}</Text>
-      <WebTimePicker label={label} value={value} lang={lang} themeColors={themeColors} invalid={timeError}
-        onChange={(time) => setCustomTime(previous => ({ ...previous, [field]: time }))} />
-    </View>;
-    return <View key={field}>
-      <SettingsRow label={label} value={clock.time(value)} onPress={() => setPickerField(pickerField === field ? null : field)} themeColors={themeColors} />
-      {pickerField === field && <AppDateTimePicker value={timeStringToDate(value)} mode="time" display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-        style={{ height: 160 }} onChange={(event, selected) => {
-          if (Platform.OS === 'android') setPickerField(null);
-          const time = dateToTimeString(selected);
-          if (time !== null && event.type !== 'dismissed' && (Platform.OS !== 'android' || event.type === 'set')) {
-            setCustomTime(previous => ({ ...previous, [field]: time }));
-          }
-        }} />}
-    </View>;
-  };
   const preview = <SettingsGroup title={t('schedule.scope.preview', lang)} themeColors={themeColors}>
     {plan.entries.map(entry => <Text key={entry.week} style={[styles.previewLine, { color: entry.blocked ? themeColors.dangerColor : themeColors.textColor }]}>
       {entry.blocked ? `${t('schedule.scope.overlap', lang)} · ` : ''}
@@ -157,9 +135,9 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
               accessibilityRole="radio" accessibilityState={{ checked }} aria-checked={checked} onPress={() => { setSlotNumber(choice.slotNumber); setSlotsVisible(false); }}
               rightContent={checked ? <Check size={22} color={themeColors.accentTextColor} /> : undefined} />;
           })}
-          </> : <View style={Platform.OS === 'web' ? styles.timeFields : undefined}>
-            {['startTime', 'endTime'].map(renderCustomField)}
-          </View>}
+          </> : <ClassTimeFields value={customTime} invalid={timeError} lang={lang} themeColors={themeColors}
+            pickerField={pickerField} setPickerField={setPickerField}
+            onChange={(field, time) => setCustomTime(previous => ({ ...previous, [field]: time }))} />}
           {timeError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.message, { color: themeColors.dangerColor }]}>
             {t('schedule.lesson_editor.invalid_time', lang)}
           </Text>}
@@ -208,8 +186,6 @@ const styles = StyleSheet.create({
   scrollContent: { padding: 16, paddingBottom: 24 },
   days: { padding: 12 },
   timeMode: { marginBottom: 0 },
-  timeFields: { flexDirection: 'row', gap: 12, padding: 12 },
-  timeField: { flex: 1, minWidth: 0, gap: 6 },
   previewLine: { padding: 16, fontSize: 14, lineHeight: 21 },
   message: { padding: 12, fontSize: 14, lineHeight: 20 },
   footer: { padding: 16, borderTopWidth: Platform.OS === 'ios' ? 0 : 1, alignItems: 'flex-end' },

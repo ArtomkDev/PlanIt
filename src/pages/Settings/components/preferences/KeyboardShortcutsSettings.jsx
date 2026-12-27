@@ -13,7 +13,7 @@ import { KEY_BINDING_ACTIONS, KEY_BINDING_SCOPES } from '../../../../config/keyB
 import themes from '../../../../config/themes';
 import { CONTROL_HEIGHT, RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import {
-  findKeyBindingConflict, getEventChord, getKeyBindingAction, isReservedShortcut, SEQUENCE_TIMEOUT,
+  findKeyBindingConflicts, getEventChord, isReservedShortcut, SEQUENCE_TIMEOUT,
 } from '../../../../utils/keyShortcuts';
 import { t } from '../../../../utils/i18n';
 
@@ -44,20 +44,26 @@ export default function KeyboardShortcutsSettings() {
       setError({ id, message: t('settings.keyboard.reserved', lang, { keys }) });
       return;
     }
-    const conflict = findKeyBindingConflict(bindings, id, keys);
-    if (conflict && getKeyBindingAction(conflict).fixed) {
-      setError({ id, message: t('settings.keyboard.taken_fixed', lang, { keys, action: actionLabel(conflict) }) });
+    const conflicts = findKeyBindingConflicts(bindings, id, keys);
+    const fixed = conflicts.find(action => action.fixed);
+    if (fixed) {
+      setError({ id, message: t('settings.keyboard.taken_fixed', lang, { keys, action: actionLabel(fixed.id) }) });
       return;
     }
-    if (conflict) {
+    const changes = { [id]: keys };
+    if (conflicts.length) {
+      const labels = conflicts.map(action => actionLabel(action.id));
       const confirmed = await dialog.confirm({
         title: t('settings.keyboard.reassign_title', lang, { keys }),
-        message: t('settings.keyboard.reassign_message', lang, { action: actionLabel(conflict) }),
+        message: labels.length === 1
+          ? t('settings.keyboard.reassign_message', lang, { action: labels[0] })
+          : t('settings.keyboard.reassign_multiple', lang, { actions: labels.join('\n') }),
         confirmLabel: t('settings.keyboard.reassign', lang),
       });
       if (!confirmed) return;
+      for (const conflict of conflicts) changes[conflict.id] = null;
     }
-    save({ [id]: keys, ...(conflict && { [conflict]: null }) });
+    save(changes);
   };
   const assignRef = useRef(assign);
   useLayoutEffect(() => {

@@ -49,7 +49,7 @@ import {
   resolveNavigationStyle,
 } from '../navigation/navigationMetrics';
 import { createScheduleCopy } from '../utils/scheduleCopy';
-import { getLiveScheduleView, withLiveOwnFields } from '../utils/liveScheduleData';
+import { getLiveScheduleView, withLiveCache, withLiveOwnFields, withLiveTaskHistory } from '../utils/liveScheduleData';
 import { assignScheduleId } from '../utils/scheduleIdentity';
 import { generateId } from "../utils/idGenerator";
 import { getScheduleCopyName, getScheduleDisplayName } from "../utils/scheduleDisplay";
@@ -118,6 +118,10 @@ const ScheduleActionsContext = createContext(null);
 const ScheduleSyncContext = createContext(null);
 const ScheduleLayoutContext = createContext(null);
 
+const useSchedulePresentation = typeof __DEV__ !== 'undefined' && __DEV__
+  ? require('./development/useContentPreview').default
+  : values => values;
+
 const logSyncDiagnostic = (event, details = {}) => {
   const { userId: _userId, schedules: _schedules, local: _local, ...summary } = details;
   recordLog('info', `Sync ${event}`, summary);
@@ -180,17 +184,17 @@ function LiveScheduleSubscription({ pointer, onUpdate }) {
 }
 
 function cacheLiveSchedule(pointer, share) {
+  if (pointer.liveCache?.sourceVersion > share.sourceVersion) return pointer;
   const version = share.sourceVersion < pointer.sourceVersion ? 0 : pointer.version;
   const liveCache = { ...assignScheduleId(share.scheduleData, pointer.id), sourceVersion: share.sourceVersion, version };
-  return { ...pointer, liveCache };
+  return { ...pointer, liveCache: withLiveTaskHistory(pointer, liveCache) };
 }
 
 const mergeCommittedEntity = (current, saved, committed) => {
   if (!committed) return current;
   if (!hasScheduleDataChanged(current, saved)) {
     // The cloud never stores a subscription's cached owner data.
-    return current?.liveCache && committed.liveCode === current.liveCode && !committed.isDeleted
-      ? { ...committed, liveCache: current.liveCache } : committed;
+    return withLiveCache(committed, current);
   }
 
   // The user edited again while the transaction was in flight. Advance the
@@ -272,11 +276,17 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
   const setPreferredScheduleView = useCallback((view) => {
     syncDevicePrefsUpdate({ ...devicePrefsRef.current, scheduleView: view });
   }, [syncDevicePrefsUpdate]);
+  const setWeekZoom = useCallback((weekZoom) => {
+    syncDevicePrefsUpdate({ ...devicePrefsRef.current, weekZoom });
+  }, [syncDevicePrefsUpdate]);
   const setSidebarPreference = useCallback((sidebarPreference) => {
     syncDevicePrefsUpdate({ ...devicePrefsRef.current, sidebarPreference });
   }, [syncDevicePrefsUpdate]);
   const setSnowEnabled = useCallback((snowEnabled) => {
     syncDevicePrefsUpdate({ ...devicePrefsRef.current, snowEnabled });
+  }, [syncDevicePrefsUpdate]);
+  const setOrbitAnimations = useCallback((orbitAnimations) => {
+    syncDevicePrefsUpdate({ ...devicePrefsRef.current, orbitAnimations });
   }, [syncDevicePrefsUpdate]);
 
   useEffect(() => { devicePrefsRef.current = devicePrefs; }, [devicePrefs]);
@@ -1307,6 +1317,23 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     });
   }, [guest, user, syncDevicePrefsUpdate]);
 
+  const editLiveClass = useCallback(async (schedule, operation) => {
+    if (!canFollow || !['addClass', 'updateClass', 'deleteClass'].includes(operation.action)) throw new Error('forbidden');
+    const pointer = dataRef.current?.schedules.find(item => item.id === schedule.id);
+    if (!pointer?.liveCode || pointer.liveCode !== schedule.liveCode || pointer.isDeleted
+      || pointer.editAccess !== 'editor') throw new Error('forbidden');
+    const { sourceVersion } = schedule;
+    if (!sourceVersion || pointer.liveCache?.sourceVersion !== sourceVersion
+      || pointer.sourceVersion > sourceVersion) throw new Error('stale_version');
+    const generation = sessionGenerationRef.current;
+    const { changeLiveSchedule } = require('../services/liveScheduleService');
+    const result = await changeLiveSchedule(userId, { ...operation, code: pointer.liveCode, sourceVersion });
+    if (isCurrentSession(generation) && result.scheduleData) {
+      applyLiveUpdate(pointer.id, pointer.liveCode, pointer.includeTasks, result);
+    }
+    return result;
+  }, [canFollow, userId, isCurrentSession, applyLiveUpdate]);
+
   const followSchedule = useCallback(async (code, includeTasks = false, { select = true, comment } = {}) => {
     if (!canFollow) throw new Error('auth_required');
     const generation = sessionGenerationRef.current;
@@ -1317,13 +1344,14 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     const share = await readLiveSchedule(code, pointer.includeTasks);
     if (!isCurrentSession(generation) || !dataRef.current) return;
     const current = dataRef.current;
-    const followed = cacheLiveSchedule({ ...pointer, baseVersion: pointer.version, lastSynced: pointer.lastModified }, share);
-    const previous = current.schedules.find(entry => entry.id === followed.id);
-    if (previous?.version > followed.version) return;
+    const previous = current.schedules.find(entry => entry.id === pointer.id);
+    if (previous?.version > pointer.version) return;
+    const followed = { ...pointer, baseVersion: pointer.version, lastSynced: pointer.lastModified };
     // Tasks added on this device and not yet uploaded stay on the subscription.
-    const item = previous?.liveCode === followed.liveCode && !previous.isDeleted && isSyncEntityDirty(previous)
+    const subscription = previous?.liveCode === followed.liveCode && !previous.isDeleted && isSyncEntityDirty(previous)
       ? { ...withLiveOwnFields(followed, previous), lastModified: nextLogicalTimestamp({ lastModified: previous.lastModified, lastSynced: followed.lastSynced }) }
       : followed;
+    const item = cacheLiveSchedule(withLiveCache(subscription, previous), share);
     const next = { ...current, schedules: previous
       ? current.schedules.map(entry => entry === previous ? item : entry)
       : [...current.schedules, item] };
@@ -1918,8 +1946,10 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
         autoSelectLessonDay: devicePrefsRef.current.autoSelectLessonDay,
         is24Hour: devicePrefsRef.current.is24Hour,
         scheduleView: devicePrefsRef.current.scheduleView,
+        weekZoom: devicePrefsRef.current.weekZoom,
         sidebarPreference: devicePrefsRef.current.sidebarPreference,
         snowEnabled: devicePrefsRef.current.snowEnabled,
+        orbitAnimations: devicePrefsRef.current.orbitAnimations,
       };
       syncDevicePrefsUpdate(retainedPrefs);
 
@@ -2096,6 +2126,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     setSignedOutPreferences,
     addSchedule,
     copyLiveSchedule,
+    editLiveClass,
     followSchedule,
     unfollowSchedule,
     removeSchedule,
@@ -2115,6 +2146,7 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     setSignedOutPreferences,
     addSchedule,
     copyLiveSchedule,
+    editLiveClass,
     followSchedule,
     unfollowSchedule,
     removeSchedule,
@@ -2142,28 +2174,34 @@ export const ScheduleProvider = ({ children, guest = false, user = null, isOnlin
     setTabBarHeight,
     preferredScheduleView: ['day', 'cycle'].includes(devicePrefs.scheduleView) ? devicePrefs.scheduleView : 'week',
     setPreferredScheduleView,
+    weekZoom: devicePrefs.weekZoom ?? 100,
+    setWeekZoom,
     sidebarPreference: devicePrefs.sidebarPreference || 'auto',
     setSidebarPreference,
     snowEnabled: isDevicePrefsReady && devicePrefs.snowEnabled !== false,
     setSnowEnabled,
-  }), [tabBarHeight, setTabBarHeight, devicePrefs.scheduleView, setPreferredScheduleView,
-    devicePrefs.sidebarPreference, setSidebarPreference, isDevicePrefsReady, devicePrefs.snowEnabled, setSnowEnabled]);
+    orbitAnimations: isDevicePrefsReady && devicePrefs.orbitAnimations !== false,
+    setOrbitAnimations,
+  }), [tabBarHeight, setTabBarHeight, devicePrefs.scheduleView, setPreferredScheduleView, devicePrefs.weekZoom, setWeekZoom,
+    devicePrefs.sidebarPreference, setSidebarPreference, isDevicePrefsReady, devicePrefs.snowEnabled, setSnowEnabled,
+    devicePrefs.orbitAnimations, setOrbitAnimations]);
 
+  const view = useSchedulePresentation({ dataValue, actionsValue, themeValue });
   const value = useMemo(() => ({
-    ...dataValue,
-    ...actionsValue,
+    ...view.dataValue,
+    ...view.actionsValue,
     ...syncValue,
     ...layoutValue,
-  }), [dataValue, actionsValue, syncValue, layoutValue]);
+  }), [view.dataValue, view.actionsValue, syncValue, layoutValue]);
 
   return (
-    <ScheduleThemeContext.Provider value={themeValue}>
+    <ScheduleThemeContext.Provider value={view.themeValue}>
       {canFollow && !isLoading && isOnline
         && data?.schedules?.map(pointer => pointer.liveCode && !pointer.isDeleted
           ? <LiveScheduleSubscription key={pointer.id} pointer={pointer} onUpdate={applyLiveUpdate} />
           : null)}
-      <ScheduleDataContext.Provider value={dataValue}>
-        <ScheduleActionsContext.Provider value={actionsValue}>
+      <ScheduleDataContext.Provider value={view.dataValue}>
+        <ScheduleActionsContext.Provider value={view.actionsValue}>
           <ScheduleSyncContext.Provider value={syncValue}>
             <ScheduleLayoutContext.Provider value={layoutValue}>
               <ScheduleContext.Provider value={value}>

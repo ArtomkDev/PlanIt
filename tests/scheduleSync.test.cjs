@@ -27,6 +27,7 @@ const compileModule = (filePath, mocks = new Map()) => {
 const fingerprintPath = path.resolve(__dirname, '../src/utils/scheduleDataFingerprint.js');
 const fingerprint = compileModule(fingerprintPath);
 const identity = compileModule(path.resolve(__dirname, '../src/utils/scheduleIdentity.js'));
+const liveData = compileModule(path.resolve(__dirname, '../src/utils/liveScheduleData.js'));
 const i18n = compileModule(path.resolve(__dirname, '../src/utils/i18n.js'));
 const scheduleDisplay = compileModule(path.resolve(__dirname, '../src/utils/scheduleDisplay.js'), new Map([['./i18n', i18n]]));
 const syncPath = path.resolve(__dirname, '../src/utils/scheduleSync.js');
@@ -283,6 +284,54 @@ test('disabling snow survives an account change without editing the schedule or 
   assert.deepEqual(provider.writes, before);
   await provider.changeUser('account-b');
   assert.equal(provider.state().snowEnabled, false);
+});
+
+test('Orbit animations stay on the device across restarts without changing the theme or schedule', async t => {
+  const theme = ['dark', 'cyan'];
+  let prefs = { theme, navigationAnimations: false, snowEnabled: true };
+  const storage = {
+    online: true,
+    getDevicePrefs: async () => prefs,
+    saveDevicePrefs: async next => { prefs = next; },
+    saveCloud: t.mock.fn(),
+  };
+  const provider = await mountSyncProvider(t, storage);
+  assert.equal(provider.state().orbitAnimations, true);
+  const before = { ...prefs };
+  const writes = provider.writes.slice();
+  await act(async () => provider.state().setOrbitAnimations(false));
+  assert.equal(provider.state().orbitAnimations, false);
+  assert.deepEqual(prefs, { ...before, orbitAnimations: false });
+  assert.deepEqual(provider.state().global.theme, theme);
+  assert.equal(provider.state().global.orbitAnimations, undefined);
+  assert.equal(provider.state().isDirty, false);
+  assert.deepEqual(provider.writes, writes);
+  const reopened = await mountSyncProvider(t, storage);
+  assert.equal(reopened.state().orbitAnimations, false);
+  await reopened.changeUser('account-b');
+  assert.equal(reopened.state().orbitAnimations, false);
+  await act(async () => reopened.state().setOrbitAnimations(true));
+  assert.equal(prefs.orbitAnimations, true);
+  assert.equal(reopened.state().orbitAnimations, true);
+  assert.equal(storage.saveCloud.mock.callCount(), 0);
+});
+
+test('week zoom is restored from device preferences without editing the schedule', async t => {
+  let prefs = { scheduleView: 'week' };
+  const storage = {
+    getDevicePrefs: async () => prefs,
+    saveDevicePrefs: async next => { prefs = next; },
+  };
+  const provider = await mountSyncProvider(t, storage);
+  assert.equal(provider.state().weekZoom, 100);
+  const before = provider.writes.slice();
+  await act(async () => provider.state().setWeekZoom(130));
+  assert.equal(prefs.weekZoom, 130);
+  assert.equal(prefs.scheduleView, 'week');
+  assert.equal(provider.state().global.weekZoom, undefined);
+  assert.deepEqual(provider.writes, before);
+  const reopened = await mountSyncProvider(t, storage);
+  assert.equal(reopened.state().weekZoom, 130);
 });
 
 test('attachment requests follow the confirmed schedule connection across reconnects', async t => {
@@ -1123,6 +1172,158 @@ test('live schedules follow one server reference, refresh read-only data, and de
   await act(async () => { await provider.state().unfollowSchedule('live-123'); });
   assert.equal(provider.state().schedule.id, 'schedule-1');
   assert.equal(provider.state().schedules.length, 1);
+});
+
+test('live class edits use the displayed source version and cannot edit a copy or a revoked pointer', async t => {
+  const liveCode = 'LIVE' + 'F'.repeat(28);
+  let publish;
+  const pointer = { id: 'live-edit', liveCode, version: 4, sourceVersion: 12, editAccess: 'editor',
+    lastModified: 121, lastSynced: 121, tasks: [{ id: 'mine', text: 'Mine' }] };
+  const shared = { id: 'preview', name: 'Group', schedule: [], subjects: [], repeat: 1 };
+  const operations = [];
+  const provider = await mountSyncProvider(t, {
+    online: true,
+    subscribe: (_uid, receive) => { publish = receive; return () => {}; },
+    liveService: {
+      readLiveSchedule: async () => ({ sourceVersion: 12, scheduleData: shared }),
+      changeLiveSchedule: async (_uid, operation) => {
+        if (operation.action === 'follow') return pointer;
+        operations.push(operation);
+        return { updated: true, sourceVersion: 13, scheduleData: { ...shared, schedule: [{ week1: ['a'] }] } };
+      },
+    },
+  });
+  await act(async () => { await provider.state().followSchedule(liveCode); });
+  const shown = provider.state().schedule;
+  const change = { action: 'addClass', dayIndex: 0, week: 1, values: { subjectId: 'a', startTime: '09:00', endTime: '10:00' } };
+  await act(async () => { await provider.state().editLiveClass(shown, change); });
+  assert.deepEqual(operations, [{ ...change, code: liveCode, sourceVersion: 12 }]);
+  assert.equal(provider.state().schedule.sourceVersion, 13);
+  assert.deepEqual(provider.state().schedule.tasks, pointer.tasks);
+  assert.deepEqual(provider.state().schedule.schedule, [{ week1: ['a'] }]);
+  const current = provider.state().schedule;
+  await assert.rejects(provider.state().editLiveClass(shown, change), /stale_version/);
+  await assert.rejects(provider.state().editLiveClass(current, { action: 'grantEdit' }), /forbidden/);
+  const { createScheduleCopy } = compileModule(path.resolve(__dirname, '../src/utils/scheduleCopy.js'), new Map([
+    ['./idGenerator', { generateId: () => 'mine' }], ['./scheduleIdentity', identity], ['./scheduleDisplay', scheduleDisplay],
+  ]));
+  const copy = createScheduleCopy(current, [], 'en');
+  assert.equal(copy.editAccess, undefined);
+  await assert.rejects(provider.state().editLiveClass(copy, change), /forbidden/);
+  const cloud = data(schedule(), { language: 'en', currentScheduleId: pointer.id, version: 3, baseVersion: 3 });
+  await act(async () => { await publish({ ...cloud, schedules: [...cloud.schedules,
+    { ...pointer, editAccess: undefined, sourceVersion: 13, version: 5, baseVersion: 5, lastModified: 140, lastSynced: 140 }] }, false); });
+  await assert.rejects(provider.state().editLiveClass(current, change), /forbidden/);
+  assert.equal(operations.length, 1);
+});
+
+test('a live revision keeps the follower’s checked and unchecked history through reloads and restores', async t => {
+  const liveCode = 'LIVE' + 'E'.repeat(28);
+  const checked = { id: 'lab', text: 'Write the report', subjectId: 'math', lessonRef: { date: '2026-12-12' } };
+  const open = { id: 'read', text: 'Read chapter 2', completed: true, completedAt: 50 };
+  const mine = { id: 'mine', text: 'Bring a pen' };
+  const progress = { id: checked.id, completedAt: 75, completedDeadline: 80 };
+  const pointer = version => schedule({
+    liveCode, includeTasks: true, allowTasks: true, sourceVersion: version, version, baseVersion: version,
+    tasks: [mine], completedOwnerTasks: [progress],
+  });
+  let publish, stored;
+  let version = 2;
+  const account = item => data(item, { language: 'en', currentScheduleId: item.id });
+  const local = account({ ...pointer(1), liveCache: {
+    sourceVersion: 1, version: 1, name: 'Group', schedule: [], subjects: [{ id: 'math', name: 'Math' }], tasks: [checked, open],
+  } });
+  const liveService = {
+    readLiveSchedule: async () => ({ sourceVersion: version, scheduleData: {
+      name: 'Group', schedule: [], subjects: [], tasks: version === 4 ? [{ ...checked, text: 'New title' }] : [],
+    } }),
+    changeLiveSchedule: async () => pointer(version),
+  };
+  const provider = await mountSyncProvider(t, {
+    local, online: true, liveService,
+    subscribe: (_uid, receive) => { publish = receive; return () => {}; },
+    writeLocal: snapshot => { stored = JSON.parse(JSON.stringify(snapshot)); },
+  });
+  const refresh = () => act(async () => { await publish(account(pointer(version)), false); });
+  await refresh();
+  const { schedule: view } = provider.state();
+  assert.deepEqual(view.tasks, [mine], 'no deleted task enters reminders, widgets or the active list');
+  assert.deepEqual(view.removedOwnerTasks, [
+    { id: 'lab', text: checked.text, subjectName: 'Math', date: '2026-12-12', fromLiveOwner: true,
+      completed: true, completedAt: 75, completedDeadline: 80 },
+    { id: 'read', text: open.text, fromLiveOwner: true, completed: false },
+  ]);
+  assert.equal(provider.state().isDirty, false);
+  const { createScheduleCopy } = compileModule(path.resolve(__dirname, '../src/utils/scheduleCopy.js'), new Map([
+    ['./idGenerator', { generateId: () => 'copy' }], ['./scheduleIdentity', identity], ['./scheduleDisplay', scheduleDisplay],
+  ]));
+  const copy = createScheduleCopy(view, [], 'en');
+  assert.equal(copy.removedOwnerTasks, undefined);
+  assert.deepEqual(copy.tasks, [mine]);
+
+  version = 3;
+  await refresh();
+  await act(async () => { await provider.state().followSchedule(liveCode, true, { select: false }); });
+  const reopened = await mountSyncProvider(t, { local: stored, online: false });
+  assert.deepEqual(reopened.state().schedule.removedOwnerTasks, view.removedOwnerTasks);
+  version = 4;
+  await refresh();
+  const restored = provider.state().schedule;
+  assert.deepEqual(restored.removedOwnerTasks.map(task => task.id), ['read']);
+  assert.equal(restored.tasks[0].text, 'New title');
+  assert.equal(restored.tasks[0].completed, true);
+  assert.equal(restored.tasks[0].completedAt, 75);
+});
+
+test('only loaded owner lists show private history and changing task visibility never fabricates a deletion', () => {
+  const { getLiveScheduleView, setLiveOwnerTaskCompleted, withLiveCache, withLiveTaskHistory } = liveData;
+  const task = { id: 'a', text: 'a'.repeat(94) + '📘 Chapter 1', lessonRef: { date: '2026-12-12' } };
+  const other = { id: 'b', text: 'Read' };
+  const base = { liveCode: 'LIVE', includeTasks: true, sourceVersion: 1 };
+  const local = { ...base, liveCache: { sourceVersion: 1, tasks: [task, other] } };
+  const checked = setLiveOwnerTaskCompleted(local, task, { completed: true, completedAt: 10 });
+  const disabled = withLiveCache({ ...base, includeTasks: false }, checked);
+  assert.deepEqual(getLiveScheduleView(disabled).tasks, []);
+  assert.equal(getLiveScheduleView(disabled).removedOwnerTasks, undefined);
+  assert.equal(withLiveCache({ ...base, liveCode: 'different' }, checked).liveCache, undefined);
+  assert.equal(withLiveCache({ ...base, isDeleted: true }, checked).liveCache, undefined);
+
+  const next = { ...checked, sourceVersion: 2, liveCache: withLiveTaskHistory(checked, { sourceVersion: 2, tasks: [other] }) };
+  const updated = setLiveOwnerTaskCompleted(next, other, { completed: true, completedAt: 20 });
+  assert.deepEqual(updated.completedOwnerTasks.map(entry => entry.id), ['a', 'b']);
+  assert.equal(getLiveScheduleView(updated).removedOwnerTasks[0].text, task.text);
+  const remote = { ...base, sourceVersion: 2, completedOwnerTasks: updated.completedOwnerTasks };
+  assert.equal(getLiveScheduleView(remote).removedOwnerTasks, undefined, 'loading is not a deletion');
+  const stale = { ...remote, sourceVersion: 3, liveCache: { tasks: [], sourceVersion: 2 } };
+  assert.equal(getLiveScheduleView(stale).removedOwnerTasks, undefined, 'wait for the owner revision before inferring missing tasks');
+  const fresh = getLiveScheduleView({ ...remote, liveCache: { tasks: [other], sourceVersion: 2 } });
+  assert.deepEqual(fresh.removedOwnerTasks, [
+    { id: 'a', text: 'a'.repeat(94) + '…', date: '2026-12-12', fromLiveOwner: true, completed: true, completedAt: 10 },
+  ]);
+  const off = withLiveCache({ ...remote, includeTasks: false }, updated);
+  assert.equal(getLiveScheduleView(off).removedOwnerTasks, undefined);
+  const on = withLiveCache(remote, off);
+  const restored = withLiveTaskHistory(on, { sourceVersion: 2, tasks: [other] });
+  assert.deepEqual(restored.removedOwnerTasks, next.liveCache.removedOwnerTasks);
+  const unchecked = withLiveCache({ ...remote, completedOwnerTasks: [] }, updated);
+  assert.equal(getLiveScheduleView(unchecked).removedOwnerTasks[0].completed, false, 'an offline uncheck arrived late');
+  assert.equal(getLiveScheduleView(unchecked).removedOwnerTasks[0].completedAt, undefined);
+});
+
+test('the cloud progress limit preserves all active checks and the older local completion', () => {
+  const { getLiveScheduleView, setLiveOwnerTaskCompleted, withLiveTaskHistory } = liveData;
+  const tasks = Array.from({ length: 2000 }, (_, index) => ({ id: String(index), text: 'Task ' + index }));
+  const previous = {
+    liveCode: 'LIVE', sourceVersion: 2, liveCache: { sourceVersion: 1, tasks },
+    completedOwnerTasks: tasks.map(({ id }) => ({ id, completedAt: 50 })),
+  };
+  const added = { id: 'new', text: 'Another' };
+  const liveCache = withLiveTaskHistory(previous, { sourceVersion: 2, tasks: [...tasks.slice(0, -1), added] });
+  const updated = setLiveOwnerTaskCompleted({ ...previous, liveCache }, added, { completed: true, completedAt: 100 });
+  assert.equal(updated.completedOwnerTasks.length, 2000);
+  const view = getLiveScheduleView(updated);
+  assert.equal(view.tasks.every(task => task.completed), true);
+  assert.equal(view.removedOwnerTasks[0].completedAt, 50);
 });
 
 test('guests lose legacy live caches and cannot subscribe, even offline', async t => {

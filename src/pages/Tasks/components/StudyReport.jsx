@@ -69,14 +69,14 @@ function SubjectLoad({ item, peak, schedule, showSchedule, themeColors, lang, su
   </View>;
 }
 
-export default function StudyReport({ isPremium, entries, schedules, themeColors, lang, deadlineClock }) {
+export default function StudyReport({ isPremium, entries, schedules, themeColors, lang, deadlineClock = Date.now() }) {
   const { global, schedules: allSchedules } = useScheduleData();
   const [selectedWeek, setWeek] = useState(0);
   const week = isPremium ? selectedWeek : 0;
   const report = useMemo(() => {
     const ids = new Set(schedules.map(schedule => schedule.id));
     const sessions = [...focusHistory(global.focus), ...focusArchive(global.focus)].filter(item => ids.has(item.scheduleId));
-    return studyReport(entries, sessions, Date.now(), week, global.weeklyPlan);
+    return studyReport(entries, sessions, deadlineClock, week, global.weeklyPlan);
   }, [entries, schedules, global.weeklyPlan, global.focus?.history, global.focus?.archive, week, deadlineClock]);
   const suggestion = useMemo(() => {
     if (!isPremium || week !== 0 || !global.weeklyPlan?.options) return null;
@@ -88,7 +88,7 @@ export default function StudyReport({ isPremium, entries, schedules, themeColors
       return null;
     }
     const sources = (allSchedules || schedules).map(item => withStartingWeekFallback(item, global));
-    return nextWeekSuggestion(sources, saved, new Set(schedules.map(item => item.id)));
+    return nextWeekSuggestion(sources, saved, new Set(schedules.map(item => item.id)), deadlineClock);
   }, [isPremium, week, allSchedules, schedules, global.weeklyPlan, global.starting_week, deadlineClock]);
   const { days, calendar, busiest } = report;
   const locale = getLocale(lang);
@@ -108,7 +108,7 @@ export default function StudyReport({ isPremium, entries, schedules, themeColors
     ]} />
   </SettingsGroup>;
   const compare = previous => t("study.compare", lang, { previous });
-  const today = new Date().toDateString();
+  const today = new Date(deadlineClock).toDateString();
   const peakLoad = Math.max(...report.subjects.map(item => item.estimate));
   const caption = [TYPE.caption, { color: themeColors.textColor2 }];
   return <>
@@ -128,7 +128,7 @@ export default function StudyReport({ isPremium, entries, schedules, themeColors
           hint: week < 0 && report.undatedTime ? t("study.older_weeks", lang) : compare(duration(report.previousMinutes)) },
       ]} />
       <View style={surface}>
-        <WorkloadChart days={days} busiest={busiest} themeColors={themeColors} lang={lang} />
+        <WorkloadChart days={days} busiest={busiest} today={today} themeColors={themeColors} lang={lang} />
       </View>
       {week === 0 && <SettingsRow themeColors={themeColors} label={t("study.suggestion", lang)}
         desc={suggestion ? t("study.next_week", lang, {

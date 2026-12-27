@@ -12,7 +12,7 @@ import { CURVES, motionDuration } from '../config/motion';
 import { CONTROL_HEIGHT, RADIUS, SPACE } from '../config/uiTokens';
 import ScheduleIcon from '../components/ScheduleIcon';
 import { CurrentAccountIcon } from '../components/ui/AccountAvatar';
-import { KeyCaps } from '../components/ui/HoverTip';
+import { KeyCaps, useHoverTip } from '../components/ui/HoverTip';
 import IconButton from '../components/ui/IconButton';
 import MenuItem from '../components/ui/MenuItem';
 import PlanItWordmark from '../components/ui/PlanItWordmark';
@@ -77,6 +77,8 @@ function RailTooltip({ visible, text, shortcut, themeColors, reduceMotion }) {
 const SidebarItem = forwardRef(function SidebarItem({
   id, label, shortcut, focused = false, expanded, tooltips, reduceMotion, themeColors, accessibilityRole = 'tab', ...props
 }, ref) {
+  // A scroll view clips the rail's side tips. Use the web tooltip portal there.
+  const { hoverProps, tip } = useHoverTip(!expanded && !tooltips ? { label, shortcut, themeColors } : {});
   return (
     <MenuItem
       ref={ref}
@@ -86,11 +88,12 @@ const SidebarItem = forwardRef(function SidebarItem({
       accessibilityRole={accessibilityRole}
       iconOnly={!expanded}
       themeColors={themeColors}
-      onHoverIn={() => tooltips.controller.hover(id)}
-      onHoverOut={() => tooltips.controller.leave(id)}
+      onHoverIn={() => tooltips?.controller.hover(id)}
+      onHoverOut={() => tooltips?.controller.leave(id)}
+      {...hoverProps}
       {...props}
     >
-      {!expanded && (
+      {tooltips ? (
         <RailTooltip
           visible={tooltips.activeId === id}
           text={label}
@@ -98,7 +101,7 @@ const SidebarItem = forwardRef(function SidebarItem({
           themeColors={themeColors}
           reduceMotion={reduceMotion}
         />
-      )}
+      ) : tip}
     </MenuItem>
   );
 });
@@ -184,14 +187,11 @@ export default function PlanItSidebar({
   }, [expanded, labels, progress]);
 
   useEffect(() => {
-    if (!collapsing || expanded) return undefined;
+    if (!collapsing) return undefined;
     const timer = setTimeout(() => setCollapsing(false), getSidebarTransition(false, true).holdLayout);
     return () => clearTimeout(timer);
-  }, [collapsing, expanded]);
+  }, [collapsing]);
 
-  useEffect(() => {
-    if (layoutExpanded) tooltipController.leaveRail();
-  }, [layoutExpanded, tooltipController]);
   useEffect(() => () => tooltipController.dispose(), [tooltipController]);
 
   const insetLeft = insets?.left || 0;
@@ -199,19 +199,12 @@ export default function PlanItSidebar({
     width: RAIL_WIDTH + (SIDEBAR_WIDTH - RAIL_WIDTH) * progress.value + insetLeft,
   }));
   const labelStyle = useAnimatedStyle(() => ({ opacity: labels.value }));
-  // The brand row grows with the width, so the items below slide into place instead of jumping.
-  const brandStyle = useAnimatedStyle(() => ({
-    height: ITEM_HEIGHT * progress.value,
-    marginBottom: SECTION_GAP * (progress.value - 1),
-    opacity: labels.value,
-  }));
-
+  const toggleLabel = t(expanded ? 'main_layout.collapse_sidebar' : 'main_layout.expand_sidebar', lang);
   // Collapsing keeps the automatic mode whenever it already gives the wanted layout.
   const toggleSidebar = () => {
-    if (WIDTH_ANIMATION_PLATFORM && !reduceMotion) {
-      toggledAt.current = Date.now();
-      if (expanded) setCollapsing(true);
-    }
+    const animate = WIDTH_ANIMATION_PLATFORM && !reduceMotion;
+    toggledAt.current = animate ? Date.now() : 0;
+    setCollapsing(animate && expanded);
     const next = expanded ? 'rail' : 'sidebar';
     const automatic = getNavigationPlacement(windowClass, supportsWideLayout, 'auto');
     if (next === 'rail') setSidebarPreference(automatic === 'rail' ? 'auto' : 'collapsed');
@@ -232,7 +225,18 @@ export default function PlanItSidebar({
     ScheduleTab: keyBindings.goSchedule, TasksTab: keyBindings.goTasks, SettingsTab: keyBindings.openSettings,
   };
 
-  const itemProps = { expanded: layoutExpanded, tooltips, reduceMotion, themeColors, labelStyle };
+  const primaryRoutes = state.routes.filter((route) => route.name !== SECONDARY_ROUTE);
+  const secondaryRoutes = state.routes.filter((route) => route.name === SECONDARY_ROUTE);
+  const showCalendar = layoutExpanded && scheduleFocused && !!scheduleDate?.visibleDate;
+  const topInset = Math.max(insets?.top || 0, 0);
+  const bottomInset = Math.max(insets?.bottom || 0, 0);
+  const availableHeight = height - topInset - bottomInset - sidebarChromeHeight(primaryRoutes.length);
+  const lowWindow = availableHeight < getMonthCalendarHeight(coarsePointer);
+  const showRailTips = !layoutExpanded && availableHeight >= 0;
+  useEffect(() => {
+    if (!showRailTips) tooltipController.leaveRail();
+  }, [showRailTips, tooltipController]);
+  const itemProps = { expanded: layoutExpanded, tooltips: showRailTips ? tooltips : null, reduceMotion, themeColors, labelStyle };
   const renderRoute = (route) => {
     const { options } = descriptors[route.key];
     const label = typeof options.tabBarLabel === 'string' ? options.tabBarLabel : (options.title || route.name);
@@ -243,6 +247,7 @@ export default function PlanItSidebar({
         key={route.key}
         id={route.key}
         label={label}
+        accessibilityLabel={options.tabBarAccessibilityLabel}
         shortcut={Platform.OS === 'web' ? routeShortcuts[route.name] : undefined}
         badge={options.tabBarBadge}
         focused={route.key === focusedKey}
@@ -254,55 +259,8 @@ export default function PlanItSidebar({
     );
   };
 
-  const primaryRoutes = state.routes.filter((route) => route.name !== SECONDARY_ROUTE);
-  const secondaryRoutes = state.routes.filter((route) => route.name === SECONDARY_ROUTE);
-  const showCalendar = layoutExpanded && scheduleFocused && !!scheduleDate?.visibleDate;
-  const topInset = Math.max(insets?.top || 0, 0);
-  const bottomInset = Math.max(insets?.bottom || 0, 0);
-  const lowWindow = height < topInset + bottomInset + sidebarChromeHeight(primaryRoutes.length) + getMonthCalendarHeight(coarsePointer);
-
-  return (
-    <Animated.View
-      // Hover has no touch counterpart, so the pointer event that ends a run of tooltips is web only.
-      {...(Platform.OS === 'web' && { onPointerLeave: tooltipController.leaveRail })}
-      style={[
-        styles.root,
-        hidden && { display: 'none' },
-        rootWidthStyle,
-        {
-          paddingLeft: insetLeft + NAV_PADDING,
-          paddingRight: NAV_PADDING,
-          paddingTop: topInset + PADDING_TOP,
-          paddingBottom: bottomInset + PADDING_BOTTOM,
-          backgroundColor: themeColors.backgroundColor2,
-          borderRightColor: themeColors.borderColor,
-        },
-      ]}
-    >
-      <Animated.View style={brandStyle}>
-        {layoutExpanded && (
-          <View style={styles.brandRow}>
-            {Platform.OS === 'web' && (
-              <View aria-hidden dataSet={{ planitAppIcon: true }} style={styles.appIcon} />
-            )}
-            <PlanItWordmark
-              fontSize={26}
-              color={themeColors.textColor}
-              isDark={mode === 'dark' || mode === 'oled'}
-              style={styles.wordmark}
-            />
-            <IconButton
-              icon={SidebarSimple}
-              iconColor={themeColors.textColor2}
-              themeColors={themeColors}
-              accessibilityLabel={t('main_layout.collapse_sidebar', lang)}
-              shortcut={Platform.OS === 'web' ? keyBindings.toggleSidebar : undefined}
-              onPress={toggleSidebar}
-            />
-          </View>
-        )}
-      </Animated.View>
-
+  const body = (
+    <ScrollView style={[styles.scroll, showRailTips && styles.unclipped]} contentContainerStyle={styles.scrollContent}>
       <Pressable
         ref={scheduleChipRef}
         accessibilityRole="button"
@@ -337,10 +295,11 @@ export default function PlanItSidebar({
 
       <View style={styles.group}>{primaryRoutes.map(renderRoute)}</View>
 
-      <ScrollView style={styles.middle} contentContainerStyle={styles.middleContent} showsVerticalScrollIndicator={false}>
+      <View style={styles.middle}>
         {showCalendar && (
           <Animated.View style={labelStyle}>
             <SidebarCalendar
+              key={lowWindow ? 'week' : 'month'}
               date={scheduleDate.visibleDate}
               schedule={schedule}
               themeColors={themeColors}
@@ -351,20 +310,9 @@ export default function PlanItSidebar({
             />
           </Animated.View>
         )}
-      </ScrollView>
+      </View>
 
       <View style={styles.group}>
-        {!layoutExpanded && (
-          <SidebarItem
-            {...itemProps}
-            id="expand"
-            accessibilityRole="button"
-            label={t('main_layout.expand_sidebar', lang)}
-            shortcut={Platform.OS === 'web' ? keyBindings.toggleSidebar : undefined}
-            onPress={toggleSidebar}
-            renderIcon={({ color, size }) => <SidebarSimple size={size} color={color} />}
-          />
-        )}
         <SidebarItem
           {...itemProps}
           ref={notificationsAnchorRef}
@@ -397,6 +345,50 @@ export default function PlanItSidebar({
         )}
         {secondaryRoutes.map(renderRoute)}
       </View>
+    </ScrollView>
+  );
+
+  return (
+    <Animated.View
+      {...(Platform.OS === 'web' && { onPointerLeave: tooltipController.leaveRail })}
+      style={[
+        styles.root,
+        hidden && { display: 'none' },
+        rootWidthStyle,
+        {
+          paddingLeft: insetLeft + NAV_PADDING,
+          paddingRight: NAV_PADDING,
+          paddingTop: topInset + PADDING_TOP,
+          paddingBottom: bottomInset + PADDING_BOTTOM,
+          backgroundColor: themeColors.backgroundColor2,
+          borderRightColor: themeColors.borderColor,
+        },
+      ]}
+    >
+      <View style={styles.brandRow}>
+        <IconButton
+          icon={SidebarSimple}
+          iconColor={themeColors.textColor2}
+          themeColors={themeColors}
+          accessibilityLabel={toggleLabel}
+          accessibilityState={{ expanded }}
+          aria-expanded={expanded}
+          tooltip={toggleLabel}
+          shortcut={Platform.OS === 'web' ? keyBindings.toggleSidebar : undefined}
+          onPress={toggleSidebar}
+        />
+        {layoutExpanded && (
+          <Animated.View style={[styles.brand, labelStyle]}>
+            <PlanItWordmark
+              fontSize={26}
+              color={themeColors.textColor}
+              isDark={mode === 'dark' || mode === 'oled'}
+              style={styles.wordmark}
+            />
+          </Animated.View>
+        )}
+      </View>
+      {body}
 
       <SchedulePickerSheet
         visible={schedulePickerVisible}
@@ -430,11 +422,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  appIcon: {
-    width: 32,
-    height: 32,
-    marginLeft: 6,
-    borderRadius: RADIUS.small,
+  brand: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    overflow: 'hidden',
   },
   wordmark: {
     flex: 1,
@@ -451,6 +443,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   railScheduleChip: {
+    minHeight: SCHEDULE_CHIP_HEIGHT,
+    justifyContent: 'center',
     alignSelf: 'flex-start',
     borderRadius: 14,
   },
@@ -470,13 +464,16 @@ const styles = StyleSheet.create({
   group: {
     gap: ITEM_GAP,
   },
-  middle: {
+  middle: { flexGrow: 1 },
+  scroll: {
     flex: 1,
-    marginHorizontal: -4,
+    marginHorizontal: -NAV_PADDING,
   },
-  middleContent: {
-    gap: 20,
-    paddingHorizontal: 4,
+  unclipped: Platform.OS === 'web' && { overflowX: 'visible', overflowY: 'visible' },
+  scrollContent: {
+    flexGrow: 1,
+    gap: SECTION_GAP,
+    paddingHorizontal: NAV_PADDING,
   },
   tooltip: {
     position: 'absolute',

@@ -67,18 +67,19 @@ test('generated tiles cover every subject icon at all three pixel densities', ()
   }
 });
 
-test('space and nature icons remain visible when Premium expires, but only members can pick them', async t => {
+function loadIconPicker(access = {}) {
   const icons = new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key });
-  let isPremium = false;
-  const chosen = [];
+  const haptics = [];
+  const i18n = require('../src/utils/i18n.js');
+  const schedule = { useScheduleData: () => ({ lang: 'uk', ...access }) };
+  const feedback = { triggerHaptic: name => haptics.push(name) };
   const mocks = {
     'phosphor-react-native': icons,
     'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: x => x }, Text: 'Text', View: 'View' },
-    '../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
-    '../../pages/Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
+    '../../context/ScheduleProvider': schedule,
     './SelectionButton': 'Radio',
-    '../../utils/haptics': { triggerHaptic() {} },
-    '../../utils/i18n': { t: key => key },
+    '../../utils/haptics': feedback,
+    '../../utils/i18n': i18n,
   };
   function load(file) {
     const filename = path.resolve(__dirname, '..', file);
@@ -90,12 +91,38 @@ test('space and nature icons remain visible when Premium expires, but only membe
   }
   const catalog = load('src/config/subjectIcons.js');
   mocks['../../config/subjectIcons'] = catalog;
+  const grid = load('src/components/ui/AppIconPickerGrid.jsx');
+  Object.assign(mocks, {
+    '../../../../../components/ui/AppIconPickerGrid': grid,
+    '../../../../../components/ui/AppTextInput': 'Input',
+    '../../../../../components/ui/AppButton': 'Button',
+    '../../../../../components/ui/SelectionButton': 'Choice',
+    '../../../../../components/ui/BottomSheet': { SheetScrollView: 'Scroll', SheetFlatList: 'List' },
+    '../../../../../components/ui/IconButton': 'IconButton',
+    '../../../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../../../config/layoutMetrics': { getSafeBottomPadding: () => 24 },
+    '../../../../../config/subjectIcons': catalog,
+    '../../../../../config/uiTokens': require('../src/config/uiTokens.js'),
+    '../../../../../context/BottomSheetSurfaceContext': { useBottomSheetSurface: () => ({ bottomInset: 0 }) },
+    '../../../../../context/ScheduleProvider': schedule,
+    '../../../../../utils/haptics': feedback,
+    '../../../../../utils/i18n': i18n,
+    '../ui/EditorFormActions': 'Actions',
+    '../ui/SettingRow': 'Edit',
+  });
+  const Picker = load('src/pages/Schedule/components/LessonEditor/screens/PickerScreen.jsx').default;
+  return { catalog, Grid: grid.default, Picker, haptics };
+}
+
+test('space and nature icons remain visible when Premium expires, but only members can pick them', async t => {
+  const access = { canEditPremiumAppearance: false };
+  const { catalog, Grid } = loadIconPicker(access);
+  const chosen = [];
   const packs = catalog.ICON_CATEGORIES.filter(item => item.premium);
   assert.deepEqual(packs.map(pack => [pack.id, pack.icons.length]), [['space', 6], ['nature', 6]]);
   const keys = packs.flatMap(item => item.icons);
   assert.equal(new Set(keys).size, 12);
   assert.ok(keys.every(key => catalog.getIconComponent(key)));
-  const Grid = load('src/components/ui/AppIconPickerGrid.jsx').default;
   const screen = () => React.createElement(Grid, {
     themeColors: {}, selectedIcon: 'rocket', iconKeys: ['math', 'rocket', 'leaf'], onSelect: key => chosen.push(key),
   });
@@ -108,8 +135,87 @@ test('space and nature icons remain visible when Premium expires, but only membe
   assert.equal(rows()[2].props.accessibilityState.checked, true);
   assert.equal(rows()[2].props.onPress, undefined);
   rows()[1].props.onPress();
-  isPremium = true;
+  access.canEditPremiumAppearance = true;
   await act(async () => tree.update(screen()));
   rows()[3].props.onPress();
   assert.deepEqual(chosen, ['math', 'leaf']);
+});
+
+test('class icons open in the selected category and search all categories by translated name', async t => {
+  const { catalog, Picker, haptics } = loadIconPicker();
+  const options = ['none', ...Object.keys(catalog.SUBJECT_ICONS)].map(key => ({ key }));
+  const chosen = [];
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Picker, {
+      layout: 'grid', options, selectedValues: ['music'], themeColors: {}, onSave: key => chosen.push(key),
+    }), { createNodeMock: () => ({ offsetWidth: 584, focus() {} }) });
+  });
+  t.after(() => act(async () => tree.unmount()));
+  const radios = () => tree.root.findAllByType('Radio');
+  const active = () => tree.root.findAllByType('Choice').find(tab => tab.props['aria-selected']);
+  const search = query => act(async () => tree.root.findByType('Input').props.onChangeText(query));
+  assert.equal(active().props.accessibilityLabel, 'Мистецтво та музика');
+  assert.equal(radios().length, 10);
+  assert.equal(Object.assign({}, ...radios()[0].props.style).width, 56);
+  const grid = tree.root.findAllByType('View').find(node => node.props.onLayout);
+  await act(async () => grid.props.onLayout({ nativeEvent: { layout: { width: 288 } } }));
+  assert.equal(Object.assign({}, ...radios()[0].props.style).width, 49, 'five icons fit a 320px phone with 16px gutters');
+  assert.ok(radios().some(item => item.props['aria-checked'] && item.props.accessibilityLabel.endsWith('Музичні ноти')));
+  await act(async () => active().props.onKeyDown({ key: 'ArrowRight', preventDefault() {}, stopPropagation() {} }));
+  assert.equal(active().props.accessibilityLabel, 'Спорт та здоров’я');
+  await search(' КОЛБА ');
+  assert.equal(radios().length, 1);
+  await act(async () => radios()[0].props.onPress());
+  assert.deepEqual(chosen, ['chemistry']);
+  assert.deepEqual(haptics, ['tab', 'success']);
+  await search('ракета');
+  assert.equal(radios()[0].props.disabled, true);
+  await search('xyz');
+  assert.equal(radios().length, 0);
+  await search('');
+  assert.equal(active().props.accessibilityLabel, 'Наука та математика');
+  await act(async () => tree.root.findByProps({ label: 'Без іконки' }).props.onPress());
+  assert.deepEqual(chosen, ['chemistry', 'none']);
+});
+
+test('unknown icons and an empty catalogue cannot mark a different icon or bypass Orbit', async t => {
+  const { Picker } = loadIconPicker({ canEditPremiumAppearance: false });
+  const render = keys => React.createElement(Picker, {
+    layout: 'grid', options: keys.map(key => ({ key })), selectedValues: ['retired'], themeColors: {},
+    onSave: () => assert.fail('A fallback should not edit the class'),
+  });
+  let tree;
+  await act(async () => { tree = create(render(['none', 'retired'])); });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.root.findByProps({ label: 'Без іконки' }).props['aria-pressed'], true);
+  assert.equal(tree.root.findAllByType('Radio').length, 0);
+  await act(async () => tree.update(render(['none', 'rocket'])));
+  const rocket = tree.root.findByType('Radio');
+  assert.equal(rocket.props['aria-checked'], false);
+  assert.equal(rocket.props.disabled, true);
+  assert.equal(rocket.props.onPress, undefined);
+});
+
+test('submitting a subject search accepts a unique exact match or starts a new subject', async t => {
+  const { Picker } = loadIconPicker();
+  const events = [];
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Picker, {
+      subjectPicker: true, themeColors: {}, options: ['Основи ІТ', 'Мова', 'Мова'].map((label, key) => ({ label, key })),
+      onSave: key => events.push(['select', key]), onAdd: name => events.push(['create', name]),
+    }));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  const submit = async (value, event) => {
+    await act(async () => tree.root.findByType('Input').props.onChangeText(value));
+    await act(async () => tree.root.findByType('Input').props.onSubmitEditing(event));
+  };
+  await submit('   ');
+  await submit('Мова');
+  await submit('Основи ІТ', { nativeEvent: { isComposing: true } });
+  await submit(' основи   ІТ ');
+  await submit(' Астрономія ');
+  assert.deepEqual(events, [['select', 0], ['create', 'Астрономія']]);
 });

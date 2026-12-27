@@ -27,12 +27,12 @@ function presetDraft(item) {
 }
 
 const paletteKey = palette => [palette.accent, palette.background, palette.surface, palette.button, palette.radius,
-  palette.text, palette.borders ?? 'standard', palette.buttonRadius ?? palette.radius].join(':').toLowerCase();
+  palette.text, palette.borders ?? 'standard', palette.buttonRadius ?? palette.radius, palette.landscape].join(':').toLowerCase();
 const sameDesign = (a, b) => a.mode === b.mode && paletteKey(a.palette) === paletteKey(b.palette)
   && a.lesson === b.lesson && a.task === b.task && a.widget === b.widget;
 
 // Saved Orbit designs, shown like the built-in themes and applied the same way.
-export default function ThemePresets({ colors, mode, lang, guard }) {
+export default function ThemePresets({ colors, mode, lang, guard, animate }) {
   const { global } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const copy = (key, params) => t('premium.' + key, lang, params);
@@ -79,10 +79,13 @@ export default function ThemePresets({ colors, mode, lang, guard }) {
   return <View style={styles.section}>
     <SectionLabel themeColors={colors}>{copy('presets')}</SectionLabel>
     <View style={styles.tiles} onLayout={grid.onLayout}>
-      {presets.map(item => <ThemeTile key={item.name} ref={node => { anchors.current[item.name] = node; }}
-        label={item.name} colors={colors} style={grid.tileStyle} sample={themes.getColors(item.mode, item.palette)}
-        selected={sameDesign(item, current)} onPress={() => apply(item)}
-        menuLabel={copy('preset_actions', { name: item.name })} onMenu={() => setMenu(item.name)} />)}
+      {presets.map(item => {
+        const selected = sameDesign(item, current);
+        return <ThemeTile key={item.name} ref={node => { anchors.current[item.name] = node; }}
+          label={item.name} colors={colors} style={grid.tileStyle} sample={themes.getColors(item.mode, item.palette)}
+          selected={selected} animate={animate && selected} onPress={() => apply(item)}
+          menuLabel={copy('preset_actions', { name: item.name })} onMenu={() => setMenu(item.name)} />;
+      })}
       <AddTile label={copy('preset_new')} colors={colors} style={grid.tileStyle} active={!!editor && !editor.original}
         onPress={openEditor} />
     </View>

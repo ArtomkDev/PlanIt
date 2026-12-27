@@ -9,10 +9,12 @@ import {
     updateDoc 
 } from "firebase/firestore";
 import {
-    getAuth,
     initializeAuth,
     getReactNativePersistence,
-    browserLocalPersistence
+    browserLocalPersistence,
+    browserSessionPersistence,
+    indexedDBLocalPersistence,
+    browserPopupRedirectResolver
 } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -60,7 +62,15 @@ const db = initializeFirestore(app, {
 let auth;
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-    auth = getAuth(app);
+    // Firebase 11 needs a default resolver for link and reauthentication redirects.
+    // Skip only its speculative iframe load, which blocks even guest launches on mobile and Safari.
+    class OnDemandRedirectResolver extends browserPopupRedirectResolver {
+        get _shouldInitProactively() { return false; }
+    }
+    auth = initializeAuth(app, {
+        persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+        popupRedirectResolver: OnDemandRedirectResolver,
+    });
     auth.setPersistence(browserLocalPersistence).catch(() => {});
 } else {
     auth = initializeAuth(app, {

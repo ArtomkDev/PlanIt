@@ -32,14 +32,18 @@ export function screenStudyBackground(appearance, screen) {
   };
 }
 
-// The photo slot and look a screen shows ('all' for the shared settings), or null when it shows none.
-export function resolveStudyBackground(appearance, screen) {
+// A device photo takes precedence over the theme. The landscape is also the fallback
+// when a synced photo setting has no matching file on this device.
+export function resolveStudyBackground(appearance, screen, landscape) {
   const own = screenStudyBackground(appearance, screen);
-  if (!own) {
-    return appearance?.background ? { slot: 'all', ...sharedStudyBackgroundLook(appearance) } : null;
-  }
-  const look = { opacity: own.opacity, saturation: own.saturation };
-  if (own.source === 'own') return own.background ? { slot: screen, ...look } : null;
-  if (own.source === 'none' || !appearance?.background) return null;
-  return { slot: 'all', ...look };
+  if (own?.source === 'none') return null;
+  const separate = own?.source === 'own';
+  const photo = separate ? own.background : appearance?.background;
+  if (!photo && !landscape) return null;
+  const { opacity, saturation } = own ?? sharedStudyBackgroundLook(appearance);
+  return {
+    ...(photo && { slot: separate ? screen : 'all' }),
+    ...(landscape && { landscape }),
+    opacity, saturation,
+  };
 }

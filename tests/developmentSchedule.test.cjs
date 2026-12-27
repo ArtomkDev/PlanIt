@@ -10,6 +10,8 @@ const { act, create } = require('react-test-renderer');
 
 const root = path.resolve(__dirname, '..');
 global.IS_REACT_ACT_ENVIRONMENT = true;
+global.__DEV__ = true;
+const compiled = new Map();
 
 function load(relative, mocks = {}) {
   const filename = path.resolve(root, relative);
@@ -25,14 +27,18 @@ function load(relative, mocks = {}) {
     const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
     return load(path.relative(root, resolved), mocks);
   };
-  mod._compile(babel.transformFileSync(filename, {
-    plugins: ['@babel/plugin-transform-modules-commonjs'],
-  }).code, filename);
+  if (!compiled.has(filename)) {
+    compiled.set(filename, babel.transformFileSync(filename, {
+      plugins: ['@babel/plugin-transform-modules-commonjs'],
+    }).code);
+  }
+  mod._compile(compiled.get(filename), filename);
   return mod.exports;
 }
 
 const { createCollegeTestSchedule } = load('src/config/development/collegeSchedule.js');
-const { createUniversityContentSchedule } = load('src/config/development/universityContentSchedule.js');
+const university = load('src/config/development/universityContentSchedule.js');
+const { createUniversityContentSchedule, contentCopy } = university;
 const { buildScheduleSlots, normalizeScheduleDate } = load('src/utils/scheduleTime.js');
 const { getLocalISODate, resolveOccurrenceFromLessonRef } = load('src/utils/taskLessonLinking.js');
 const { sanitizeSharedSchedule } = load('src/utils/scheduleValidation.js');
@@ -125,7 +131,7 @@ for (const [name, createSchedule] of [
 test('university content fills both weeks with four distinct subjects per weekday and fresh editable data', () => {
   const now = new Date(2026, 9, 26, 15);
   const schedule = createUniversityContentSchedule(now);
-  assert.equal(schedule.name, 'Навчання · Група А');
+  assert.equal(schedule.name, 'Університет');
   assert.equal(schedule.subjects.length, 7);
   assert.equal(schedule.teachers.length, 7);
   assert.equal(schedule.links.length, 7);
@@ -233,12 +239,12 @@ test('content tasks stay populated and linked to actual classes across weekends,
   }
 });
 
-test('British school content uses local names and school terminology with valid task links', () => {
+test('English content uses local names and class types with valid task links', () => {
   for (const day of [16, 26, 31]) {
     const now = new Date(2026, 9, day, 12);
     const uk = createUniversityContentSchedule(now);
     const en = createUniversityContentSchedule(now, 'en');
-    assert.equal(en.name, 'School · Year 10');
+    assert.equal(en.name, 'University');
     assert.doesNotMatch(JSON.stringify(en), /\p{Script=Cyrillic}/u);
     assert.deepEqual(en.subjects.map(subject => subject.name), [
       'Maths', 'English Language', 'English Literature', 'Biology', 'Geography', 'Art & Design', 'PE',
@@ -268,12 +274,18 @@ test('British school content uses local names and school terminology with valid 
       assert.deepEqual(task.links, en.subjects.find(subject => subject.id === task.subjectId).links);
     }
     assert.ok(en.schedule.flatMap(day => [...day.week1, ...day.week2])
-      .every(lesson => ['Lesson', 'Workshop', 'Practical', 'Discussion', 'Practice'].includes(lesson.type)));
+      .every(lesson => ['Lecture', 'Workshop', 'Practical', 'Discussion', 'Practice'].includes(lesson.type)));
     assert.ok(en.schedule.flatMap(day => [...day.week1, ...day.week2])
       .filter(lesson => lesson.subjectId === en.subjects.at(-1).id).every(lesson => lesson.type === 'Practice'));
     assert.notEqual(en.id, uk.id);
     assert.ok(en.subjects.every(subject => !uk.subjects.some(original => original.id === subject.id)));
   }
+});
+
+test('development strings have matching English and Ukrainian keys', () => {
+  const keys = value => typeof value === 'string' ? 'text'
+    : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, keys(item)]));
+  assert.deepEqual(keys(contentCopy.en), keys(contentCopy.uk));
 });
 
 for (const lang of ['uk', 'en']) {
@@ -282,6 +294,7 @@ for (const lang of ['uk', 'en']) {
     let selected;
     let onCreated = 0;
     const Button = load('src/components/development/CreateTestScheduleButton.jsx', {
+      '../../utils/plannerClock': { plannerNow: () => +new Date(2026, 9, 27, 11, 30) },
       'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: value => value } },
       'phosphor-react-native': { Flask: () => null, Camera: () => null },
       '../../context/ScheduleProvider': {
@@ -301,16 +314,17 @@ for (const lang of ['uk', 'en']) {
       const before = added.length;
       act(() => { press(); press(); });
       assert.equal(added.length, before + 1);
+      assert.equal(added.at(-1).starting_week.slice(0, 10), '2026-10-26');
       assert.equal(onCreated, before + 1);
       assert.deepEqual(selected, { lang, existing: true, currentScheduleId: added.at(-1).id });
       assert.equal(renderer.root.findAllByType('SettingsRow')[index].props.disabled, true);
       if (index === 1) {
         assert.equal(added[0].tasks.length, 16);
-        assert.equal(added[0].name, 'Навчання · Група А');
+        assert.equal(added[0].name, 'Університет');
         assert.equal(renderer.root.findAllByType('SettingsRow')[0].props.disabled, false);
       }
       if (index === 2) {
-        assert.equal(added.at(-1).name, 'School · Year 10');
+        assert.equal(added.at(-1).name, 'University');
         assert.equal(added.at(-1).tasks.length, 16);
         assert.doesNotMatch(JSON.stringify(added.at(-1)), /\p{Script=Cyrillic}/u);
         assert.equal(renderer.root.findAllByType('SettingsRow')[0].props.disabled, false);
@@ -320,12 +334,179 @@ for (const lang of ['uk', 'en']) {
   });
 }
 
+function loadCapture(read = async () => null) {
+  const writes = [];
+  const mode = load('src/config/development/screenshotMode.js', {
+    '@react-native-async-storage/async-storage': {
+      getItem: read, setItem: async (key, value) => writes.push([key, JSON.parse(value)]),
+    },
+  });
+  return { mode, writes };
+}
+
+test('capture controls switch the visible schedule, UI language and clock without editing the signed-in session', async t => {
+  const { mode, writes } = loadCapture();
+  const mocks = {
+    '../../config/development/screenshotMode': mode,
+    '../../config/development/universityContentSchedule': university,
+  };
+  const usePreview = load('src/context/development/useContentPreview.js', mocks).default;
+  const { plannerNow, usePlannerClock } = load('src/utils/plannerClock.js', { '../config/development/screenshotMode': mode });
+  const real = { id: 'real', name: 'University', tasks: [{ id: 'personal' }] };
+  const focus = { run: { id: 'running' }, history: [{ id: 'private' }] };
+  const settings = { language: 'uk', theme: ['dark', 'blue'], currentScheduleId: real.id, weeklyPlan: { blocks: [1] }, focus };
+  const dataValue = { user: { uid: 'account' }, lang: 'uk', global: settings, schedule: real, schedules: [real], isDevicePrefsReady: true };
+  const actionsValue = new Proxy({}, { get: () => () => assert.fail('Real schedule action') });
+  const session = { dataValue, actionsValue, themeValue: { lang: 'uk', theme: settings.theme } };
+  let visible, fixedTime, tree;
+  const Panel = load('src/components/development/DevScreenshotToggles.jsx', {
+    ...mocks,
+    'react-native': { Platform: { OS: 'android' }, View: 'View', Text: 'Text', StyleSheet: { create: value => value } },
+    'phosphor-react-native': {},
+    '../../context/ScheduleProvider': { useScheduleData: () => visible.dataValue },
+    '../../context/TimeFormatContext': { useTimeFormat: () => require('../src/utils/timeFormat.js').getTimeFormat(true) },
+    '../../pages/Settings/components/Premium/PlannerAvailability': { TimeRow: 'TimeRow' },
+    '../CalendarSheet/CalendarSheet': 'Calendar',
+    '../ui/AppButton': 'Button', '../ui/AppSwitch': 'Switch',
+    '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': 'Row',
+  }).default;
+  function Probe() {
+    visible = usePreview(session);
+    fixedTime = usePlannerClock();
+    return React.createElement(Panel, { themeColors: {} });
+  }
+  await act(async () => { tree = create(React.createElement(Probe)); });
+  t.after(() => act(() => tree.unmount()));
+  const press = label => act(() => tree.root.findByProps({ label }).props.onPress());
+  assert.equal(visible.dataValue, dataValue);
+  assert.equal(fixedTime, null);
+  press('English');
+  const demo = visible.dataValue.schedule;
+  assert.equal(visible.themeValue.lang, 'en');
+  assert.equal(visible.dataValue.lang, 'en');
+  assert.equal(visible.dataValue.global.language, 'en');
+  assert.equal(visible.dataValue.global.currentScheduleId, demo.id);
+  assert.equal(visible.dataValue.global.weeklyPlan, null);
+  assert.equal(visible.dataValue.global.focus.run.id, 'running');
+  assert.deepEqual(visible.dataValue.global.focus.history, []);
+  assert.notEqual(demo.id, real.id);
+  assert.deepEqual(visible.dataValue.schedules, [demo]);
+  assert.equal(demo.name, 'University');
+  assert.doesNotMatch(JSON.stringify(demo), /\p{Script=Cyrillic}/u);
+  assert.equal(fixedTime, +new Date(2026, 9, 26, 9, 22));
+  assert.equal(plannerNow(), fixedTime);
+  assert.equal(demo.tasks.filter(item => item.lessonRef.date === '2026-10-26').length, 4);
+  assert.equal(writes.at(-1)[1].adsHidden, true);
+  assert.throws(() => visible.actionsValue.resetApplication(), /temporary_schedule/);
+  assert.throws(() => visible.actionsValue.setData(previous => previous, { persistLocally: true }), /temporary_schedule/);
+  assert.throws(() => visible.actionsValue.addSchedule(real, { persistLocally: true }), /temporary_schedule/);
+  act(() => {
+    visible.actionsValue.setScheduleDraft(previous => ({ ...previous, name: 'Take 2' }));
+    visible.actionsValue.setData(previous => ({ ...previous,
+      schedules: previous.schedules.map(item => ({ ...item, tasks: item.tasks.slice(1) })),
+    }));
+  });
+  press('Break · 11:30');
+  assert.equal(visible.dataValue.schedule.id, demo.id);
+  assert.equal(visible.dataValue.schedule.name, 'Take 2');
+  assert.equal(visible.dataValue.schedule.tasks.length, 15);
+  assert.equal(plannerNow(), +new Date(2026, 9, 26, 11, 30));
+  act(() => tree.root.findByType('TimeRow').props.onChange('14:06'));
+  press(contentCopy.en.date);
+  act(() => {
+    const picker = tree.root.findByType('Calendar').props;
+    picker.onDateSelect(new Date(2027, 0, 4));
+    picker.onClose();
+  });
+  press('Українська');
+  assert.equal(fixedTime, +new Date(2027, 0, 4, 14, 6));
+  assert.equal(visible.themeValue.lang, 'uk');
+  assert.equal(visible.dataValue.lang, 'uk');
+  assert.equal(visible.dataValue.schedule.name, 'Університет');
+  assert.equal(visible.dataValue.schedule.subjects[0].name, 'Математика');
+  assert.equal(visible.dataValue.schedule.tasks.filter(item => item.lessonRef.date === '2027-01-04').length, 4);
+  press(contentCopy.uk.reset);
+  assert.deepEqual(visible, session);
+  assert.equal(real.name, 'University');
+  assert.deepEqual(real.tasks, [{ id: 'personal' }]);
+  assert.equal(fixedTime, null);
+  assert.ok(Math.abs(plannerNow() - Date.now()) < 100);
+  assert.ok(writes.every(([key, value]) => key === 'planit.dev.screenshotMode' && !value.schedules));
+  assert.deepEqual(writes.at(-1)[1], { frozenAt: null, language: null, activeLesson: false, adsHidden: false });
+});
+
+test('sample task filters change with the schedule and leave saved filters untouched', async t => {
+  const real = { id: 'personal' };
+  const saved = { selectedScheduleIds: [real.id], status: 'open' };
+  const writes = [];
+  let data, current, tree;
+  const { TaskScheduleFilterProvider, useTaskScheduleFilter } = load('src/context/TaskScheduleFilterContext.jsx', {
+    './ScheduleProvider': { useScheduleData: () => data },
+    '../services/taskViewPreferences': {
+      loadTaskViewPreferences: async () => saved,
+      saveTaskViewPreferences: async (_, value) => writes.push(value),
+    },
+  });
+  function Probe() {
+    current = useTaskScheduleFilter();
+    return null;
+  }
+  const show = async schedule => {
+    data = { schedule, schedules: [schedule], contentPreview: schedule !== real };
+    await act(async () => {
+      const app = React.createElement(TaskScheduleFilterProvider, null, React.createElement(Probe));
+      if (tree) tree.update(app);
+      else tree = create(app);
+    });
+    assert.deepEqual(current.selectedIds, [schedule.id]);
+  };
+  t.after(() => act(() => tree.unmount()));
+  await show(real);
+  assert.equal(current.viewPreferences.status, 'open');
+  await show({ id: 'en' });
+  assert.equal(current.viewPreferences.status, 'all');
+  act(() => current.updateViewPreferences({ status: 'completed' }));
+  assert.equal(current.viewPreferences.status, 'completed');
+  await show({ id: 'uk' });
+  assert.equal(current.viewPreferences.status, 'all');
+  await show(real);
+  assert.equal(current.viewPreferences.status, 'open');
+  assert.deepEqual(writes, []);
+});
+
+test('restored dev settings ignore invalid values and late reads cannot override a new choice', async () => {
+  const pending = Promise.withResolvers();
+  const { mode } = loadCapture(() => pending.promise);
+  mode.selectContentLanguage('en');
+  pending.resolve(JSON.stringify({ frozenAt: 1, language: 'uk' }));
+  await pending.promise;
+  assert.equal(mode.plannerNow(), mode.CONTENT_DATE);
+  const stored = JSON.stringify({ frozenAt: 'yesterday', language: 'es', activeLesson: true });
+  const restored = loadCapture(async () => stored).mode;
+  await Promise.resolve();
+  let flags, left, tree;
+  function Probe() {
+    flags = restored.useScreenshotFlags();
+    left = restored.useDevActiveLessonTimeLeft();
+    return null;
+  }
+  act(() => { tree = create(React.createElement(Probe)); });
+  assert.equal(flags.language, null);
+  assert.equal(flags.frozenAt, null);
+  assert.equal(left, 28);
+  act(() => restored.setScreenshotOptions({ frozenAt: mode.CONTENT_DATE }));
+  assert.equal(left, null);
+  assert.equal(flags.language, null);
+  act(() => tree.unmount());
+});
+
 test('release resolver refuses accidental dev imports, including assets, but allows them in dev', () => {
   const { resolveRequest } = require('../metro.config.js').resolver;
   for (const dev of [false, undefined, true]) {
-    for (const filename of ['collegeSchedule.js', 'universityContentSchedule.js']) {
+    for (const filename of ['config/development/collegeSchedule.js', 'config/development/universityContentSchedule.js',
+      'config/development/screenshotMode.js', 'components/development/DevScreenshotToggles.jsx', 'context/development/useContentPreview.js']) {
       for (const type of ['sourceFile', 'assetFiles']) {
-        const filePath = path.join(root, 'src/config/development', filename);
+        const filePath = path.join(root, 'src', filename);
         const resolution = type === 'sourceFile' ? { type, filePath } : { type, filePaths: [filePath] };
         const resolve = () => resolveRequest({ dev, resolveRequest: () => resolution }, './fixture', 'android');
         if (dev === true) assert.equal(resolve(), resolution);
@@ -343,14 +524,20 @@ test('real Expo Metro transform removes dev dependencies and button code from al
   for (const platform of ['android', 'ios', 'web']) {
     for (const dev of [false, true]) {
       for (const filename of ['src/pages/Onboarding/OnboardingWizard.jsx', 'src/pages/Settings/components/ScheduleSwitcher.jsx',
+        'src/pages/Settings/Settings.jsx', 'src/pages/Settings/components/preferences/GeneralSettings.jsx',
+        'src/context/ScheduleProvider.jsx', 'src/utils/plannerClock.js', 'src/components/AdBanner/AdBanner.native.jsx',
+        'src/pages/Schedule/components/LessonCard.jsx', 'src/locales/en.js', 'src/locales/uk.js',
         'src/components/schedule/recognition/ScheduleRecognition.jsx',
         'src/services/recognitionAppCheck.native.js', 'src/services/recognitionAppCheck.web.js']) {
         const result = await worker.transform(config.transformer, root, filename, fs.readFileSync(path.join(root, filename)), {
           dev, hot: false, minify: !dev, platform, type: 'module', inlineRequires: false,
           experimentalImportSupport: false, customTransformOptions: {}, unstable_transformProfile: 'hermes-stable',
         });
-        assert.equal(result.dependencies.some(dependency => dependency.name.includes('/development/')), dev, `${platform}, ${dev}, ${filename}`);
-        if (!dev) assert.ok(result.output.every(output => !output.data.code.includes('CreateTestScheduleButton')));
+        const code = result.output.map(output => output.data.code).join('\n');
+        const locale = filename.startsWith('src/locales/');
+        assert.equal(result.dependencies.some(dependency => dependency.name.includes('/development/')), dev && !locale, `${platform}, ${dev}, ${filename}`);
+        if (locale) assert.equal(code.includes('DEV ·') || code.includes('DEV \\xB7'), dev, filename);
+        if (!dev) assert.doesNotMatch(code, /CreateTestScheduleButton|DevScreenshotToggles|useContentPreview|planit\.dev\.screenshotMode|selectContentLanguage/);
       }
     }
   }

@@ -1,13 +1,13 @@
 import { randomUUID } from 'expo-crypto';
-import { MAX_COMMAND_LENGTH, MAX_TASKS, TASK_ASSISTANT_CONSENT, parseDemoLines } from '../../functions/src/taskAssistantContract.cjs';
-import { requestTaskAssistant } from './taskAssistantService';
+import { MAX_COMMAND_LENGTH, MAX_TASKS, TASK_ASSISTANT_CONSENT, parseDemoLines, parseDemoOperation } from '../../functions/src/taskAssistantContract.cjs';
+import { assistantQuota, requestTaskAssistant } from './taskAssistantService';
 import {
   createScheduleSubjectMatcher, homeworkSubject, isSubjectChange, prepareAttachDraft, prepareClassDraft, prepareSubjectDraft,
   subjectDraftMatches,
 } from '../utils/assistantClasses';
 import { fileStem, fileTurn, MAX_ASSISTANT_FILES } from '../utils/assistantFiles';
 import { formatLocalDateKey } from '../utils/scheduleTime';
-import { prepareTaskDraft } from '../utils/taskDraftReview';
+import { findDraftTargets, prepareTaskDraft } from '../utils/taskDraftReview';
 
 const deliveries = new Map();
 const interruptions = ['unavailable', 'verification', 'dev_app_check', 'app_check'];
@@ -95,6 +95,14 @@ export function closeAssistantRequest(session, item, status) {
 function assignAssistantDraft(task, schedule, aliases, lang) {
   if (task.operation === 'attachToClass') return { ...prepareAttachDraft(task, schedule, aliases), scheduleId: schedule.id };
   if (isSubjectChange(task)) return { ...prepareSubjectDraft(task, schedule, aliases), scheduleId: schedule.id };
+  if (!task.operation && /^(?:rename|перейменуй)\s+(?!(?:the )?(?:task|завдання)\s)/iu.test(task.text)) {
+    const { target, text } = parseDemoOperation(task.text);
+    if (target && text && text.length <= 80 && !findDraftTargets(schedule.tasks || [], target, true).length
+      && schedule.subjects?.some(item => item.name?.toLowerCase() === target.toLowerCase())) {
+      const draft = prepareSubjectDraft({ operation: 'renameClass', target, text }, schedule, aliases);
+      return { ...draft, scheduleId: schedule.id };
+    }
+  }
   const prepared = prepareClassDraft(task, schedule, aliases) || prepareTaskDraft(task, schedule.tasks || [], lang);
   if (prepared.operation === 'create' && prepared.subjectName === undefined) {
     prepared.subjectName = homeworkSubject(prepared.text, lang) || null;
@@ -120,6 +128,8 @@ export function moveAssistantDraft(item, schedule, aliases, lang) {
     return { ...item, scheduleId: schedule.id, manualRef: undefined, chosenSubjectId: undefined, classDraft: null, elsewhere: undefined };
   }
   const input = { operation, text, date, dateIsDefault, target, start, end, previousStart, room, fromDate,
+    ...(operation === 'shiftClass' && { shiftMinutes: item.shiftMinutes }),
+    ...(operation === 'updateTask' && { changes: item.changes }),
     scope: item.scope, subjectName: item.subjectName, subjectMention: item.subjectMention, files: item.files };
   const moved = assignAssistantDraft(input, schedule, aliases, lang);
   return { ...moved, id: item.id, scheduleIds: item.scheduleIds };
@@ -150,30 +160,41 @@ export function fileDraft(operation, file, schedule, aliases, lang, scheduleIds)
 
 function complete(session, item, result, schedule, lang, schedules) {
   const { files, tasks } = reviewFiles(item, result);
+  // A request without an explicit selection belongs to the schedule that owns its queue.
+  const automatic = !item.scheduleIds;
   const ids = item.scheduleIds || [schedule.id];
   const prepare = entry => {
     const aliases = session.aliases.filter(alias => (alias.scheduleId || schedule.id) === entry.id);
-    return { entry, aliases, match: createScheduleSubjectMatcher(entry, aliases) };
+    let match;
+    return task => {
+      const draft = assignAssistantDraft(task, entry, aliases, lang);
+      if (draft.operation === 'create') {
+        match ??= createScheduleSubjectMatcher(entry, aliases);
+        return { draft, matches: match(draft).length };
+      }
+      const existingClass = ['moveClass', 'changeTime', 'changeRoom', 'shiftClass'].includes(draft.operation);
+      const matches = isSubjectChange(draft) ? subjectDraftMatches(draft)
+        : automatic && existingClass ? draft.targetKey : draft.targetId || draft.ambiguousTarget || draft.subjectId;
+      return { draft, matches };
+    };
   };
-  const available = schedules.filter(entry => !entry.isDeleted);
+  const available = schedules.filter(entry => !entry.isDeleted && !entry.liveCode);
   const destinations = available.filter(entry => ids.includes(entry.id)).map(prepare);
-  const others = available.filter(entry => !ids.includes(entry.id) && !entry.liveCode).map(prepare);
-  const assign = (task, { entry, aliases, match }) => {
-    const draft = assignAssistantDraft(task, entry, aliases, lang);
-    const matches = isSubjectChange(draft) ? subjectDraftMatches(draft)
-      : draft.operation === 'create' ? match(draft).length : draft.targetId || draft.subjectId;
-    return { draft, matches };
-  };
+  const others = available.filter(entry => !ids.includes(entry.id)).map(prepare);
   const review = {
     prompts: item.messages, requestId: result.requestId, files,
     drafts: tasks.map(task => {
-      const options = destinations.map(destination => assign(task, destination));
+      const options = destinations.map(assign => assign(task));
       const matches = options.filter(option => option.matches);
-      const selected = ids.length === 1 ? options[0] : matches.length === 1 ? matches[0] : null;
-      const draft = selected?.draft || assignAssistantDraft(task, schedule, [], lang);
-      // A class or task the selected schedules do not have may belong to another one.
-      const elsewhere = matches.length ? [] : others.filter(other => assign(task, other).matches).map(other => other.entry.id);
-      return { ...draft, scheduleIds: ids, scheduleId: selected?.draft.scheduleId ?? null, ...(elsewhere.length && { elsewhere }) };
+      const alternatives = matches.length ? [] : others.map(assign => assign(task)).filter(option => option.matches);
+      const elsewhere = alternatives.map(option => option.draft.scheduleId);
+      const fallback = automatic && alternatives.length > 0;
+      const scheduleIds = fallback ? [...ids, ...elsewhere] : ids;
+      const candidates = fallback ? alternatives : matches;
+      const selected = scheduleIds.length === 1 ? options[0] : candidates.length === 1 ? candidates[0] : null;
+      const draft = selected?.draft || options[0]?.draft || assignAssistantDraft(task, schedule, [], lang);
+      return { ...draft, scheduleIds, scheduleId: selected?.draft.scheduleId ?? null,
+        ...(!automatic && elsewhere.length && { elsewhere }) };
     }),
   };
   // A finished review releases its attachment cache. Keep only changes that work without the originals.
@@ -208,22 +229,26 @@ function failure(session, item, error) {
 
 async function deliver(store, uid, schedule, lang, item, controller, schedules) {
   const { messages, mode, today, id } = item;
+  const balance = assistantQuota.snapshot();
+  const premium = balance.owner === uid ? balance.premium : undefined;
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 55_000);
   try {
     const result = await requestTaskAssistant(uid, controller.signal, {
       messages, mode, today, requestId: id, adult: true, consent: true,
+      ...(item.updates === false && { updates: false }),
       ...(item.appLanguage && { appLanguage: item.appLanguage }), ...(item.subjects && { subjects: item.subjects }),
       ...(item.files && { files: item.files }),
     });
     if (controller.signal.aborted) return;
     // Publish the reply before the balance. The last paid response is still reviewable at zero.
-    await store.change(session => updateRequestChat(session, item,
+    const saved = store.change(session => updateRequestChat(session, item,
       chat => complete(chat, item, result, schedule, item.appLanguage || lang, schedules)));
-    store.update({ quota: result.quota });
+    assistantQuota.publish(uid, premium, result.quota);
+    await saved;
   } catch (error) {
     if (controller.signal.aborted && !timedOut) return;
-    if (error.quota) store.update({ quota: error.quota });
+    if (error.quota) assistantQuota.publish(uid, premium, error.quota);
     await store.change(session => updateRequestChat(session, item, chat => failure(chat, item, error)));
     if (item.messages.length === 1 && error.message === 'empty') releaseAssistantFiles(item.files);
   } finally {
@@ -245,7 +270,9 @@ export function deliverNext(store, uid, schedule, lang, schedules = [schedule]) 
   store.controller = controller;
   store.update({ sending: item.id });
   // The server permits only one active draft request per account, across all schedules.
-  const claimed = { ...item, attempts: item.attempts + 1, error: null, retryAt: null };
+  // A retry must match the original request even if the app has since gained new commands.
+  const claimed = { ...item, attempts: item.attempts + 1, error: null, retryAt: null,
+    ...(item.mode !== 'demo' && { updates: !item.attempts || item.updates === true }) };
   const saved = store.change({ queue: queue.map(entry => entry.id === item.id ? claimed : entry) });
   const job = Promise.all([deliveries.get(uid), saved]).then(([, persisted]) => {
     if (persisted && !controller.signal.aborted) return deliver(store, uid, schedule, lang, claimed, controller, schedules);

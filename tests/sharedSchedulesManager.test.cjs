@@ -494,12 +494,13 @@ function membersHarness(code, { confirmed = () => false } = {}) {
   env.Members = load('src/components/schedule/LiveScheduleMembers.jsx', {
     'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: value => value } },
     'phosphor-react-native': { Check: 'Check', Prohibit: 'Prohibit', UserMinus: 'UserMinus', X: 'X' },
-    '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => confirmed() }) },
+    '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => confirmed(options) }) },
     '../ui/AppButton': 'Button', '../ui/IconButton': 'IconButton', '../ui/TabSwitcher': 'Tabs', '../ui/AppSwitch': 'Switch',
     '../ui/MorphingLoader': 'Loader',
     '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': Row, '../ui/AccountAvatar': 'Avatar',
     './ReportPhotoButton': 'ReportPhoto',
     '../../services/liveScheduleService': {
+      isLiveCode: key => key.startsWith('LIVE'),
       watchLiveMembers: (uid, scheduleId, key, next) => {
         assert.deepEqual([uid, scheduleId, key], ['owner', 'group', code]);
         env.deliver = next;
@@ -509,7 +510,7 @@ function membersHarness(code, { confirmed = () => false } = {}) {
         assert.equal(uid, 'owner');
         operations.push(operation);
         await env.saving;
-        return operation;
+        return env.respond ? env.respond(operation) : operation;
       },
     },
   }).default;
@@ -608,4 +609,105 @@ test('owners see people sorted into tabs and can approve every request at once',
   assert.deepEqual(tabs().props.tabs.map(tab => tab.id), ['pending', 'active']);
   assert.equal(tabs().props.activeTab, 'active');
   assert.deepEqual(labels(), ['C']);
+});
+
+test('editing requests need an individual decision even when the owner approves every viewer', async t => {
+  const code = 'LIVE' + 'A'.repeat(28), dialogs = [];
+  let confirmed = false, tree;
+  const env = membersHarness(code, { confirmed: options => { dialogs.push(options); return confirmed; } });
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, themeColors: {}, lang: 'en',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const person = { uid: 'follower', displayName: 'Alex', publicId: 'ABCD-2222', status: 'active', revision: 7 };
+  const request = { ...person, editAccess: 'requested' };
+  const press = label => act(async () => [...tree.root.findAllByType('Button'), ...tree.root.findAllByType('IconButton')]
+    .find(node => (node.props.tooltip || node.props.label) === label).props.onPress());
+  await act(async () => env.deliver([request, ...['one', 'two'].map(uid => ({ uid, publicId: uid, status: 'pending', revision: 1 }))]));
+  const tabs = tree.root.findByType('Tabs');
+  assert.equal(tabs.props.activeTab, 'pending');
+  assert.equal(tabs.props.tabs[0].count, 3);
+  const approveAll = tree.root.findAllByType('Group').map(group => group.props.headerRight).find(Boolean);
+  await act(async () => approveAll.props.onPress());
+  assert.deepEqual(env.operations.map(op => [op.action, op.memberId]), [['approve', 'one'], ['approve', 'two']]);
+  assert.equal(tree.root.findAllByType(env.Row).find(row => row.props.label === 'Alex').props.desc, 'Wants to edit classes');
+  await press('Allow editing');
+  assert.equal(env.operations.length, 2, 'cancelled grants send no operation');
+  assert.ok(dialogs[0].title.includes('Alex · ABCD-2222'));
+  await press('Decline editing request');
+  await act(async () => env.deliver([{ ...person, revision: 8 }]));
+  confirmed = true;
+  await press('Allow editing');
+  await act(async () => env.deliver([{ ...person, revision: 9, editAccess: 'editor' }]));
+  await press('Revoke editing access');
+  assert.equal(dialogs.at(-1).destructive, true);
+  assert.deepEqual(env.operations.slice(2), ['denyEdit', 'grantEdit', 'revokeEdit'].map((action, index) => ({
+    action, code, scheduleId: 'group', memberId: 'follower', revision: index + 7,
+  })));
+});
+
+test('static share codes never expose editing or backups, even with a schedule ID', async t => {
+  const code = 'SNAPSHOT', env = membersHarness(code);
+  let tree;
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, themeColors: {}, lang: 'en',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => env.deliver([{ uid: 'viewer', publicId: 'AA', status: 'active', editAccess: 'requested' }]));
+  assert.equal(tree.root.findAllByType('Button').length, 0);
+  assert.ok(!tree.root.findAllByType(env.Row).some(row => row.props.label === 'Backups and change log'));
+  assert.deepEqual(env.operations, []);
+});
+
+test('owners review paginated changes and must refresh after a stale backup operation', async t => {
+  const code = 'LIVE' + 'C'.repeat(28), at = Date.now();
+  let confirmed = false, tree;
+  const env = membersHarness(code, { confirmed: options => options.destructive && confirmed });
+  const backup = { id: 'prior', actor: 'owner', version: 4, automatic: true, at };
+  const classChange = { id: 'v5', actor: 'BB-22', action: 'addClass', detail: 'English 10:00', dayIndex: 0, week: 2, version: 5, at };
+  let version = 5;
+  env.respond = operation => {
+    if (operation.action === 'restoreBackup') throw new Error('stale_version');
+    if (operation.action !== 'collaboration') return { updated: true };
+    if (!operation.cursor) return { backups: [backup], events: [classChange], nextCursor: 'v5', sourceVersion: version };
+    return { events: [
+      { id: 'grant', actor: 'owner', action: 'grantEdit', target: 'BB-22', at },
+      { id: 'v4', actor: 'owner', action: 'ownerUpdate', counts: { added: 1, changed: 0, removed: 3 }, at },
+    ] };
+  };
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, themeColors: {}, lang: 'en',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = label => tree.root.findAllByType(env.Row).find(item => item.props.label === label);
+  const button = label => [...tree.root.findAllByType('Button'), ...tree.root.findAllByType('IconButton')]
+    .find(item => (item.props.tooltip || item.props.label) === label);
+  const tab = id => act(async () => tree.root.findByType('Tabs').props.onTabPress(id));
+  assert.deepEqual(env.operations, []);
+  await act(async () => row('Backups and change log').props.onPress());
+  assert.deepEqual(env.operations, [{ action: 'collaboration', code }]);
+  await tab('events');
+  assert.match(row('Class added').props.desc, /Week 2 · Mon · English 10:00/);
+  assert.equal(row('Class added').props.value, 'BB-22');
+  await act(async () => row('Show earlier changes').props.onPress());
+  assert.deepEqual(env.operations.at(-1), { action: 'collaboration', code, cursor: 'v5' });
+  assert.equal(row('Editing access granted').props.value, 'Owner → BB-22');
+  assert.match(row('Schedule updated').props.desc, /^1 class added · 3 classes removed · /);
+  assert.ok(row('Class added'));
+  assert.equal(row('Show earlier changes'), undefined);
+  await tab('backups');
+  await act(async () => button('Delete backup').props.onPress());
+  assert.equal(env.operations.length, 2);
+  confirmed = true;
+  await act(async () => button('Restore').props.onPress());
+  assert.deepEqual(env.operations.at(-1), { action: 'restoreBackup', code, backupId: backup.id, sourceVersion: 5 });
+  assert.equal(button('Delete backup'), undefined);
+  assert.match(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, /schedule changed/);
+  version = 6;
+  await act(async () => button('Refresh backups and log').props.onPress());
+  await act(async () => button('Delete backup').props.onPress());
+  assert.deepEqual(env.operations.slice(-2), [
+    { action: 'deleteBackup', code, backupId: backup.id, sourceVersion: 6 },
+    { action: 'collaboration', code },
+  ]);
 });

@@ -12,7 +12,7 @@ import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { t } from '../../../../utils/i18n';
 import { AmbientView } from '../../ambientMotion';
 import { useAmbientClocks } from '../../useAmbientClocks';
-import { OrbitArt, OrbitBackdrop, OrbitIcons } from './OrbitArt';
+import { OrbitArt, OrbitBackdrop } from './OrbitArt';
 import { pictureScenes, themeScenes } from './OrbitBackdrops';
 
 export function OrbitPreview({ children, gradient, backdrop, palette = false }) {
@@ -29,7 +29,7 @@ export function OrbitPreview({ children, gradient, backdrop, palette = false }) 
 
 export const IconPreview = memo(function IconPreview() {
   return <OrbitPreview gradient={['#9683FF', '#C9A6FF', '#FFB3C7']}>
-    <OrbitIcons />
+    <OrbitArt name="icons" />
   </OrbitPreview>;
 });
 
@@ -157,9 +157,9 @@ export const PalettePreview = memo(function PalettePreview({ lang, onSelect, sel
         accessibilityLabel={t('premium.' + id, lang)}
         onPress={() => onSelect(id)} style={styles.target}>
         <View style={[styles.ring, id === selected && { borderColor: surface.textColor }]}>
-          <LinearGradient colors={[themeScenes[id].gradient[0], premiumThemes[id].accent]}
+          <LinearGradient colors={[premiumThemes[id].accent, premiumThemes[id].surface.buttonColor]}
             start={{ x: 0.15, y: 0 }} end={{ x: 0.85, y: 1 }} style={styles.swatch}>
-            {id === selected && <Check size={16} color={surface.backgroundColor2} weight="bold" />}
+            {id === selected && <Check size={16} color={surface.textOnButton} weight="bold" />}
           </LinearGradient>
         </View>
       </SelectionButton>)}
@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
   fill: { position: 'absolute', top: 0, bottom: 0, left: '-100%', width: '200%', backgroundColor: '#FFFFFF', borderRadius: RADIUS.pill },
   art: { width: '100%', flex: 1 },
   paletteArt: { marginBottom: 44 + SPACE.sm },
-  strip: { position: 'absolute', zIndex: 2, bottom: SPACE.sm, flexDirection: 'row', borderRadius: RADIUS.pill, width: '94%', maxWidth: 224, paddingHorizontal: 2 },
+  strip: { position: 'absolute', zIndex: 2, bottom: SPACE.sm, flexDirection: 'row', borderRadius: RADIUS.pill, width: '96%', maxWidth: swatches.length * 44 + 4, paddingHorizontal: 2 },
   target: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
   ring: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent',
     alignItems: 'center', justifyContent: 'center' },

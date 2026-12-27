@@ -276,6 +276,50 @@ test('manual Premium can be set, extended, made permanent, replaced and revoked 
   assert.deepEqual(data.get('account_security/user'), { minAuthTime: 0, accessRevision: 5 });
 });
 
+test('gifted Orbit days wait for paid access to end and lifetime access leaves renewal intact', async t => {
+  const now = 1800000000000;
+  const day = 86400000;
+  t.mock.method(Date, 'now', () => now);
+  const { data, activate, action } = fixture();
+  await activate();
+  const subscriptionUntil = now + 20 * day;
+  const paid = { subscriptionUntil, subscriptionStore: 'play_store', renewing: true };
+  data.get(userPath).entitlements = { ...paid };
+  const grant = (name, days) => action(name, targetId, { days });
+  assert.equal((await action('status')).status.premiumUntil, 0);
+  assert.equal((await grant('setPremium', 30)).status.premiumUntil, subscriptionUntil + 30 * day);
+  assert.equal(data.get(userPath).manualStartedAt, subscriptionUntil);
+  assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: subscriptionUntil + 30 * day });
+  assert.equal((await grant('extendPremium', 7)).status.premiumUntil, subscriptionUntil + 37 * day);
+  assert.equal((await grant('setPremium', 5)).status.premiumUntil, subscriptionUntil + 5 * day);
+  assert.equal((await action('lifetime')).status.premiumUntil, 'lifetime');
+  assert.equal(data.get(userPath).manualStartedAt, now);
+  assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: 'lifetime' });
+  assert.equal((await action('removePremium')).status.premiumUntil, 0);
+  assert.equal(data.get(userPath).manualStartedAt, null);
+  assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: 0 });
+  assert.equal(data.get(userPath).orbitWelcome, undefined);
+});
+
+test('remaining paid time with renewal off does not count toward the Orbit grant limit', async t => {
+  const now = 1800000000000;
+  const day = 86400000;
+  t.mock.method(Date, 'now', () => now);
+  const { data, activate, action } = fixture();
+  await activate();
+  const subscriptionUntil = now + 10 * day;
+  const paid = { subscriptionUntil, subscriptionStore: 'paddle', renewing: false };
+  data.get(userPath).entitlements = { ...paid };
+  await action('status');
+  const grant = await action('setPremium', targetId, { days: 36499 });
+  assert.equal(grant.status.premiumUntil, subscriptionUntil + 36499 * day);
+  const extend = () => action('extendPremium', targetId, { days: 1 });
+  assert.equal((await extend()).status.premiumUntil, subscriptionUntil + 36500 * day);
+  assert.equal((await extend()).error, 'premium_duration');
+  assert.equal(data.get(userPath).manualStartedAt, subscriptionUntil);
+  assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: subscriptionUntil + 36500 * day });
+});
+
 test('durations are validated and bound to the signed operation, and concurrent or expired grants require review', async t => {
   let now = 1800000000000;
   t.mock.method(Date, 'now', () => now);

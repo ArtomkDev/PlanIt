@@ -555,6 +555,21 @@ const isExpoPushToken = (token) => (
 
 export function buildAccessRequestContent(notification, lang) {
   const schedule = notification.scheduleName || t("share.open_title", lang);
+  const name = [notification.displayName, notification.publicId].filter(Boolean).join(" · ");
+  if (notification.edit === true) {
+    if (notification.decision === "declined" || notification.decision === "revoked") return {
+      title: t(notification.decision === "declined" ? "share.collaboration.events.denyEdit" : "share.collaboration.events.revokeEdit", lang),
+      body: t("settings.notifications.edit_view_only_message", lang, { schedule }),
+    };
+    if (notification.decision === "approved") return {
+      title: t("share.collaboration.events.grantEdit", lang),
+      body: t("settings.notifications.edit_approved_message", lang, { schedule }),
+    };
+    return {
+      title: t("share.collaboration.events.requestEdit", lang),
+      body: t("settings.notifications.edit_request_message", lang, { name, schedule }),
+    };
+  }
   if (notification.decision === "approved") return {
     title: t("settings.notifications.access_approved", lang),
     body: t("settings.notifications.access_approved_message", lang, { schedule }),
@@ -565,10 +580,7 @@ export function buildAccessRequestContent(notification, lang) {
   };
   return {
     title: t("settings.notifications.types.schedule_access.title", lang),
-    body: t("settings.notifications.access_request_message", lang, {
-      name: [notification.displayName, notification.publicId].filter(Boolean).join(" · "),
-      schedule,
-    }),
+    body: t("settings.notifications.access_request_message", lang, { name, schedule }),
   };
 }
 

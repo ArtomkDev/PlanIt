@@ -1,6 +1,7 @@
-import { parseDemoOperation } from '../../functions/src/taskAssistantContract.cjs';
+import { parseDemoOperation, validTaskUpdate } from '../../functions/src/taskAssistantContract.cjs';
 import { t } from './i18n';
 import { generateId } from './idGenerator';
+import { formatDurationLabel } from './scheduleDisplay';
 import { resolveLessonLinkIds, resolveOccurrenceFromLessonRef, uniqueIds } from './taskLessonLinking';
 
 const normalizeTitle = value => typeof value === 'string'
@@ -16,11 +17,12 @@ export function findDraftTargets(tasks, query, exactOnly = false) {
 }
 
 export function selectDraftTarget(draft, task) {
+  const keepLink = draft.operation === 'edit' || draft.operation === 'updateTask';
   return {
     targetId: task.id, previousUpdatedAt: task.updatedAt,
     preferredSubjectId: task.subjectId || task.lessonRef?.subjectId,
-    manualRef: draft.operation === 'edit' ? task.lessonRef || null : undefined,
-    ...(draft.operation === 'edit' && { date: task.lessonRef?.date, dateIsDefault: false }),
+    manualRef: keepLink ? task.lessonRef || null : undefined,
+    ...(keepLink && { date: task.lessonRef?.date, dateIsDefault: false }),
     relink: false,
   };
 }
@@ -48,8 +50,18 @@ export function prepareTaskDraft(input, tasks, lang) {
   } else {
     const matches = findDraftTargets(tasks, draft.target, true);
     if (matches.length === 1) Object.assign(draft, selectDraftTarget(draft, matches[0]));
+    if (matches.length > 1) draft.ambiguousTarget = true;
   }
   return draft;
+}
+
+export function describeTaskUpdate({ completed, priority, estimatedMinutes, difficulty }, lang) {
+  return [
+    completed != null && t(completed ? 'task_assistant.done' : 'task_assistant.reopened', lang),
+    priority && t('task_assistant.priority_' + priority, lang),
+    estimatedMinutes && formatDurationLabel(estimatedMinutes, lang),
+    difficulty && t('study.difficulty', lang) + ' · ' + t('study.difficulty_' + difficulty, lang),
+  ].filter(Boolean).join(' · ');
 }
 
 function sameAssignment(existing, title, subject, ref) {
@@ -70,15 +82,23 @@ export function reviewTaskDrafts(drafts, tasks, resolve, confirmations = {}) {
     const stale = draft.operation !== 'create'
       && (!target || target.updatedAt !== draft.previousUpdatedAt || repeatedTarget);
     if (target) reused.add(target.id);
+    if (draft.operation === 'updateTask') {
+      const changes = draft.changes;
+      const unchanged = !stale && Object.entries(changes).every(([key, value]) =>
+        value === (key === 'completed' ? !!target.completed : target[key]));
+      return { ...draft, link, original: target, stale, repeatedTarget, unchanged,
+        blocked: stale || unchanged || !validTaskUpdate(changes) };
+    }
     const unresolved = draft.operation === 'move' && (link.hint === 'check_date' || link.hint === 'class_changed'
       || link.hint === 'choose_time' || (link.automatic && link.hasClasses && !link.group));
     const missingText = !draft.text.trim() && !(draft.operation === 'move' && draft.relink);
     return { ...draft, link, original: target, stale, repeatedTarget, blocked: missingText || stale || unresolved };
   });
   // Compare the final assignments so renaming or moving a task doesn't match its own previous state.
-  const seen = available.filter(task => !reused.has(task.id));
+  const seen = available.filter(task => !reused.has(task.id) || rows.some(row =>
+    row.operation === 'updateTask' && row.targetId === task.id));
   return rows.map(row => {
-    if (row.blocked) return row;
+    if (row.blocked || row.operation === 'updateTask') return row;
     const fields = row.operation === 'edit' && !row.relink ? row.original : row.link.fields;
     const ref = fields.lessonRef;
     const subject = fields.subjectId || ref?.subjectId;
@@ -111,7 +131,8 @@ export function buildTaskBatch(schedule, rows, timestamp) {
     if (operation !== 'create') {
       edits.push({
         id: original.id, previousUpdatedAt: row.previousUpdatedAt, updatedAt: timestamp,
-        text: operation === 'move' ? original.text : row.text.trim(),
+        text: operation === 'edit' ? row.text.trim() : original.text,
+        ...(operation === 'updateTask' && { changes: row.changes }),
         ...((operation === 'move' || row.relink) && { fields: moveFields(schedule, row) }),
       });
       continue;

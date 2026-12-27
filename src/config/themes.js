@@ -41,48 +41,77 @@ function customTheme(mode, accent, tint) {
   return { mode, accent, surface };
 }
 
-export const premiumThemes = {
-  linen: {
-    mode: 'light', accent: '#925222',
+function orbitTheme(mode, accent, { button = accent, radius, buttonRadius = radius, ...surface }) {
+  return {
+    mode, accent,
     surface: {
-      backgroundColor: '#F6EFE3', backgroundColor2: '#FFFCF5', backgroundColor3: '#EEE1CB',
-      backgroundColor4: '#F9F4EA', backgroundColorTabNavigator: '#FFFCF5', borderColor: '#E0CEB2',
-      textColor: '#322411', textColor2: '#694E32', textColor3: '#765C40', textColorScheduleCard: '#322411',
+      ...surface, backgroundColorTabNavigator: surface.backgroundColor2, textColorScheduleCard: surface.textColor,
+      buttonColor: button, textOnButton: getTextOnAccent(button), radius, buttonRadius,
     },
-  },
-  pine: {
-    mode: 'dark', accent: '#7DE3B1',
-    surface: {
-      backgroundColor: '#0C1D1A', backgroundColor2: '#162D29', backgroundColor3: '#23443C',
-      backgroundColor4: '#102622', backgroundColorTabNavigator: '#162D29', borderColor: '#33564F',
-      textColor: '#EDFFF4', textColor2: '#BDD9D1', textColor3: '#9BBEB4', textColorScheduleCard: '#EDFFF4',
-    },
-  },
-  sakura: {
-    mode: 'light', accent: '#B73B69',
-    surface: {
-      backgroundColor: '#FBF1F4', backgroundColor2: '#FFFAFC', backgroundColor3: '#F2DFE7',
-      backgroundColor4: '#FFF6F8', backgroundColorTabNavigator: '#FFFAFC', borderColor: '#EBD5DD',
-      textColor: '#391E2B', textColor2: '#795466', textColor3: '#815C6D', textColorScheduleCard: '#391E2B',
-    },
-  },
-  lagoon: {
-    mode: 'light', accent: '#007D76',
-    surface: {
-      backgroundColor: '#E7F5F2', backgroundColor2: '#F9FFFE', backgroundColor3: '#CDE9E4',
-      backgroundColor4: '#F2FBFA', backgroundColorTabNavigator: '#F9FFFE', borderColor: '#C1DFDB',
-      textColor: '#123B3C', textColor2: '#395F64', textColor3: '#446A6C', textColorScheduleCard: '#123B3C',
-    },
-  },
-  midnight: {
-    mode: 'dark', accent: '#ADABFF',
-    surface: {
-      backgroundColor: '#101226', backgroundColor2: '#1B1F39', backgroundColor3: '#303659',
-      backgroundColor4: '#161A32', backgroundColorTabNavigator: '#1B1F39', borderColor: '#383E60',
-      textColor: '#F6F5FF', textColor2: '#C7C9EA', textColor3: '#ADB1D8', textColorScheduleCard: '#F6F5FF',
-    },
-  },
+  };
+}
+
+export const orbitThemes = {
+  sakura: orbitTheme('light', '#9E1754', {
+    backgroundColor: '#FCEBF2', backgroundColor2: '#FFFAFC', backgroundColor3: '#F6DDE9',
+    backgroundColor4: '#FFF3F7', borderColor: '#E8C5D7',
+    textColor: '#341C36', textColor2: '#644363', textColor3: '#704C67', dangerColor: '#A01231',
+    button: '#713A83', radius: 20, buttonRadius: 999,
+  }),
+  linen: orbitTheme('light', '#893A19', {
+    backgroundColor: '#F6EDDD', backgroundColor2: '#FFFCF5', backgroundColor3: '#EFDFC8',
+    backgroundColor4: '#FCF5E9', borderColor: '#DAC7AA',
+    textColor: '#30251D', textColor2: '#57483D', textColor3: '#69523E', dangerColor: '#9C1A1C',
+    radius: 12,
+  }),
+  lagoon: orbitTheme('light', '#00558E', {
+    backgroundColor: '#E2F5F6', backgroundColor2: '#FAFFFF', backgroundColor3: '#CDE9F1',
+    backgroundColor4: '#F0FBFC', borderColor: '#B5D8DE',
+    textColor: '#0C2B42', textColor2: '#254F64', textColor3: '#395E71', dangerColor: '#A01030',
+    button: '#006E67', radius: 20, buttonRadius: 12,
+  }),
+  pine: orbitTheme('dark', '#83E6AD', {
+    backgroundColor: '#091B1A', backgroundColor2: '#132D2A', backgroundColor3: '#203F38',
+    backgroundColor4: '#0D2321', borderColor: '#305247',
+    textColor: '#F1FBEE', textColor2: '#C3DCD0', textColor3: '#9ABDB1', dangerColor: '#FF999B',
+    button: '#D5E99D', radius: 12, buttonRadius: 999,
+  }),
+  dusk: orbitTheme('dark', '#FFB579', {
+    backgroundColor: '#221421', backgroundColor2: '#382133', backgroundColor3: '#4D3043',
+    backgroundColor4: '#2D1A2A', borderColor: '#604055',
+    textColor: '#FFF4E8', textColor2: '#EED1CE', textColor3: '#CEACB5', dangerColor: '#FF9DAE',
+    button: '#FF94A2', radius: 20, buttonRadius: 999,
+  }),
+  midnight: orbitTheme('dark', '#B2ABFF', {
+    backgroundColor: '#0A0F23', backgroundColor2: '#161D39', backgroundColor3: '#273159',
+    backgroundColor4: '#101630', borderColor: '#343F65',
+    textColor: '#F4F6FF', textColor2: '#CAD2F4', textColor3: '#A6B2D7', dangerColor: '#FF929F',
+    button: '#84D8FD', radius: 12,
+  }),
 };
+
+export const winterThemes = {
+  frost: orbitTheme('light', '#22569C', {
+    backgroundColor: '#EAF4FF', backgroundColor2: '#FAFDFF', backgroundColor3: '#D6E7FA',
+    backgroundColor4: '#F2F9FF', borderColor: '#BACFEA',
+    textColor: '#172C4A', textColor2: '#384E71', textColor3: '#43577C', dangerColor: '#A21940',
+    button: '#4159A5', radius: 20, buttonRadius: 999,
+  }),
+  aurora: orbitTheme('dark', '#70E7D4', {
+    backgroundColor: '#0D152D', backgroundColor2: '#162240', backgroundColor3: '#26365A',
+    backgroundColor4: '#101D37', borderColor: '#354E72',
+    textColor: '#EDF9FF', textColor2: '#C0D9EC', textColor3: '#A1BADC', dangerColor: '#FF9DAC',
+    button: '#BCA6FF', radius: 12, buttonRadius: 20,
+  }),
+  festive: orbitTheme('dark', '#FFD18B', {
+    backgroundColor: '#28111E', backgroundColor2: '#3B1B2C', backgroundColor3: '#52293B',
+    backgroundColor4: '#311425', borderColor: '#6B3646',
+    textColor: '#FFF7E9', textColor2: '#F0D4C6', textColor3: '#D2ADB5', dangerColor: '#FF9CA7',
+    button: '#FF97A0', radius: 20, buttonRadius: 12,
+  }),
+};
+
+export const premiumThemes = { ...orbitThemes, ...winterThemes };
 
 const isHex = value => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
 const isLegacyPalette = value => typeof value === 'string' && /^#[a-f0-9]{6}#[a-f0-9]{6}$/i.test(value);
@@ -95,6 +124,7 @@ export const themeBorders = { soft: 8, standard: 17, strong: 32 };
 export function isCustomPalette(value) {
   return !!value && [value.accent, value.background, value.surface, value.button].every(isHex)
     && themeRadii.includes(value.radius)
+    && (value.landscape === undefined || (typeof value.landscape === 'string' && Object.hasOwn(premiumThemes, value.landscape)))
     && (value.text === undefined || isHex(value.text))
     && (value.borders === undefined || Object.hasOwn(themeBorders, value.borders))
     && (value.buttonRadius === undefined || buttonRadii.includes(value.buttonRadius));
@@ -107,6 +137,7 @@ export function themePalette(mode, accent) {
   return {
     background: colors.backgroundColor, surface: colors.backgroundColor2, accent: colors.accentColor,
     button: colors.buttonColor ?? colors.accentColor, radius: colors.radius ?? themeRadii[1],
+    ...(colors.landscape && { landscape: colors.landscape, text: colors.textColor, buttonRadius: colors.buttonRadius }),
   };
 }
 
@@ -127,7 +158,23 @@ export function resolveSessionTheme(account, device, accountLoaded, fallback) {
   return isStandardTheme(account) ? account : fallback;
 }
 
-function studioSurface(base, palette) {
+function studioSurface(mode, palette) {
+  const base = themes[mode];
+  const origin = premiumThemes[palette.landscape];
+  const keepsBackground = origin?.mode === mode && palette.background.toUpperCase() === origin.surface.backgroundColor;
+  const controls = {
+    ...(keepsBackground && { landscape: palette.landscape }),
+    buttonColor: palette.button, textOnButton: getTextOnAccent(palette.button), radius: palette.radius,
+    buttonRadius: palette.buttonRadius ?? palette.radius,
+  };
+  // Saving a copy or editing just the controls keeps the preset's hand-picked shades.
+  if (keepsBackground && palette.surface.toUpperCase() === origin.surface.backgroundColor2
+    && palette.text?.toUpperCase() === origin.surface.textColor) {
+    const borderColor = palette.borders && palette.borders !== 'standard'
+      ? tinycolor.mix(palette.surface, palette.text, themeBorders[palette.borders]).toHexString()
+      : origin.surface.borderColor;
+    return { ...origin.surface, ...controls, borderColor };
+  }
   // Keep the chosen hue on both surfaces while preserving the mode's text contrast.
   const readableSurface = color => {
     const target = tinycolor(base.textColor).isLight() ? '#000000' : '#FFFFFF';
@@ -147,14 +194,13 @@ function studioSurface(base, palette) {
   const text = palette.text ? getReadableTextColor(palette.text, backgrounds, base.textColor, 7) : base.textColor;
   const secondary = amount => (palette.text ? tinycolor.mix(text, background, amount).toHexString() : null);
   return {
+    ...controls,
     backgroundColor: background, backgroundColor2: surface, backgroundColor3: raised, backgroundColor4: muted,
     backgroundColorTabNavigator: surface,
     borderColor: tinycolor.mix(surface, text, themeBorders[palette.borders ?? 'standard']).toHexString(),
     textColor: text, textColorScheduleCard: palette.text ? text : base.textColorScheduleCard,
     textColor2: readable(secondary(30) ?? base.textColor2), textColor3: readable(secondary(42) ?? base.textColor3),
     dangerColor: readable(base.dangerColor),
-    buttonColor: palette.button, textOnButton: getTextOnAccent(palette.button), radius: palette.radius,
-    buttonRadius: palette.buttonRadius ?? palette.radius,
   };
 }
 
@@ -251,19 +297,20 @@ const themes = {
       (typeof accent === 'string' && Object.hasOwn(this.accentColors, accent) ? this.accentColors[accent]
         : isHex(accent) ? accent : this.accentColors.blue);
     const key = studio ? [accent.accent, accent.background, accent.surface, accent.button, accent.radius,
-      accent.text, accent.borders, accent.buttonRadius].join(':')
+      accent.text, accent.borders, accent.buttonRadius, accent.landscape].join(':')
       : custom || named ? accent : accentColor;
     const cacheKey = resolvedMode + ':' + key;
     const cached = resolvedColorsCache.get(cacheKey);
     if (cached) return cached;
 
     const palette = custom ? customTheme(resolvedMode, accentColor, accent.slice(7)) : named;
-    const baseTheme = studio ? { ...this[resolvedMode], ...studioSurface(this[resolvedMode], accent) }
+    const baseTheme = studio ? { ...this[resolvedMode], ...studioSurface(resolvedMode, accent) }
       : palette?.mode === resolvedMode
       ? { ...this[resolvedMode], ...palette.surface } : this[resolvedMode];
     const textOnAccent = getTextOnAccent(accentColor);
     const result = Object.freeze({
       ...baseTheme,
+      ...(named?.mode === resolvedMode && { landscape: accent }),
       accentColor,
       accentTextColor: getAccentTextColor(accentColor, baseTheme),
       textOnAccent,

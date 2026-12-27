@@ -108,19 +108,22 @@ async function waitForToken(signal, read) {
   }
 }
 
-export async function getAccountRequestHeaders(user, signal, { appCheck, forceRefresh = false }) {
-  const token = await waitForToken(signal, () => user.getIdToken(forceRefresh));
-  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
-  if (appCheck) {
-    try {
-      const { getRecognitionToken } = require('./recognitionAppCheck');
-      headers['X-Firebase-AppCheck'] = await waitForToken(signal, getRecognitionToken);
-    } catch {
-      if (signal.aborted) throw new Error('request_aborted');
-      throw new Error('app_check');
-    }
-    if (!headers['X-Firebase-AppCheck']) throw new Error('app_check');
+async function appCheckToken() {
+  try {
+    const { getRecognitionToken } = require('./recognitionAppCheck');
+    return await getRecognitionToken();
+  } catch {
+    throw new Error('app_check');
   }
+}
+
+export async function getAccountRequestHeaders(user, signal, { appCheck, forceRefresh = false }) {
+  const [token, verification] = await waitForToken(signal, () => Promise.all([
+    user.getIdToken(forceRefresh), appCheck && appCheckToken(),
+  ]));
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+  if (appCheck && !verification) throw new Error('app_check');
+  if (appCheck) headers['X-Firebase-AppCheck'] = verification;
   return headers;
 }
 
@@ -141,7 +144,11 @@ export async function postAccountRequest(uid, signal, endpoint, operation) {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) throw new Error('account_changed');
   const ownerRequest = endpoint === 'manageAccountAccess';
-  const headers = await getAccountRequestHeaders(user, signal, { appCheck: ownerRequest });
+  const collaboration = endpoint === 'liveSchedules' && [
+    'requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
+    'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup',
+  ].includes(operation?.action);
+  const headers = await getAccountRequestHeaders(user, signal, { appCheck: ownerRequest || collaboration });
   if (ownerRequest) headers['X-PlanIt-Client'] = await ownerClientInfo(signal);
   if (user !== auth.currentUser) throw new Error('account_changed');
   if (signal.aborted) throw new Error('request_aborted');

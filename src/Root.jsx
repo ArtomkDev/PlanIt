@@ -26,6 +26,7 @@ import CookieConsentBanner from './components/privacy/CookieConsentBanner';
 import WebThemeStyles from './components/ui/WebThemeStyles';
 import NativeThemeStyles from './components/ui/NativeThemeStyles';
 import useAppTheme from './hooks/useAppTheme';
+import useNavigationPlacement from './hooks/useNavigationPlacement';
 import useNetworkStatus from './hooks/useNetworkStatus';
 import useSystemThemeColors from './hooks/useSystemThemeColors';
 import StartupScreen from './components/ui/StartupScreen';
@@ -93,8 +94,8 @@ const SECTION_TITLE_KEYS = {
 };
 
 // Browser tabs name the open section, e.g. "Розклад · PlanIt" or "Теми · PlanIt".
-export const getDocumentTitle = (routeName, lang) => {
-  const key = SECTION_TITLE_KEYS[routeName] || getSettingsRouteTitleKey(routeName, true);
+export const getDocumentTitle = (routeName, lang, embedded) => {
+  const key = SECTION_TITLE_KEYS[routeName] || getSettingsRouteTitleKey(routeName, embedded);
   return key ? `${t(key, lang)} · ${APP_TITLE}` : APP_TITLE;
 };
 
@@ -109,11 +110,12 @@ function AppCookieConsentBanner() {
 const ThemedNavigationContainer = React.forwardRef(function ThemedNavigationContainer(props, ref) {
   const { colorScheme, colors } = useAppTheme();
   const { isDevicePrefsReady, isLangLoading, lang } = useScheduleData();
+  const embedded = useNavigationPlacement() !== 'bottom';
   const canRenderNavigation = isDevicePrefsReady && !isLangLoading;
   // Built inside ScheduleProvider so language switches update browser tab titles immediately.
   const documentTitle = useMemo(() => ({
-    formatter: (_options, route) => getDocumentTitle(route?.name, lang),
-  }), [lang]);
+    formatter: (_options, route) => getDocumentTitle(route?.name, lang, embedded),
+  }), [lang, embedded]);
   const navigationTheme = useMemo(() => {
     const base = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
     return { ...base, colors: { ...base.colors, primary: colors.accentColor,

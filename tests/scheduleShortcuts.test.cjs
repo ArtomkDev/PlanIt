@@ -53,7 +53,7 @@ function setUpDocument() {
 let activeDocumentMounts = 0;
 let originalDocument;
 
-async function mount(t, { overrides, focused = true } = {}) {
+async function mount(t, { overrides, focused = true, withTasks = false } = {}) {
   if (activeDocumentMounts === 0) originalDocument = global.document;
   activeDocumentMounts += 1;
   const releaseDocument = () => {
@@ -66,8 +66,11 @@ async function mount(t, { overrides, focused = true } = {}) {
   const press = setUpDocument();
   const seen = [];
   const navigation = { isFocused: () => focused };
+  const tasksNavigation = { isFocused: () => !focused };
   function Screen() {
     useScheduleShortcuts({ navigation, enabled: true, onShortcut: name => { seen.push(name); return name !== 'edit'; } });
+    context.useShortcutHandlers({ newTask: () => seen.push('task') }, withTasks, tasksNavigation);
+    context.useShortcutHandlers({ goTasks: () => seen.push('goTasks') });
     return null;
   }
   let tree;
@@ -86,7 +89,7 @@ async function mount(t, { overrides, focused = true } = {}) {
       releaseDocument();
     }
   });
-  return { press, seen };
+  return { press, seen, focusSchedule: value => { focused = value; } };
 }
 
 test('every schedule action the user can bind reaches the schedule under its own name', () => {
@@ -109,6 +112,16 @@ test('arrows move by period, Escape closes the details panel and Shift+/ shows t
   press('Slash', { key: '?', shiftKey: true });
   assert.equal(press('ArrowUp'), false);
   assert.deepEqual(seen, ['previous', 'next', 'close', 'help']);
+});
+
+test('Alt with = and - adjusts row height repeatedly, and Alt+0 resets it once', async t => {
+  const { press, seen } = await mount(t);
+  for (const code of ['Equal', 'Minus', 'Digit0']) {
+    assert.equal(press(code, { ctrlKey: true }), false, 'the browser keeps its own zoom keys');
+    assert.equal(press(code, { altKey: true }), true);
+    assert.equal(press(code, { altKey: true, repeat: true }), code !== 'Digit0');
+  }
+  assert.deepEqual(seen, ['weekZoomIn', 'weekZoomIn', 'weekZoomOut', 'weekZoomOut', 'weekZoomReset']);
 });
 
 test('Ctrl+Z and its like undo, copy and paste classes, unless a field edits its text with them', async (t) => {
@@ -135,6 +148,31 @@ test('browser combinations, keys already handled, typing and a hidden tab are le
   const hidden = await mount(t, { focused: false });
   assert.equal(hidden.press('KeyT'), false);
   assert.deepEqual(hidden.seen, []);
+});
+
+test('the same shortcut follows focus between mounted tabs, with app shortcuts on either tab', async t => {
+  const { press, seen, focusSchedule } = await mount(t, { withTasks: true });
+  press('KeyN');
+  press('KeyG');
+  press('KeyT');
+  focusSchedule(false);
+  press('KeyN');
+  press('KeyG');
+  press('KeyT');
+  focusSchedule(true);
+  press('KeyN');
+  assert.deepEqual(seen, ['new', 'goTasks', 'task', 'goTasks', 'new']);
+});
+
+test('a sequence on a hidden tab cannot delay a single key on the visible tab', async t => {
+  const { press, seen, focusSchedule } = await mount(t, {
+    withTasks: true, overrides: { newClass: 'N C' }, focused: false,
+  });
+  press('KeyN');
+  focusSchedule(true);
+  assert.equal(press('KeyN'), true);
+  press('KeyC');
+  assert.deepEqual(seen, ['task', 'new']);
 });
 
 test('the keys come from the saved bindings, and an action without keys never runs', async (t) => {

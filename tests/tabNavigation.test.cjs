@@ -6,6 +6,7 @@ const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
 const layoutMetrics = require('../src/config/layoutMetrics.js');
+const { StudyBackgroundContext } = require('../src/context/StudyBackgroundContext.js');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const formatBadge = count => count > 99 ? '99+' : String(count);
@@ -276,7 +277,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   const listeners = new Set();
   const data = { schedule: { id: 'current' }, schedules: [], isLoading: false, isDevicePrefsReady: true,
     global: { theme: ['dark', 'cyan'] }, lang: 'uk', ...initialData };
-  const selections = [], params = [], moves = [], lessonMoves = [];
+  const selections = [], params = [], moves = [], lessonMoves = [], taskToggles = [];
   const frames = new Map();
   let frameId = 0;
   const originalRequestFrame = global.requestAnimationFrame;
@@ -346,7 +347,10 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       confirm: async options => { confirmations.push(options); return confirms; } }) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async (...args) => { deletions.push(args); return true; } },
     '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
-    '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
+    '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: data.isPremium }) },
+    '../../hooks/useTaskActions': { __esModule: true, default: ({ isPremium }) => ({
+      toggleCompleted: entry => taskToggles.push({ isPremium, ...entry }),
+    }) },
     './components/Header': { __esModule: true, default: props => { headerRenders++; return React.createElement('Header', props); } },
     './components/WeekStrip': 'Weeks', './components/DayPager': React.forwardRef((props, ref) => {
       React.useImperativeHandle(ref, () => ({ navigateToDate: (...args) => moves.push(args) }));
@@ -354,6 +358,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     }), './components/DaySchedule': 'Day',
     './components/LessonViewer': 'Viewer', '../../components/ui/AppBlur': 'Blur',
     '../../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
+    '../../context/StudyBackgroundContext': { StudyBackgroundContext },
     '../../navigation/navigationMetrics': { usesFloatingBottomNavigation: () => false, getFloatingActionGap: () => 16, usesNativeTabBar: () => false },
     '../../components/CalendarSheet/CalendarSheet': { __esModule: true, default: () => { calendarRenders++; return React.createElement('Calendar'); } },
     '../../context/TimeFormatContext': require('../src/context/TimeFormatContext.js'),
@@ -363,10 +368,12 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       useScheduleData: () => data, useScheduleActions: () => ({ setGlobalDraft, setScheduleDraft: update => { data.schedule = update(data.schedule); } }),
       useScheduleLayout: () => {
         const [view, setPreferredScheduleView] = React.useState(preferredScheduleView);
-        return { tabBarHeight: 80, preferredScheduleView: view, setPreferredScheduleView };
+        const [weekZoom, setWeekZoom] = React.useState(100);
+        return { tabBarHeight: 80, preferredScheduleView: view, setPreferredScheduleView, weekZoom, setWeekZoom };
       },
     },
     '../../hooks/useNowTick': { NowTickProvider: ({ enabled, children }) => React.createElement('Clock', { enabled }, children) },
+    '../../utils/plannerClock': require('../src/utils/plannerClock.js'),
     '../../hooks/useNavigationPlacement': { __esModule: true, default: () => placement },
     '../../hooks/useWindowClass': { __esModule: true, default: () => ({ width, windowClass, isShort: false }) },
     './components/DaySummaryPanel': 'DaySummaryPanel',
@@ -375,6 +382,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     },
     '../../components/ui/TabSwitcher': 'TabSwitcher',
     './components/LessonEditor': { __esModule: true, default: 'Editor' },
+    './components/LiveClassEditor': { __esModule: true, default: 'LiveEditor' },
     './components/LessonMoveSheet': { __esModule: true, default: 'MoveSheet' },
     '../../utils/scheduleWeekGrid': { buildWeekGrid: (_schedule, weekStart) => ({
       weekStart,
@@ -384,8 +392,8 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       rows: [], hasLessons: false,
     }), getWeekGridDayIndexes: schedule => schedule?.weekDays || [0, 1, 2, 3, 4, 5],
     getCycleWeekStart: (_schedule, week, start) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + (week - 1) * 7) },
-    '../../config/themes': { __esModule: true, default: { getColors: () => ({ backgroundColor: '#111', backgroundColor2: '#222' }) } },
-    '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({}), buildLessonTimes: () => [],
+    '../../config/themes': { __esModule: true, default: require('../src/config/themes.js').default },
+    '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({ timeline: [] }), buildLessonTimes: () => [],
       getScheduleDayLessons: (schedule, date) => schedule?.dayLessons?.[date.getDay()] || [],
       getLastMondayDate: date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - (date.getDay() + 6) % 7),
       calculateScheduleWeek: () => 1, normalizeScheduleRepeat: repeat => repeat || 1,
@@ -394,12 +402,31 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     '../../utils/taskLessonLinking': {
       normalizeLessonRef: ref => ref,
       resolveOccurrenceFromLessonRef: (schedule, ref) => schedule.occurrences?.[ref.lessonIndex],
-      createLessonRefForDate: () => null,
+      createLessonRefForDate: (schedule, lesson) => lesson && ({ scheduleId: schedule.id, lessonIndex: lesson.index }),
+      getLocalISODate: date => date.toISOString().slice(0, 10),
     }, '../../utils/haptics': { triggerHaptic() {} }, '../../utils/i18n': { t: key => key },
-    '../../utils/studyBackground': { resolveStudyBackground: () => null },
     '../../config/layoutMetrics': { ...layoutMetrics, getScheduleHeaderHeight: () => 100 },
     './dayNavigation': { normalizeCalendarDate: date => new Date(date), getCalendarDayNumber: () => 1, getCalendarDayKey: date => date.toDateString() },
   };
+  if (data.schedule?.liveCode) {
+    const time = require('../src/utils/scheduleTime.js');
+    const i18n = require('../src/utils/i18n.js');
+    mocks['./components/LiveScheduleNotice'] = compileStrict('src/pages/Schedule/components/LiveScheduleNotice.jsx', {
+      react: React, 'react-native': scheduleNative, '@react-navigation/native': mocks['@react-navigation/native'],
+      '../../../config/motion': motion, '../../../context/TimeFormatContext': mocks['../../context/TimeFormatContext'],
+      '../../../hooks/usePresence': presence, '../../../utils/i18n': i18n, '../../../utils/scheduleTime': time,
+      '../../../utils/liveScheduleData': require('../src/utils/liveScheduleData.js'),
+      '../../../utils/scheduleDataFingerprint': require('../src/utils/scheduleDataFingerprint.js'),
+      '../../../utils/scheduleDisplay': compileStrict('src/utils/scheduleDisplay.js', { './i18n': i18n }),
+      './LessonChangeBar': mocks['./components/LessonChangeBar'],
+    });
+    mocks['../../utils/scheduleTime'].prepareScheduleDays = time.prepareScheduleDays;
+    if (data.schedule.schedule) {
+      mocks['../../utils/taskLessonLinking'] = compileStrict('src/utils/taskLessonLinking.js', {
+        './scheduleTime': time, './i18n': i18n,
+      });
+    }
+  }
   const loaded = new Module(filename, module);
   loaded.filename = filename;
   loaded.require = name => { assert.ok(name in mocks, name); return mocks[name]; };
@@ -408,7 +435,8 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
   }).code, filename);
   let tree;
-  const element = () => React.createElement(loaded.exports.default, { navigation, route });
+  const element = () => React.createElement(StudyBackgroundContext.Provider, { value: !!data.hasBackground },
+    React.createElement(loaded.exports.default, { navigation, route }));
   await act(async () => { tree = create(element()); });
   t.after(async () => {
     await act(async () => tree.unmount());
@@ -416,7 +444,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     global.cancelAnimationFrame = originalCancelFrame;
   });
   return {
-    tree, data, selections, params, moves, lessonMoves, lessonSwaps, pastes, deletions, confirmations, alerts, scheduleDate,
+    tree, data, selections, params, moves, lessonMoves, lessonSwaps, pastes, deletions, confirmations, alerts, scheduleDate, taskToggles,
     resize: async layout => {
       ({ width, placement, windowClass } = layout);
       await act(async () => tree.update(element()));
@@ -439,12 +467,52 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   };
 }
 
+test('the schedule reveals its shared backdrop only when enabled for this tab', async t => {
+  const screen = await mountSchedule(t, { global: { theme: ['dark', 'dusk'] } });
+  const background = () => Object.assign({}, ...screen.tree.root.findByType('Clock').children[0].props.style).backgroundColor;
+  assert.equal(background(), '#111');
+  await screen.update({ hasBackground: true });
+  assert.equal(background(), undefined);
+  await screen.update({ hasBackground: false });
+  assert.equal(background(), '#111');
+});
+
 test('a create request from the bottom bar opens a new class once and clears itself', async t => {
   const screen = await mountSchedule(t);
   assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
   await screen.routeParams({ createRequest: 1 });
   assert.deepEqual(screen.params.at(-1), { createRequest: undefined });
   assert.equal(screen.tree.root.findByType('Editor').props.lesson.index, null);
+});
+
+test('an existing class keeps its original day for edits and deletion when the pager moves', async t => {
+  const screen = await mountSchedule(t);
+  const pager = () => screen.tree.root.findByType('Pager').props;
+  const original = new Date(2026, 11, 16);
+  const lesson = { index: 1, subjectId: 'math' };
+  await act(async () => pager().onDateChange(original));
+  await act(async () => pager().renderDay(original, true, false, true).props.openViewer(lesson, original));
+  const viewer = screen.tree.root.findByType('Viewer');
+  await act(async () => viewer.props.onEdit(lesson));
+  await act(async () => new Promise(resolve => setTimeout(resolve, 120)));
+  await act(async () => pager().onDateChange(new Date(2026, 11, 17)));
+  const editor = screen.tree.root.findByType('Editor');
+  assert.equal(editor.parent.props.date.toDateString(), original.toDateString());
+  await act(async () => editor.props.onDelete());
+  assert.deepEqual(screen.deletions[0].slice(0, 3), [lesson, 2, 1]);
+});
+
+test('a new class follows the day until chosen, and an editor cannot carry over to a different schedule', async t => {
+  const screen = await mountSchedule(t);
+  await screen.routeParams({ createRequest: 1 });
+  await screen.routeParams({});
+  const nextDay = new Date(2026, 11, 17);
+  await act(async () => screen.tree.root.findByType('Pager').props.onDateChange(nextDay));
+  assert.equal(screen.tree.root.findByType('Editor').parent.props.date.toDateString(), nextDay.toDateString());
+  await screen.update({ schedule: { id: 'another' } });
+  assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
+  await screen.update({ schedule: { id: 'current' } });
+  assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
 });
 
 test('tab focus updates the schedule clock without rendering the schedule header and calendar again', async t => {
@@ -573,12 +641,36 @@ test('the week title uses the visible final column and returns to Saturday when 
   assert.equal(header(), baseTitle);
 });
 
+test('week zoom shortcuts adjust row height within its limits and leave the day alone', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
+  const zoom = () => screen.tree.root.findByType('WeekGrid').props.zoom;
+  assert.equal(zoom(), 100);
+  assert.equal(await screen.shortcut('weekZoomIn'), true);
+  assert.equal(zoom(), 110);
+  for (let i = 0; i < 10; i++) await screen.shortcut('weekZoomIn');
+  assert.equal(zoom(), 200);
+  assert.equal(screen.tree.root.findByType('WeekEditBar').props.canZoomIn, false);
+  assert.equal(await screen.shortcut('weekZoomReset'), true);
+  assert.equal(zoom(), 100);
+  assert.equal(await screen.shortcut('weekZoomOut'), true);
+  assert.equal(zoom(), 90);
+  for (let i = 0; i < 4; i++) await screen.shortcut('weekZoomOut');
+  assert.equal(zoom(), 60);
+  assert.equal(screen.tree.root.findByType('WeekEditBar').props.canZoomOut, false);
+  await screen.shortcut('day');
+  for (const action of ['weekZoomIn', 'weekZoomOut', 'weekZoomReset']) assert.equal(await screen.shortcut(action), false);
+  await screen.shortcut('week');
+  assert.equal(zoom(), 60);
+});
+
 test('the Cycle shortcut selects all weeks when the schedule and layout support it', async t => {
   const screen = await mountSchedule(t, { schedule: { id: 'current', repeat: 2 } }, undefined,
     { placement: 'sidebar', windowClass: 'xlarge', width: 1760 });
   assert.equal(await screen.shortcut('cycle'), true);
   assert.equal(screen.tree.root.findByType('Header').props.viewSwitch.props.activeTab, 'cycle');
   assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 2);
+  await act(async () => screen.tree.root.findAllByType('WeekGrid')[1].props.onZoom(1));
+  assert.deepEqual(screen.tree.root.findAllByType('WeekGrid').map(grid => grid.props.zoom), [110, 110]);
   await screen.resize({ placement: 'sidebar', windowClass: 'large', width: 1300 });
   assert.equal(await screen.shortcut('cycle'), false);
   assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1);
@@ -627,6 +719,33 @@ test('class details open in a panel beside the week, docked only while day colum
   assert.equal(panel(), undefined);
 });
 
+test('all linked tasks use the same completion action in the week, phone sheet and day summary', async t => {
+  const tasks = Array.from({ length: 4 }, (_, index) => ({
+    id: String(index), text: `Task ${index}`, lessonRef: { lessonIndex: 2 }, fromLiveOwner: index === 1,
+  }));
+  const schedule = { id: 'study', liveCode: 'live', tasks: [...tasks, { id: 'other', lessonRef: { lessonIndex: 0 } }] };
+  const screen = await mountSchedule(t, { schedule, isPremium: true }, undefined, largeWindow);
+  const grid = screen.tree.root.findByType('WeekGrid').props;
+  const lesson = { index: 2, subjectId: 'math' };
+  const date = grid.grid.days[2].date;
+  await act(async () => grid.onLessonPress(date, lesson));
+  const viewer = () => screen.tree.root.findAllByType('Viewer').find(row => row.props.visible).props;
+  assert.equal(viewer().readOnly, true, 'following a schedule leaves class editing disabled');
+  assert.deepEqual(viewer().relatedTasks, tasks);
+  await act(async () => viewer().onToggleTask(tasks[3]));
+  await screen.resize({ placement: 'bottom', windowClass: 'compact', width: 390 });
+  assert.deepEqual(viewer().relatedTasks, tasks);
+  const day = screen.tree.root.findByType('Pager').props.renderDay(date, true, false, true);
+  assert.equal(day.props.getLessonTaskCount(lesson, date), tasks.length);
+  await act(async () => viewer().onToggleTask(tasks[1]));
+  await act(async () => viewer().onClose());
+  await screen.resize({ ...largeWindow, width: 1440 });
+  await screen.shortcut('day');
+  const summary = screen.tree.root.findByType('DaySummaryPanel').props;
+  await act(async () => summary.onToggleTask(tasks[0]));
+  assert.deepEqual(screen.taskToggles, [tasks[3], tasks[1], tasks[0]].map(task => ({ isPremium: true, scheduleId: 'study', task })));
+});
+
 test('details closed by another day keep the class they showed while they leave', async t => {
   // Each weekday has its own first class; the panel must not pick up the next day's one as it closes.
   const schedule = { id: 'current', dayLessons: { 3: ['math'], 4: ['physics'] } };
@@ -659,10 +778,170 @@ test('choosing a class to move opens the destination and scope form, and Escape 
 
   assert.equal(await screen.shortcut('close'), true, 'Escape cancels the move first');
   assert.equal(sheets().length, 0);
+  assert.equal(panel.props.visible, true, 'cancelling a move from the details returns there');
 });
 
 const largeWindow = { placement: 'sidebar', windowClass: 'large' };
 const changeBar = screen => screen.tree.root.findAllByType('LessonChangeBar')[0]?.props;
+
+test('a live editor can edit a single class without owner tools and loses the form on revocation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const live = { id: 'group', liveCode: 'LIVE', version: 1, sourceVersion: 10, schedule: [], repeat: 1 };
+  const screen = await mountSchedule(t, { schedule: live }, undefined, largeWindow);
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const editor = () => screen.tree.root.findAllByType('LiveEditor')[0]?.props;
+  const date = grid().grid.days[2].date;
+  for (const schedule of [live, { ...live, editAccess: 'editor', version: 0 }]) {
+    await screen.update({ schedule });
+    assert.equal(grid().onLessonEdit, undefined);
+    assert.equal(grid().onAddLesson, undefined);
+    assert.equal(await screen.shortcut('new'), false);
+    await screen.routeParams({ createRequest: 1 });
+    await screen.routeParams({});
+    assert.equal(editor(), undefined);
+  }
+  const authorized = { ...live, editAccess: 'editor' };
+  await screen.update({ schedule: authorized });
+  for (const name of ['onLessonDelete', 'onLessonMenu', 'onLessonDrop', 'onLessonSwap', 'onLessonResize', 'onLessonAdd']) {
+    assert.equal(grid()[name], undefined, name);
+  }
+  for (const name of ['undo', 'redo', 'copy', 'paste']) assert.equal(await screen.shortcut(name), false);
+  await act(async () => grid().onAddLesson(date, 2));
+  assert.equal(editor().draft.lesson.slotNumber, 2);
+  assert.equal(editor().draft.date, date);
+  await screen.update({ schedule: { ...authorized, sourceVersion: 11 } });
+  assert.equal(editor().draft.liveSchedule, authorized, 'the form retains the exact revision it opened on');
+  assert.equal(editor().schedule.sourceVersion, 11);
+  await screen.update({ schedule: live });
+  assert.equal(editor(), undefined);
+  assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
+
+  await screen.update({ schedule: authorized });
+  await act(async () => grid().onLessonEdit(date, { index: 2, subjectId: 'math' }));
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(editor().draft.lesson.index, 2);
+  await act(async () => editor().onClose());
+  await screen.resize({ placement: 'bottom', windowClass: 'compact', width: 390 });
+  const day = () => screen.tree.root.findByType('Pager').props.renderDay(date, true, false, true).props;
+  assert.equal(day().onRestoreDay, undefined);
+  assert.equal(typeof day().openEditor, 'function');
+  await act(async () => day().handleAddLesson());
+  assert.equal(editor().draft.lesson.index, null);
+  await screen.update({ schedule: live });
+  assert.equal(day().handleAddLesson, undefined);
+  assert.equal(day().openEditor, undefined);
+  assert.equal(editor(), undefined);
+});
+
+test('the open live week announces class changes, refreshes its inspector and closes deleted details', async t => {
+  const live = {
+    id: 'group', liveCode: 'LIVE', sourceVersion: 1, version: 1, schedule: [],
+    subjects: [{ id: 'math', name: 'Math' }], repeat: 1,
+  };
+  const screen = await mountSchedule(t, { schedule: live }, undefined, largeWindow);
+  const timing = t.mock.method(scheduleNative.Animated, 'timing');
+  assert.equal(changeBar(screen), undefined);
+  const change = (sourceVersion, lessons) => screen.update({ schedule: { ...live, sourceVersion,
+    schedule: [null, null, { week1: lessons }] } });
+  const math = { subjectId: 'math', startTime: '09:00', endTime: '09:45', room: '5' };
+  await change(2, [math]);
+  assert.equal(changeBar(screen).text, 'Заняття додано');
+  assert.match(changeBar(screen).note, /Math · .* · 09:00–09:45/);
+  assert.equal(changeBar(screen).style.bottom, 16);
+  assert.equal(timing.mock.calls.at(-1).arguments[1].useNativeDriver, true);
+  const grid = screen.tree.root.findByType('WeekGrid').props;
+  await act(async () => grid.onLessonPress(grid.grid.days[2].date, { subjectId: 'math', data: math, index: 0 }));
+  const panel = () => screen.tree.root.findAllByType('Viewer').find(row => row.props.presentation === 'panel').props;
+  assert.equal(panel().lesson.data.room, '5');
+  await change(3, [{ ...math, room: '8' }]);
+  assert.equal(panel().lesson.data.room, '8');
+  assert.equal(changeBar(screen).text, 'Заняття змінено');
+  assert.match(changeBar(screen).note, /ауд\. 8/);
+  await change(4, []);
+  assert.equal(panel().visible, false);
+  assert.equal(changeBar(screen).text, 'Заняття видалено');
+  assert.match(changeBar(screen).note, /Math/);
+  assert.equal(changeBar(screen).onUndo, undefined);
+  await screen.focus(false);
+  await change(5, [math]);
+  await screen.focus(true);
+  assert.equal(changeBar(screen), undefined, 'returning to the tab never replays an update');
+  await change(6, [math, math, math]);
+  assert.equal(changeBar(screen).text, 'Розклад оновлено');
+  await screen.update({ schedule: { ...live, id: 'other', sourceVersion: 7 } });
+  assert.equal(changeBar(screen), undefined);
+});
+
+test('live task notices ignore hydration, personal edits and hidden revisions, and honor reduced motion', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const listeners = new Set();
+  t.mock.method(scheduleNative.AppState, 'addEventListener', (_, callback) => {
+    listeners.add(callback);
+    return { remove: () => listeners.delete(callback) };
+  });
+  const state = value => act(async () => { for (const callback of [...listeners]) callback(value); });
+  const live = { id: 'group', liveCode: 'LIVE', sourceVersion: 1, version: 0, schedule: [] };
+  const screen = await mountSchedule(t, { schedule: live, lang: 'en' }, undefined, { reduceMotion: true });
+  const timing = t.mock.method(scheduleNative.Animated, 'timing');
+  const owner = { id: 'owner', text: 'Read chapter 2', fromLiveOwner: true };
+  const change = (sourceVersion, tasks) => screen.update({ schedule: { ...live, version: sourceVersion, sourceVersion, tasks } });
+  await change(2, [owner]);
+  await change(2, [{ ...owner, completed: true }, { id: 'mine', text: 'Personal' }]);
+  await change(3, [{ ...owner, updatedAt: 500 }]);
+  assert.equal(changeBar(screen), undefined);
+  await change(4, []);
+  assert.equal(changeBar(screen).text, 'The owner deleted a task');
+  assert.equal(changeBar(screen).note, owner.text);
+  assert.equal(timing.mock.calls.length, 0);
+  await act(async () => t.mock.timers.tick(3500));
+  await change(5, [owner]);
+  await act(async () => t.mock.timers.tick(2000));
+  assert.equal(changeBar(screen).text, 'The owner added a task', 'a new update replaces the old one and renews the timer');
+  await act(async () => t.mock.timers.tick(3000));
+  assert.equal(changeBar(screen), undefined);
+  await state('background');
+  await change(6, []);
+  await state('active');
+  assert.equal(changeBar(screen), undefined);
+  await change(7, [owner]);
+  assert.equal(changeBar(screen).note, owner.text);
+  await change(8, [{ ...owner, text: 'Read chapter 3' }]);
+  assert.equal(changeBar(screen).text, 'The owner updated a task');
+  assert.equal(changeBar(screen).note, 'Read chapter 3');
+  await screen.update({ schedule: { ...screen.data.schedule, sourceVersion: 9,
+    dateLessons: [{ date: '2026-11-23', lessons: [{ subjectId: 'math', startTime: '11:00' }] }] } });
+  assert.equal(changeBar(screen).text, 'Class added');
+  assert.match(changeBar(screen).note, /23.*11:00/);
+});
+
+test('cancelling a move from the week menu does not reopen an unrelated class', async t => {
+  const screen = await mountSchedule(t, {}, undefined, largeWindow);
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const date = grid().grid.days[2].date;
+  await act(async () => grid().onLessonPress(date, { index: 1, subjectId: 'math' }));
+  await screen.shortcut('close');
+  const lesson = { index: 2, subjectId: 'history' };
+  await act(async () => grid().onLessonMenu(date, lesson, {}));
+  const menu = screen.tree.root.findByType('ContextMenu').props;
+  await act(async () => { menu.onClose(); menu.items.find(item => item.key === 'move').onPress(); });
+  const move = screen.tree.root.findByType('MoveSheet').props;
+  assert.equal(move.draft.source.lesson, lesson);
+  await act(async () => move.onClose());
+  assert.equal(grid().selectedLesson, null);
+});
+
+test('a successful swap from class details closes the move and the old class', async t => {
+  const screen = await mountSchedule(t, {}, undefined, { ...largeWindow, confirms: true });
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const source = { date: grid().grid.days[0].date, lesson: { index: 0, subjectId: 'math', timeInfo: { start: '08:30', end: '09:15' } } };
+  const target = { date: grid().grid.days[1].date, lesson: { index: 1, subjectId: 'art', timeInfo: { start: '10:30', end: '11:15' } } };
+  await act(async () => grid().onLessonPress(source.date, source.lesson));
+  await act(async () => screen.tree.root.findByProps({ presentation: 'panel' }).props.onMove());
+  await act(async () => screen.tree.root.findByType('MoveSheet').props.onSwap(source, target));
+  assert.equal(screen.lessonSwaps.length, 1);
+  assert.equal(screen.tree.root.findAllByType('MoveSheet').length, 0);
+  assert.equal(grid().selectedLesson, null);
+});
 
 test('a dropped class moves at once, and the bar over the week changes its weeks or puts it back', async t => {
   for (const seriesWeeks of [[1], [1, 2]]) {
@@ -940,6 +1219,11 @@ test('a medium window offers the week when a five-day schedule still fits beside
     { placement: 'rail', windowClass: 'medium', width: 834 });
   assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1);
   assert.notEqual(screen.tree.root.findAllByType('Header')[0].props.viewSwitch, null);
+  await screen.resize({ placement: 'sidebar', windowClass: 'medium', width: 834 });
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 0);
+  assert.equal(screen.tree.root.findByType('Header').props.viewSwitch, null);
+  await screen.resize({ placement: 'rail', windowClass: 'medium', width: 834 });
+  assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1, 'the preferred view comes back when it fits');
 });
 
 test('lesson navigation safely ignores removed schedules and missing lesson slots', async t => {
@@ -952,7 +1236,7 @@ test('lesson navigation safely ignores removed schedules and missing lesson slot
   assert.equal(screen.selections.length, 0);
 });
 
-async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false } = {}) {
+async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false, supportsAppIcons = false } = {}) {
   const choose = t.mock.fn(async () => null);
   const filename = path.resolve(__dirname, '../src/navigation/TabNavigator.jsx');
   const data = { global: { theme: ['dark', 'cyan'], navigationStyle: 'classic' }, lang: 'uk', isLoading: false };
@@ -985,7 +1269,7 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     '../utils/studyBackground': require('../src/utils/studyBackground.js'),
     '../components/StudyBackground': { StudyBackdrop: 'StudyBackdrop' },
     '../components/snow/SnowScene': { default: 'SnowScene' },
-    '../context/StudyBackgroundContext': require('../src/context/StudyBackgroundContext.js'),
+    '../context/StudyBackgroundContext': { StudyBackgroundContext },
     'react-native': {
       View: 'View', TouchableOpacity: 'Button', Platform: { OS: platform },
       StyleSheet: { create: value => value }, PanResponder: { create: handlers => ({ panHandlers: { onMoveShouldSetResponder: handlers.onMoveShouldSetPanResponder } }) },
@@ -1030,13 +1314,16 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     '../config/layoutMetrics': layoutMetrics,
     '../utils/i18n': { t: key => key }, '../utils/haptics': { triggerHaptic() {} },
     '../utils/displayCornerRadius': { getDisplayCornerRadius: () => null },
-    '../services/appIconService': { supportsAppIcons: false },
+    '../services/appIconService': { supportsAppIcons },
     '../pages/Schedule/Schedule': 'Schedule',
     '../pages/Assistant/Assistant': { default: 'Assistant' },
     '../services/assistantDictation': { watchAssistantTab: (index, callback) => {
       environment.watch?.(index, callback);
     } },
     '../pages/Settings/SettingsLayer': { default: 'SettingsLayer' },
+    '../pages/Settings/components/preferences/LanguageSettings': { default: 'LanguageSettings' },
+    '../pages/Settings/components/preferences/NavigationSettings': { default: 'NavigationSettings' },
+    '../pages/Settings/components/preferences/GeneralSettings': { default: 'GeneralSettings' },
     '../hooks/useGuestSignIn': () => async () => {},
     '../layouts/SettingsPresentationContext': require('../src/layouts/SettingsPresentationContext.js'),
     '../pages/Schedule/components/NotificationInboxPanel': { __esModule: true, default: Inbox },
@@ -1054,7 +1341,9 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
     configFile: false, babelrc: false,
     plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
   }).code, filename);
-  const element = () => React.createElement(loaded.exports.default, { screenProps: { assistantPending: environment.assistantPending }, onNotificationsPopoverVisibilityChange });
+  const element = () => React.createElement(loaded.exports.default, {
+    screenProps: { assistantPending: environment.assistantPending }, onNotificationsPopoverVisibilityChange, starting: environment.starting,
+  });
   let tabs;
   await act(async () => { tabs = create(element()); });
   t.after(async () => act(async () => tabs.unmount()));
@@ -1289,7 +1578,7 @@ test('custom bars offer the same creation flow, including the active screen’s 
   assert.equal(bar(3).onCreate, undefined);
 });
 
-test('native AI lets iOS select the tab once and keeps the schedule chosen on entry', async t => {
+test('native AI lets iOS select the tab once and uses the global schedule despite pending results or task filters', async t => {
   const { tabs, update } = await mountNavigator(t, 'ios');
   await update({ navigationStyle: 'liquidGlass', assistantPending: { studio: 105 }, activeScheduleId: 'school', selectedIds: ['club'] });
   const ai = () => tabs.root.findAllByType('NativeTab').find(tab => tab.props.name === 'AssistantTab').props;
@@ -1303,32 +1592,33 @@ test('native AI lets iOS select the tab once and keeps the schedule chosen on en
   const listeners = () => ai().listeners({ navigation, route });
   const press = () => act(async () => listeners().tabPress({ data: { origin: 'native' } }));
   const entry = (current = route) => ai().children({ navigation, route: current }).props.tabParams;
-  const focus = name => tabs.root.findByType('NativeTabs').props.screenListeners({ route: { name } }).focus();
+  const focus = name => act(async () => tabs.root.findByType('NativeTabs').props.screenListeners({ route: { name } }).focus());
   await press();
-  focus('AssistantTab');
-  assert.deepEqual(entry(), { scheduleId: 'studio' });
+  await focus('AssistantTab');
+  assert.deepEqual(entry(), { scheduleId: undefined });
+  assert.deepEqual(ai().children({ navigation, route }).props.assistantPending, { studio: 105 });
   await update({ assistantPending: {} });
   navigation.isFocused = () => true;
   await press();
-  assert.equal(entry().scheduleId, 'studio', 'a repeated tap keeps the open chat');
+  assert.equal(entry().scheduleId, undefined, 'a repeated tap keeps the open chat');
   const createChat = t.mock.fn();
   await tabs.root.findByProps({ name: 'CreateTab' }).props.listeners({ navigation: {
     getState: () => ({ index: 0, routes: [route] }), navigate: createChat,
   } }).tabPress();
   const [target, params] = createChat.mock.calls[0].arguments;
   assert.equal(target, 'AssistantTab');
-  assert.equal(params.scheduleId, 'studio');
+  assert.equal(params.scheduleId, undefined);
   assert.equal(typeof params.createRequest, 'number');
   assert.equal(entry({ ...route, params: { scheduleId: 'office' } }), null, 'a new link overrides the tap while AI is open');
 
   await act(async () => listeners().blur());
   assert.equal(entry(), null, 'a link can supply its own schedule after leaving AI');
   navigation.isFocused = () => false;
-  focus('TasksTab');
+  await focus('TasksTab');
   await press();
-  assert.equal(entry().scheduleId, 'club');
+  assert.equal(entry().scheduleId, undefined, 'task filters cannot redirect the assistant');
   await act(async () => listeners().blur());
-  focus('ScheduleTab');
+  await focus('ScheduleTab');
   await press();
   assert.deepEqual(entry(), { scheduleId: undefined }, 'a regular tap ignores stale widget params');
   await act(async () => listeners().blur());
@@ -1370,11 +1660,14 @@ test('holding the native glass AI tab targets the open chat and never a stale wi
   hold();
   const [name, params] = navigation.navigate.mock.calls[1].arguments;
   assert.equal(name, 'AssistantTab');
-  assert.equal(params.scheduleId, 'studio');
+  assert.equal(params.scheduleId, undefined);
   assert.equal(typeof params.voiceRequest, 'number');
+  route.params = { scheduleId: 'office' };
+  hold();
+  assert.equal(navigation.navigate.mock.calls[2].arguments[1].scheduleId, 'office', 'an explicit chat stays active');
   await update({ accentPreview: 'red' });
   hold();
-  assert.equal(navigation.navigate.mock.callCount(), 2);
+  assert.equal(navigation.navigate.mock.callCount(), 3);
 });
 
 test('without AI the native bar retains three destinations and the create action', async t => {
@@ -1402,14 +1695,33 @@ test('native iOS prepares pending tasks in the background only once saved filter
   assert.equal(taskTab().props.options.tabBarBadgeStyle, undefined);
 });
 
-test('web registers the app icon picker without native launcher support', async t => {
-  for (const placement of ['bottom', 'sidebar']) {
-    const { tabs } = await mountNavigator(t, 'web', { placement });
+test('the app icon picker is restricted to supported native launchers', async t => {
+  for (const [platform, placement] of [
+    ['web', 'bottom'], ['web', 'rail'], ['web', 'sidebar'], ['ios', 'sidebar'], ['android', 'bottom'],
+  ]) {
+    const { tabs } = await mountNavigator(t, platform, { placement, supportsAppIcons: true });
     const Settings = tabs.root.findByProps({ name: 'SettingsTab' }).props.component;
     let settings;
     await act(async () => { settings = create(React.createElement(Settings)); });
     t.after(async () => act(async () => settings.unmount()));
-    assert.equal(typeof settings.root.findByProps({ name: 'AppIcon' }).props.getComponent, 'function');
+    const screens = settings.root.findAllByProps({ name: 'AppIcon' });
+    assert.equal(screens.length, platform === 'web' ? 0 : 1, `${platform} ${placement}`);
+    if (platform !== 'web') assert.equal(typeof screens[0].props.getComponent, 'function');
+  }
+});
+
+test('language and navigation links show the full General page when the window widens', async t => {
+  const { tabs, update } = await mountNavigator(t, 'web');
+  const Settings = tabs.root.findByProps({ name: 'SettingsTab' }).props.component;
+  let settings;
+  await act(async () => { settings = create(React.createElement(Settings)); });
+  t.after(async () => act(async () => settings.unmount()));
+  const page = name => settings.root.findByProps({ name }).props.getComponent();
+  for (const placement of ['bottom', 'rail', 'sidebar', 'bottom']) {
+    await update({ placement });
+    await act(async () => settings.update(React.createElement(Settings)));
+    assert.equal(page('Language'), placement === 'bottom' ? 'LanguageSettings' : page('General'));
+    assert.equal(page('Navigation'), placement === 'bottom' ? 'NavigationSettings' : page('General'));
   }
 });
 
@@ -1546,6 +1858,10 @@ test('one snowfall spans the main tabs and stays behind the desktop settings dia
     const { tabs, update } = await mountNavigator(t, platform, { placement });
     if (platform === 'ios') await update({ navigationStyle: 'liquidGlass' });
     const scene = tabs.root.findByType('SnowScene');
+    await update({ starting: true });
+    assert.equal(scene.props.reduceMotion, platform === 'web');
+    await update({ starting: false });
+    assert.equal(scene.props.reduceMotion, false);
     const navigator = scene.findByType(platform === 'ios' ? 'NativeTabs' : 'Tabs');
     assert.equal(scene.props.tab, 'ScheduleTab');
     assert.deepEqual([scene.props.left, scene.props.bottom], placement === 'sidebar' ? [layoutMetrics.SIDEBAR_WIDTH, 0] : [0, 80]);
@@ -1554,6 +1870,56 @@ test('one snowfall spans the main tabs and stays behind the desktop settings dia
       assert.equal(tabs.root.findByType('SnowScene'), scene);
       assert.equal(scene.props.tab, name === 'SettingsTab' && placement === 'sidebar' ? 'AssistantTab' : name);
     }
+  }
+});
+
+test('one Orbit landscape stays behind all four tabs and each tab can opt out', async t => {
+  const themes = require('../src/config/themes.js').default;
+  const screens = { ScheduleTab: 'schedule', TasksTab: 'tasks', AssistantTab: 'assistant', SettingsTab: 'settings' };
+  const routes = Object.keys(screens).map(name => ({ name, key: name }));
+  for (const platform of ['android', 'ios', 'web']) {
+    const { tabs, data, update } = await mountNavigator(t, platform);
+    data.global.theme = ['dark', 'dusk'];
+    await update({ colors: themes.getColors(...data.global.theme), navigationStyle: 'liquidGlass' });
+    const navigator = tabs.root.findByType(platform === 'ios' ? 'NativeTabs' : 'Tabs');
+    const layer = tabs.root.findByType('StudyBackdrop');
+    const layout = (route, children) => navigator.props.screenLayout({ route, children });
+    const focus = route => act(async () => navigator.props.screenListeners({ route }).focus());
+    assert.equal(tabs.root.findByType('NavigationTheme').props.value.colors.background, 'transparent');
+    for (const [index, route] of routes.entries()) {
+      await focus(route);
+      assert.equal(tabs.root.findByType('StudyBackdrop'), layer);
+      assert.deepEqual([layer.props.screen, layer.props.landscape], [screens[route.name], 'dusk']);
+      assert.equal(layout(route).props.value, true);
+      if (platform !== 'ios') {
+        const options = navigator.props.screenOptions({ route, navigation: { getState: () => ({ index, routes }) } });
+        assert.equal(transitionOf(options), 'bottom bar over photo');
+      }
+    }
+    const settingsRoute = routes.at(-1);
+    const Settings = tabs.root.findByProps({ name: settingsRoute.name }).props.component;
+    const overview = () => layout(settingsRoute, React.createElement(Settings, { route: settingsRoute, navigation: {} }));
+    let settings;
+    await act(async () => { settings = create(overview()); });
+    t.after(() => act(async () => settings.unmount()));
+    assert.equal(settings.root.findByType('SettingsLayer').props.seeThrough, true);
+    assert.equal(settings.root.findByProps({ name: 'SettingsOverview' }).props.options.contentStyle.backgroundColor, 'transparent');
+
+    data.global.appearance = { screenBackgrounds: { settings: { source: 'none' }, assistant: { source: 'none' } } };
+    await update({});
+    await act(async () => settings.update(overview()));
+    assert.equal(settings.root.findByType('SettingsLayer').props.seeThrough, false);
+    assert.equal(settings.root.findByProps({ name: 'SettingsOverview' }).props.options, undefined);
+    assert.deepEqual(routes.map(route => layout(route).props.value), [true, true, false, false]);
+    await focus(routes[0]);
+    data.global.theme = ['light', 'lagoon'];
+    await update({ colors: themes.getColors(...data.global.theme) });
+    assert.equal(tabs.root.findByType('StudyBackdrop'), layer);
+    assert.deepEqual([layer.props.screen, layer.props.landscape], ['schedule', 'lagoon']);
+    data.global.appearance = { screenBackgrounds: Object.fromEntries(Object.values(screens).map(name => [name, { source: 'none' }])) };
+    await update({});
+    assert.equal(tabs.root.findAllByType('StudyBackdrop').length, 0);
+    assert.equal(tabs.root.findByType('NavigationTheme').props.value.colors.background, '#111');
   }
 });
 
@@ -1683,22 +2049,24 @@ test('the AI tab opens dictation only on a long press and targets the current sc
   assert.equal(calls[1][1].scheduleId, 'widget');
 });
 
-test('AI opens the result from its badge and respects the task filter for both tap and dictation', async t => {
+test('AI passes pending results to chat while both tap and dictation follow the global schedule', async t => {
   const { tabs, update } = await mountNavigator(t);
   await update({ assistantPending: { studio: 2 }, activeScheduleId: 'school', selectedIds: ['evening', 'studio'] });
   const tab = tabs.root.findAllByType('Tab').find(node => node.props.name === 'AssistantTab').props;
   assert.equal(tab.options.tabBarBadge, 2);
   const navigation = { isFocused: () => false, navigate: t.mock.fn() };
-  const actions = tab.listeners({ route: {}, navigation });
+  const route = { params: { scheduleId: 'widget', voiceRequest: 123, createRequest: 456 } };
+  const actions = tab.listeners({ route, navigation });
+  assert.deepEqual(tab.children({ route, navigation }).props.assistantPending, { studio: 2 });
   const event = { preventDefault: t.mock.fn() };
   actions.tabPress(event);
   assert.equal(event.preventDefault.mock.callCount(), 1);
-  assert.deepEqual(navigation.navigate.mock.calls[0].arguments, ['AssistantTab', { scheduleId: 'studio', voiceRequest: undefined }]);
+  assert.deepEqual(navigation.navigate.mock.calls[0].arguments, ['AssistantTab', {}]);
   actions.tabLongPress();
   assert.equal(navigation.navigate.mock.calls[1].arguments[1].scheduleId, undefined);
-  tabs.root.findByType('Tabs').props.screenListeners({ route: { name: 'TasksTab' } }).focus();
+  await act(async () => tabs.root.findByType('Tabs').props.screenListeners({ route: { name: 'TasksTab' } }).focus());
   actions.tabPress(event);
   actions.tabLongPress();
-  assert.equal(navigation.navigate.mock.calls[2].arguments[1].scheduleId, 'evening');
-  assert.equal(navigation.navigate.mock.calls[3].arguments[1].scheduleId, 'evening');
+  assert.deepEqual(navigation.navigate.mock.calls[2].arguments, ['AssistantTab', {}]);
+  assert.equal(navigation.navigate.mock.calls[3].arguments[1].scheduleId, undefined);
 });

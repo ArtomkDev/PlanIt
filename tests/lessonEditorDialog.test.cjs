@@ -285,10 +285,10 @@ test('finishing a slot time uses the shared large primary button and returns to 
   assert.ok(tree.root.findByType('MainForm'));
 });
 
-test('color and gradient settings stay at full height on a phone until returning to the main form', async t => {
+test('the phone stays at full height across the main form, colors, gradients and icons', async t => {
   const tree = await mountEditor(t, { os: 'ios', windowClass: 'compact', supportsWideLayout: false });
   const snapPoints = () => tree.root.findByType('Sheet').props.snapPoints;
-  assert.deepEqual(snapPoints(), ['62%', '100%']);
+  assert.deepEqual(snapPoints(), ['100%']);
   await act(async () => tree.root.findByType('MainForm').props.onEditSubjectColor());
   assert.deepEqual(snapPoints(), ['100%']);
   await act(async () => tree.root.findByType('ColorForm').props.onAddGradient());
@@ -299,5 +299,11 @@ test('color and gradient settings stay at full height on a phone until returning
   assert.deepEqual(snapPoints(), ['100%']);
   await press(byLabel(tree.root, tr('common.back')));
   assert.ok(tree.root.findByType('MainForm'));
-  assert.deepEqual(snapPoints(), ['62%', '100%']);
+  assert.deepEqual(snapPoints(), ['100%']);
+  await act(async () => tree.root.findByType('MainForm').props.setActivePicker('icon'));
+  assert.equal(tree.root.findByType('PickerForm').props.layout, 'grid');
+  assert.deepEqual(snapPoints(), ['100%']);
+  await act(async () => tree.root.findByType('PickerForm').props.onSave('physics'));
+  assert.equal(tree.root.findByType('MainForm').props.currentSubject.icon, 'physics');
+  assert.deepEqual(snapPoints(), ['100%']);
 });

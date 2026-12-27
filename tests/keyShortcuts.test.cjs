@@ -3,6 +3,10 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
+const React = require('react');
+const { act, create } = require('react-test-renderer');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function load(relative, mocks) {
   const filename = path.resolve(__dirname, '..', relative);
@@ -20,12 +24,13 @@ function load(relative, mocks) {
 }
 
 const keyBindings = load('src/config/keyBindings.js', {});
+const keyShortcuts = load('src/utils/keyShortcuts.js', { '../config/keyBindings': keyBindings });
 const {
-  findKeyBindingConflict, getEventChord, isReservedShortcut, keepsOwnKeys, matchShortcut, resolveKeyBindings, splitShortcut,
+  findKeyBindingConflicts, getEventChord, isReservedShortcut, keepsOwnKeys, matchShortcut, resolveKeyBindings, splitShortcut,
   toAriaKeyShortcuts,
-} = load('src/utils/keyShortcuts.js', { '../config/keyBindings': keyBindings });
+} = keyShortcuts;
 const { getTipPosition } = load('src/components/ui/HoverTip.web.jsx', {
-  react: require('react'),
+  react: React,
   'react-dom': { createPortal: node => node },
   'react-native': { StyleSheet: { create: styles => styles }, Text: 'Text', View: 'View' },
   '../../config/motion': { cssTransition: () => '' },
@@ -107,13 +112,56 @@ test('a sequence waits for its next step, and a step that continues nothing runs
 
 test('keys clash where both actions work, and a first step clashes with the sequence it starts', () => {
   const bindings = resolveKeyBindings();
-  assert.equal(findKeyBindingConflict(bindings, 'today', 'W'), 'viewWeek');
-  assert.equal(findKeyBindingConflict(bindings, 'newTask', 'T'), null, 'tasks and schedule are never shown together');
-  assert.equal(findKeyBindingConflict(bindings, 'newTask', 'Ctrl+,'), 'openSettings', 'app actions work on every tab');
-  assert.equal(findKeyBindingConflict(bindings, 'today', 'G'), 'goSchedule');
-  assert.equal(findKeyBindingConflict(bindings, 'goSchedule', 'T X'), 'today');
-  assert.equal(findKeyBindingConflict(bindings, 'today', 'T'), null, 'its own keys');
-  assert.equal(findKeyBindingConflict(bindings, 'today', 'Ctrl+Alt+T'), null);
+  const conflicts = (id, keys) => findKeyBindingConflicts(bindings, id, keys).map(action => action.id);
+  assert.deepEqual(conflicts('today', 'W'), ['viewWeek']);
+  assert.deepEqual(conflicts('newTask', 'T'), [], 'tasks and schedule are never shown together');
+  assert.deepEqual(conflicts('newTask', 'Ctrl+,'), ['openSettings'], 'app actions work on every tab');
+  assert.deepEqual(conflicts('today', 'G'), ['goSchedule', 'goTasks']);
+  assert.deepEqual(conflicts('openSettings', 'N'), ['newClass', 'newTask']);
+  assert.deepEqual(conflicts('goSchedule', 'T X'), ['today']);
+  assert.deepEqual(conflicts('today', 'T'), [], 'its own keys');
+  assert.deepEqual(conflicts('today', 'Ctrl+Alt+T'), []);
+});
+
+test('restoring an app shortcut names all affected actions and only clears them together after confirmation', async t => {
+  const bindings = resolveKeyBindings({ goSchedule: 'Y', newClass: 'G S', newTask: 'G S', today: 'A' });
+  let confirmed = false;
+  const confirm = t.mock.fn(async () => confirmed);
+  const saves = [];
+  const Screen = load('src/pages/Settings/components/preferences/KeyboardShortcutsSettings.jsx', {
+    react: React,
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: styles => styles } },
+    'phosphor-react-native': { ArrowCounterClockwise: 'Reset', X: 'Clear' },
+    '../../../../layouts/SettingsScreenLayout': 'Layout',
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/AppButton': 'AppButton',
+    '../../../../components/ui/IconButton': 'IconButton',
+    '../../../../components/ui/HoverTip': { KeyCaps: 'KeyCaps' },
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm }) },
+    '../../../../context/KeyBindingsContext': { useKeyBindings: () => bindings },
+    '../../../../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'en' }),
+      useScheduleActions: () => ({ setGlobalDraft: update => saves.push(update({}).keyBindings) }),
+    },
+    '../../../../config/keyBindings': keyBindings,
+    '../../../../config/themes': { getColors: () => ({}) },
+    '../../../../config/uiTokens': { CONTROL_HEIGHT: {}, RADIUS: {}, SPACE: {}, TYPE: {} },
+    '../../../../utils/keyShortcuts': keyShortcuts,
+    '../../../../utils/i18n': require('../src/utils/i18n.js'),
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  t.after(() => act(async () => tree.unmount()));
+  const reset = tree.root.findByProps({ accessibilityLabel: 'Restore default keys for “Go to schedule”' });
+  await act(async () => reset.props.onPress());
+  const [prompt] = confirm.mock.calls[0].arguments;
+  assert.equal(prompt.title, 'Reassign G S?');
+  assert.equal(prompt.message, 'These actions will lose their shortcuts\nAdd class\nAdd task');
+  assert.deepEqual(saves, []);
+  confirmed = true;
+  await act(async () => reset.props.onPress());
+  assert.deepEqual(saves, [{ today: 'A', newClass: null, newTask: null }]);
+  assert.equal(matchShortcut(entriesOf(resolveKeyBindings(saves[0])), 'S', 'G').action, 'goSchedule');
 });
 
 test('keys the browser or the page needs cannot be assigned', () => {

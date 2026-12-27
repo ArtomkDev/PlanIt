@@ -1,38 +1,62 @@
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Development builds only: callers load this module behind `__DEV__`, so release bundles never include it.
 const STORAGE_KEY = 'planit.dev.screenshotMode';
-// The minutes left the first lesson of every day shows while the demo is on.
-const DEMO_TIME_LEFT = 28;
+const defaults = { adsHidden: false, activeLesson: false, frozenAt: null, language: null };
 const listeners = new Set();
-let flags = { adsHidden: false, activeLesson: false };
+let flags = defaults;
 
-const notify = () => listeners.forEach((listener) => listener());
+export const CONTENT_DATE = new Date(2026, 9, 26, 9, 22).getTime();
 
-AsyncStorage.getItem(STORAGE_KEY)
-  .then((stored) => {
-    if (!stored) return;
-    flags = { ...flags, ...JSON.parse(stored) };
-    notify();
-  })
-  .catch(() => {});
+function normalize(options) {
+  const frozenAt = Number.isSafeInteger(options?.frozenAt) && Number.isFinite(new Date(options.frozenAt).getTime())
+    ? options.frozenAt : null;
+  return {
+    adsHidden: options?.adsHidden === true,
+    activeLesson: frozenAt == null && options?.activeLesson === true,
+    frozenAt,
+    language: ['en', 'uk'].includes(options?.language) ? options.language : null,
+  };
+}
 
-const subscribe = (listener) => {
+const notify = () => listeners.forEach(listener => listener());
+const subscribe = listener => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
 
-const getSnapshot = () => flags;
+AsyncStorage.getItem(STORAGE_KEY)
+  .then(stored => {
+    if (!stored || flags !== defaults) return;
+    flags = normalize(JSON.parse(stored));
+    notify();
+  })
+  .catch(() => console.warn('Could not restore dev screenshot settings.'));
 
-export function setScreenshotFlag(name, value) {
-  flags = { ...flags, [name]: value };
+export function setScreenshotOptions(options) {
+  flags = normalize({ ...flags, ...options });
   notify();
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(flags)).catch(() => {});
+  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(flags))
+    .catch(() => console.warn('Could not save dev screenshot settings.'));
 }
 
+export function selectContentLanguage(language) {
+  setScreenshotOptions({
+    language,
+    frozenAt: flags.language ? flags.frozenAt : flags.frozenAt ?? CONTENT_DATE,
+    adsHidden: flags.language ? flags.adsHidden : true,
+  });
+}
+
+export const resetScreenshotOptions = () => setScreenshotOptions(defaults);
+
+const getSnapshot = () => flags;
+const getClock = () => flags.frozenAt;
+const getAdsHidden = () => flags.adsHidden;
+const getLessonTimeLeft = () => flags.activeLesson ? 28 : null;
+
+export const plannerNow = () => flags.frozenAt ?? Date.now();
+export const usePlannerClock = () => useSyncExternalStore(subscribe, getClock, getClock);
 export const useScreenshotFlags = () => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-
-export const useDevAdsHidden = () => useScreenshotFlags().adsHidden;
-
-export const useDevActiveLessonTimeLeft = () => (useScreenshotFlags().activeLesson ? DEMO_TIME_LEFT : null);
+export const useDevAdsHidden = () => useSyncExternalStore(subscribe, getAdsHidden, getAdsHidden);
+export const useDevActiveLessonTimeLeft = () => useSyncExternalStore(subscribe, getLessonTimeLeft, getLessonTimeLeft);

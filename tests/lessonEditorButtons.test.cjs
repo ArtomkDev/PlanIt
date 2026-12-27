@@ -43,6 +43,7 @@ function createMocks(haptics = []) {
   return {
     'react-native': {
       Modal: 'Modal', View: 'View', Text: 'Text', TextInput: 'Input', Pressable: 'Button', TouchableOpacity: 'Button',
+      useWindowDimensions: () => ({ fontScale: 1 }),
       KeyboardAvoidingView: 'Keyboard', Platform: { OS: 'ios' }, PanResponder: { create: () => ({ panHandlers: {} }) },
       StyleSheet: { create: styles => styles, hairlineWidth: 1 },
     },
@@ -388,7 +389,7 @@ test('iOS people and materials groups use settings rows with the open haptic; th
   await press(addTeacher); await press(addLink);
   assert.deepEqual(opened, [['teacher', 0], ['link', 0]]);
   assert.deepEqual(haptics, ['open', 'open']);
-  await press(byLabel(root, tr('schedule.lesson_editor.choose_time', { number: 1, start: '09:00', end: '10:00' })));
+  await press(byLabel(root, [tr('schedule.lesson_editor.choose_time'), tr('schedule.lesson_editor.slot_number', { number: 1 }), '09:00 – 10:00'].join(', ')));
   assertIconButton(byLabel(root, tr('schedule.lesson_editor.slot_edit', { number: 1 })), { icon: 'PencilSimple' });
 });
 
@@ -498,7 +499,6 @@ test('the latest subject reminder choice wins while notification permission is p
       enableNotifications: () => new Promise(resolve => { resolvePermission = resolve; }),
     }),
   });
-  await press(byLabel(root, tr('schedule.lesson_editor.additional_details')));
   const reminder = () => buttons(root).find(node => node.props.accessibilityLabel?.startsWith(tr('schedule.reminders.mode') + ','));
   assert.match(reminder().props.accessibilityLabel, /За замовчуванням \(за 12 хв\)/);
   assert.equal(reminder().props.accessibilityState.expanded, false);
@@ -681,6 +681,9 @@ test('patterns support two independent fills, gestures, saved copies and switchi
   await act(async () => slider('angle').onValueChange(40));
   await press(byLabel(root, 'Поміняти заливки місцями'));
   await switchTo(1, 'position');
+  const preview = root.findByProps({ testID: 'pattern-preview' });
+  await act(async () => preview.props.onLayout({ nativeEvent: { layout: { width: 320, height: 92 } } }));
+  assert.match(preview.findByType('Path').props.transform, /^translate\(160 46\)/);
   const [pan, pinch, rotate] = root.findByType('Gestures').props.gesture;
   await act(async () => {
     pan.begin(); pan.update({ translationX: -42, translationY: 38, numberOfPointers: 1 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,8 +13,9 @@ import { getFittedSheetSnapPoints, getSafeBottomPadding, getSheetUsableHeight, S
 import { CONTROL_HEIGHT, SHADOW, SPACE, SURFACE, TYPE } from '../../../../config/uiTokens';
 import { useBottomSheetPresentation } from '../../../../context/BottomSheetPresentationContext';
 import { useScheduleData, useScheduleSync } from '../../../../context/ScheduleProvider';
+import useAiQuota from '../../../../hooks/useAiQuota';
 import useAppTheme from '../../../../hooks/useAppTheme';
-import { COMMAND_LIMITS, requestTaskAssistant, taskAssistantEnabled } from '../../../../services/taskAssistantService';
+import { assistantQuota, COMMAND_LIMITS, taskAssistantEnabled } from '../../../../services/taskAssistantService';
 import { t } from '../../../../utils/i18n';
 import { useAccountAccess } from '../../AccountAccessContext';
 
@@ -67,24 +68,11 @@ export default function OrbitIconSheet({ icon, ...props }) {
   const { user } = useScheduleData();
   const { isOnline } = useScheduleSync();
   const uid = user?.emailVerified ? user.uid : null;
-  const [verified, setVerified] = useState(null);
-
-  useEffect(() => {
-    if (!taskAssistantEnabled || !uid || !isOnline) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    requestTaskAssistant(uid, controller.signal).then(({ quota }) => {
-      if (!controller.signal.aborted) setVerified({ uid, limits: quota.limits ?? COMMAND_LIMITS });
-    }).catch(() => {
-      // A quota check can fail offline. The reset periods still apply without exact counts.
-      if (!controller.signal.aborted) setVerified(null);
-    }).finally(() => clearTimeout(timer));
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [uid, isOnline]);
+  const { isPremium } = useAccountAccess();
+  const { quota } = useAiQuota(assistantQuota, { owner: uid, enabled: taskAssistantEnabled, isPremium, isOnline });
 
   if (!icon) return null;
-  let limits = COMMAND_LIMITS;
-  if (uid) limits = verified?.uid === uid ? verified.limits : null;
+  const limits = !uid || quota ? quota?.limits ?? COMMAND_LIMITS : null;
   return <OrbitOffer key={uid} icon={icon} initialLimits={limits} {...props} />;
 }
 

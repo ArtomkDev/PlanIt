@@ -9,9 +9,8 @@ import useWindowClass from '../../hooks/useWindowClass';
 import { useIsAppDialogVisible } from '../../context/AppDialogContext';
 import { useAttachmentImagePreview } from '../../context/AttachmentImagePreviewContext';
 import { useBottomSheetPresentation } from '../../context/BottomSheetPresentationContext';
-import { isSettingsDialog, SETTINGS_PARENT_SECTIONS, SettingsPresentationContext } from '../../layouts/SettingsPresentationContext';
+import { getSettingsLayerRoute, isSettingsDialog, SETTINGS_PARENT_SECTIONS, SettingsPresentationContext } from '../../layouts/SettingsPresentationContext';
 import { CURVES, DURATION, EXIT_DURATION } from '../../config/motion';
-import { ULTRA_WIDE_SETTINGS_CONTENT_MAX_WIDTH } from '../../config/layoutMetrics';
 import { RADIUS, SPACE, TYPE } from '../../config/uiTokens';
 import CloseButton from '../../components/ui/CloseButton';
 import AppButton from "../../components/ui/AppButton";
@@ -26,8 +25,6 @@ import SettingsLayerHost from './SettingsLayerHost';
 import useSettingsSections from './useSettingsSections';
 import { useAccountAccess } from './AccountAccessContext';
 
-// Old links to the language and sidebar pages still open; the menu marks General, which now holds both.
-const LAYER_SECTION_ALIASES = Object.freeze({ Language: 'General', Navigation: 'General' });
 const MENU_MAX_WIDTH = 264;
 
 export default function SettingsLayer({ children, navigation, route, screenProps, themeColors, embedded, seeThrough, lang }) {
@@ -94,18 +91,15 @@ export default function SettingsLayer({ children, navigation, route, screenProps
     };
   }, [registerLeaveGuard, warnUnsavedChanges]);
   const dialog = isSettingsDialog(embedded, windowClass);
-  const contentMaxWidth = dialog && Platform.OS === 'web' && active === 'AppIcon'
-    ? ULTRA_WIDE_SETTINGS_CONTENT_MAX_WIDTH : undefined;
   const presentation = useMemo(() => ({
     embedded,
     dialog,
-    contentMaxWidth,
     split: embedded && (windowClass === 'large' || windowClass === 'xlarge'),
     extraWide: embedded && windowClass === 'xlarge',
     registerLeaveGuard,
     registerUnsavedChanges,
     warnUnsavedChanges,
-  }), [dialog, embedded, contentMaxWidth, windowClass, registerLeaveGuard, registerUnsavedChanges, warnUnsavedChanges]);
+  }), [dialog, embedded, windowClass, registerLeaveGuard, registerUnsavedChanges, warnUnsavedChanges]);
 
   const close = useCallback(async () => {
     if (leaveGuard.current && !(await leaveGuard.current())) return;
@@ -121,7 +115,6 @@ export default function SettingsLayer({ children, navigation, route, screenProps
     <DialogCard
       as={Animated.View} wide={dialog} surface={dialog} modal={dialog} dataSet={dialog ? { planitSettings: 'true' } : undefined}
       style={[styles.layer, !seeThrough && { backgroundColor: themeColors.backgroundColor },
-        contentMaxWidth && { maxWidth: MENU_MAX_WIDTH + contentMaxWidth },
         dialog ? [{ borderColor: themeColors.borderColor }, getDialogMotionStyle(progress, reduceMotion)] : styles.fullPage]}
     >
       {embedded && <SettingsMenu navigation={navigation} active={active} screenProps={screenProps} leaveGuard={leaveGuard}
@@ -162,11 +155,12 @@ function SettingsMenu({ navigation, active, screenProps, leaveGuard, onClose: cl
   const { isImagePreviewOpen } = useAttachmentImagePreview();
   const appDialogVisible = useIsAppDialogVisible();
   const closeRef = useRef(null);
-  const activeSection = LAYER_SECTION_ALIASES[active] || SETTINGS_PARENT_SECTIONS[active] || active;
+  const page = getSettingsLayerRoute(active);
+  const activeSection = SETTINGS_PARENT_SECTIONS[page] || page;
   const accountFormOpen = activeSection === 'AccountSettings' && active !== activeSection;
 
   const selectItem = async (item) => {
-    if (item.screen === active && item.screen !== 'ScheduleEditorScreen') return;
+    if (item.screen === page && item.screen !== 'ScheduleEditorScreen') return;
     if ((!item.action || item.leavesSettings) && leaveGuard.current && !(await leaveGuard.current())) return;
     if (item.action) return item.action();
     navigation.navigate('SettingsTab', { screen: item.screen, params: item.params, initial: false, pop: true });

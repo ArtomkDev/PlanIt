@@ -1,0 +1,26 @@
+{
+  "privacy": {
+    "slug": "privacy",
+    "version": "2.19"
+  },
+  "terms": {
+    "slug": "terms",
+    "version": "2.18"
+  },
+  "cookies": {
+    "slug": "cookies",
+    "version": "1.10"
+  },
+  "delete": {
+    "slug": "delete",
+    "version": "2.9"
+  },
+  "licenses": {
+    "slug": "licenses",
+    "version": "1.8"
+  },
+  "provider": {
+    "slug": "provider",
+    "version": "1.0"
+  }
+}

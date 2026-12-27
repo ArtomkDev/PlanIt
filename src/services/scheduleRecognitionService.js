@@ -140,11 +140,15 @@ async function submit(payload, guest, signal) {
   const user = auth.currentUser;
   if (!guest && !user) throw new Error('verification');
   const headers = { 'Content-Type': 'application/json' };
-  const installation = await getInstallation();
+  let installation;
   try {
     const { getRecognitionToken } = require('./recognitionAppCheck');
-    headers['X-Firebase-AppCheck'] = await getRecognitionToken();
-    if (!guest) headers.Authorization = 'Bearer ' + await user.getIdToken();
+    const [device, verification, token] = await Promise.all([
+      getInstallation(), getRecognitionToken(), !guest && user.getIdToken(),
+    ]);
+    installation = device;
+    headers['X-Firebase-AppCheck'] = verification;
+    if (!guest) headers.Authorization = 'Bearer ' + token;
   } catch {
     throw new Error('verification');
   }
@@ -155,6 +159,7 @@ async function submit(payload, guest, signal) {
   if (!guest && user !== auth.currentUser) throw new Error('verification');
   if (response.status === 413) throw new Error('size');
   const data = await response.json();
+  if (signal.aborted || (!guest && user !== auth.currentUser)) throw new Error('verification');
   if (!response.ok) {
     const code = response.status === 429 ? 'limit' : data.error;
     throw Object.assign(new Error(code), { quota: data.quota });
@@ -162,7 +167,8 @@ async function submit(payload, guest, signal) {
   return data;
 }
 
-export async function getRecognitionQuota(guest, signal) {
+export async function getRecognitionQuota(guest, signal, uid) {
+  if (!guest && auth.currentUser?.uid !== uid) throw new Error('verification');
   const { quota } = await submit({ action: 'quota' }, guest, signal);
   if (!quota) throw new Error('unavailable');
   return quota;

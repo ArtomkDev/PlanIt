@@ -85,6 +85,7 @@ test('startup mounts header and pager only after hydration, already on the chose
   const s = fixture();
   s.schedule[0].week2 = [lesson];
   let state = { isLoading: true, isDevicePrefsReady: false, schedule: null, global: {} };
+  let fixedTime = null;
   const seen = [], listeners = new Set();
   class AnimatedValue {
     constructor(value) { this.value = value; }
@@ -133,8 +134,10 @@ test('startup mounts header and pager only after hydration, already on the chose
     '../../context/AppDialogContext': { useAppDialog: () => ({}) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async () => false },
     '../../hooks/useTaskActions': { __esModule: true, default: () => ({}) },
+    '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: false }) },
     '../../config/themes': { __esModule: true, default: { getColors: () => ({}) } },
     '../../utils/scheduleTime': time,
+    '../../utils/plannerClock': { plannerNow: () => fixedTime ?? +new Date(), usePlannerClock: () => fixedTime },
     '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
     '../../utils/taskLessonLinking': {
       normalizeLessonRef: ref => ref,
@@ -192,6 +195,16 @@ test('startup mounts header and pager only after hydration, already on the chose
   await setAppState('background');
   await setAppState('active');
   assert.equal(+tree.root.findByType('Pager').props.date, +date(28), 'the next resume selects the day again');
+  fixedTime = +new Date(2026, 9, 26, 18);
+  await act(async () => tree.update(React.createElement(Schedule)));
+  assert.equal(+tree.root.findByType('Pager').props.date, +new Date(2026, 9, 26), 'a fixed date stays selected after classes end');
+  assert.equal(tree.root.findByType('Header').props.showsToday, true);
+  await act(async () => tree.root.findByType('Pager').props.onDateChange(date(29)));
+  await act(async () => tree.root.findByType('Header').props.onTodayPress());
+  assert.equal(+tree.root.findByType('Pager').props.date, +new Date(2026, 9, 26));
+  fixedTime = null;
+  await act(async () => tree.update(React.createElement(Schedule)));
+  assert.equal(+tree.root.findByType('Pager').props.date, +date(28), 'restoring the device clock resumes next-class selection');
   state = { ...state, global: { autoSelectLessonDay: false } };
   await act(async () => tree.update(React.createElement(Schedule)));
   await act(async () => tree.root.findByType('Pager').props.onDateChange(date(29)));

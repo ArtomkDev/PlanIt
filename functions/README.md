@@ -871,11 +871,13 @@ intact. This protection does not extend to privileged database operators.
   private target profile retains the last 20 changes. Only the five most recent are shown.
   Deleting the account retires its ID and removes that profile.
 - Manual Orbit grants the same features without a purchase, including
-  ad removal on Android. Set a term of 1–36,500 days from
-  the current server time, extend an active term up to this horizon, grant
-  lifetime status or revoke it. Each day is 24 hours. Expired status is
-  ignored at read time. Only `entitlements.manualPremiumUntil` is changed.
-  Revoking it preserves paid terms, trials, recognition usage and independent recognition grants.
+  ad removal on Android. Set or extend a term up to 36,500 days of 24 hours each.
+  The term begins immediately unless a paid subscription is active. In that case
+  `manualStartedAt` tracks the paid expiry and `entitlements.manualPremiumUntil`
+  includes the remaining grant. Renewals move both dates forward. An early
+  refund releases the remaining time when paid access ends. Lifetime access
+  begins immediately. Granting or revoking Orbit leaves store billing, trials,
+  recognition usage and independent recognition grants unchanged.
 - Unlimited recognition and an optional temporary increase of 1–10 attempts
   per daily window apply to account and installation limits. The increase
   expires after 24 hours. Revoking either benefit preserves usage.

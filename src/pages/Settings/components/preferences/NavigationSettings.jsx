@@ -8,7 +8,6 @@ import AppGlass from '../../../../components/ui/AppGlass';
 import AppSwitch from '../../../../components/ui/AppSwitch';
 import SectionLabel from '../../../../components/ui/SectionLabel';
 import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../../context/ScheduleProvider';
-import { useSettingsPresentation } from '../../../../layouts/SettingsPresentationContext';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { taskAssistantEnabled } from '../../../../config/scheduleRecognition';
@@ -217,19 +216,6 @@ function NavigationPreview({ variant, showLabels, compact, themeColors, mode, la
   );
 }
 
-export default function NavigationSettings() {
-  const { embedded } = useSettingsPresentation();
-  return embedded ? <SidebarPreferences /> : <BottomBarPreferences />;
-}
-
-function SidebarPreferences() {
-  return (
-    <SettingsScreenLayout contentContainerStyle={styles.container}>
-      <SidebarOptions />
-    </SettingsScreenLayout>
-  );
-}
-
 export function SidebarOptions() {
   const { global, lang } = useScheduleData();
   const { sidebarPreference, setSidebarPreference } = useScheduleLayout();
@@ -246,7 +232,7 @@ export function SidebarOptions() {
   );
 }
 
-function BottomBarPreferences() {
+export default function NavigationSettings() {
   const navigation = useNavigation();
   const { global, lang } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();

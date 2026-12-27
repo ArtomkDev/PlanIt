@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { DURATION, motionDuration } from '../config/motion';
-import { useScheduleData } from '../context/ScheduleProvider';
+import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
 import useReducedMotionPreference from '../hooks/useReducedMotionPreference';
 import { peekStudyBackground, readStudyBackground } from '../services/studyBackground';
 import { resolveStudyBackground } from '../utils/studyBackground';
+import ThemeLandscape from './ThemeLandscape';
 
 // The decoded image stays in expo-image's memory cache, so a page that shows the same photo draws it in its first frame.
 export function StudyBackgroundImage({ uri, opacity, saturation = 1 }) {
@@ -15,26 +16,35 @@ export function StudyBackgroundImage({ uri, opacity, saturation = 1 }) {
   </View>;
 }
 
+export function StudyLandscape({ name, opacity, saturation = 1 }) {
+  const { orbitAnimations } = useScheduleLayout();
+  const style = useMemo(() => [{ opacity }, saturation !== 1 && { filter: `saturate(${saturation})` }],
+    [opacity, saturation]);
+  return <ThemeLandscape name={name} animate={orbitAnimations} style={style} />;
+}
+
 // Undefined while the photo is being read, null when the slot has none.
 function useStoredBackground(slot) {
   const { user } = useScheduleData();
   const uid = user?.uid;
   const uri = slot ? peekStudyBackground(uid, slot) : null;
   // Reading fills the shared cache; the state only renders the result.
-  const [, setRead] = useState(null);
+  const [read, setRead] = useState(null);
   useEffect(() => {
     if (uri !== undefined) return undefined;
     let active = true;
-    readStudyBackground(uid, slot).then(value => { if (active) setRead(value); }, () => {});
+    const finish = () => { if (active) setRead({ uid, slot }); };
+    readStudyBackground(uid, slot).then(finish, finish);
     return () => { active = false; };
   }, [uid, slot, uri]);
-  return uri;
+  return uri === undefined && read?.uid === uid && read?.slot === slot ? null : uri;
 }
 
-// A page that slides over another carries its own copy of the photo.
-export default function StudyBackground({ slot, opacity, saturation }) {
+// A page that slides over another carries its own copy of the background.
+export default function StudyBackground({ slot, landscape, opacity, saturation }) {
   const uri = useStoredBackground(slot);
-  return uri ? <StudyBackgroundImage uri={uri} opacity={opacity} saturation={saturation} /> : null;
+  if (uri) return <StudyBackgroundImage uri={uri} opacity={opacity} saturation={saturation} />;
+  return uri === null && landscape ? <StudyLandscape name={landscape} opacity={opacity} saturation={saturation} /> : null;
 }
 
 let nextLayerKey = 0;
@@ -53,36 +63,38 @@ function BackdropLayer({ layer, duration, onHidden }) {
     Animated.timing(look, { toValue: layer.opacity, duration, useNativeDriver }).start();
   }, [layer.opacity]);
   return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
-    <StudyBackgroundImage uri={layer.uri} opacity={1} saturation={layer.saturation} />
+    {layer.uri
+      ? <StudyBackgroundImage uri={layer.uri} opacity={1} saturation={layer.saturation} />
+      : <StudyLandscape name={layer.landscape} opacity={1} saturation={layer.saturation} />}
   </Animated.View>;
 }
 
-// One photo behind every tab. Switching tabs moves only the interface over it; a tab with another photo
-// or another look fades over to it.
-export function StudyBackdrop({ screen }) {
+// Keep a shared photo or landscape mounted while the interface switches tabs.
+export function StudyBackdrop({ screen, landscape }) {
   const { global } = useScheduleData();
   const reduceMotion = useReducedMotionPreference();
-  const background = resolveStudyBackground(global?.appearance, screen);
+  const background = resolveStudyBackground(global?.appearance, screen, landscape);
   const uri = useStoredBackground(background?.slot);
+  const scene = uri ? undefined : background?.landscape;
   const saturation = background?.saturation ?? 1;
   const opacity = background?.opacity ?? 0;
   const [layers, setLayers] = useState([]);
   const shown = useRef(false);
 
   useEffect(() => {
-    // Keep the current photo until the next one has been read.
+    // Keep the current background until the next photo has been read.
     if (uri === undefined) return;
     const appear = shown.current;
-    if (uri) shown.current = true;
+    if (uri || scene) shown.current = true;
     setLayers(previous => {
       const top = previous[previous.length - 1];
-      if (top && !top.leaving && top.uri === uri && top.saturation === saturation) {
+      if (top && !top.leaving && top.uri === uri && top.landscape === scene && top.saturation === saturation) {
         return top.opacity === opacity ? previous : [...previous.slice(0, -1), { ...top, opacity }];
       }
       const leaving = previous.map(layer => (layer.leaving ? layer : { ...layer, leaving: true }));
-      return uri ? [...leaving, { key: ++nextLayerKey, uri, saturation, opacity, appear }] : leaving;
+      return uri || scene ? [...leaving, { key: ++nextLayerKey, uri, landscape: scene, saturation, opacity, appear }] : leaving;
     });
-  }, [uri, saturation, opacity]);
+  }, [uri, scene, saturation, opacity]);
 
   const hide = key => setLayers(previous => previous.filter(layer => layer.key !== key));
   const duration = motionDuration(DURATION.page, reduceMotion);

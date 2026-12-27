@@ -4,6 +4,7 @@ import { Animated, Modal, Platform, StyleSheet, View, useWindowDimensions } from
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScheduleData, useScheduleLayout } from '../context/ScheduleProvider';
+import { StudyBackgroundContext } from '../context/StudyBackgroundContext';
 import useAppTheme from '../hooks/useAppTheme';
 import useScrollEdgeBlur from '../hooks/useScrollEdgeBlur';
 import SettingsHeader from '../components/ui/SettingsHeader';
@@ -38,7 +39,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const enterStyle = useSettingsScreenEnter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { embedded, dialog, contentMaxWidth } = useSettingsPresentation();
+  const { embedded, dialog } = useSettingsPresentation();
   
   const { colors: themeColors, colorScheme } = useAppTheme();
 
@@ -68,9 +69,9 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
   const bottomPadding = safeTabBarHeight + bottomGap;
 
   const column = getSettingsColumnStyle(embedded && wideContent, width);
-  if (wideContent && contentMaxWidth) column.maxWidth = contentMaxWidth;
   const Scroll = listProps ? Animated.FlatList : Animated.ScrollView;
-  const background = resolveStudyBackground(globalSettings?.appearance, 'settings');
+  const screen = route.name === 'TaskAssistant' ? 'assistant' : 'settings';
+  const background = resolveStudyBackground(globalSettings?.appearance, screen, themeColors.landscape);
   const Background = background ? require('../components/StudyBackground').default : null;
   const content = (
     <Animated.View style={[styles.container, accountForm && styles.dialogContent, { backgroundColor: themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }, !accountForm && enterStyle]}>
@@ -125,7 +126,8 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
       </KeyboardAvoidingView>
     </Animated.View>
   );
-  if (!accountForm) return content;
+  const page = <StudyBackgroundContext.Provider value={!!background}>{content}</StudyBackgroundContext.Provider>;
+  if (!accountForm) return page;
   // The settings dialog underneath already dims the app, so the form adds no scrim of its own.
   return (
     <Modal transparent visible={mounted} animationType="none" aria-label={title} onRequestClose={closeForm}>
@@ -140,7 +142,7 @@ export default function SettingsScreenLayout({ children, contentContainerStyle, 
             getDialogMotionStyle(progress, reduceMotion),
           ]}
         >
-          {content}
+          {page}
         </DialogCard>
       </KeyboardAvoidingView>
     </Modal>

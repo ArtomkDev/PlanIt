@@ -73,6 +73,8 @@ let storageOperationQueue = Promise.resolve();
 const ScheduleSwitcher = () => {
   const { embedded } = useSettingsPresentation();
   const guestSignIn = useGuestSignIn();
+  const data = useScheduleData();
+  const preview = typeof __DEV__ !== 'undefined' && __DEV__ && data.contentPreview;
   const {
     user,
     guest,
@@ -80,7 +82,7 @@ const ScheduleSwitcher = () => {
     schedules,
     deletedSchedules = [],
     lang
-  } = useScheduleData();
+  } = data;
   const {
     setGlobalDraft,
     addSchedule,
@@ -140,10 +142,10 @@ const ScheduleSwitcher = () => {
   useEffect(() => () => { mountedRef.current = false; }, []);
 
   useEffect(() => {
-    if (!guest) {
+    if (!guest && !preview) {
       loadGuestSchedules();
     }
-  }, [guest]);
+  }, [guest, preview]);
 
   const loadGuestSchedules = async () => {
     setLocalLoading(true);
@@ -411,9 +413,9 @@ const ScheduleSwitcher = () => {
     });
   };
 
-  const displaySchedules = (guest ? schedules : (activeTab === 'account' ? schedules : guestSchedulesList))
-    .filter(schedule => !schedule.isDeleted && (guest || activeTab === 'account' || !schedule.liveCode));
-  const isAccountTab = guest || activeTab === 'account';
+  const isAccountTab = guest || preview || activeTab === 'account';
+  const displaySchedules = (isAccountTab ? schedules : guestSchedulesList)
+    .filter(schedule => !schedule.isDeleted && (isAccountTab || !schedule.liveCode));
   const busy = processingIds.size > 0;
   const gridWidth = pageWidth - 2 * PAGE_PADDING;
   const columns = Math.max(1, Math.floor((gridWidth + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP)));
@@ -449,7 +451,7 @@ const ScheduleSwitcher = () => {
     <AppButton size="lg" variant="tinted" icon={Scan} label={t('recognition.add_schedule', lang)} themeColors={themeColors}
       fullWidth={!embedded} onPress={() => openImport('recognition')} />
   );
-  const importButton = (
+  const importButton = !preview && (
     <AppButton size="lg" variant="secondary" icon={DownloadSimple} label={t('share.import_new', lang)} themeColors={themeColors}
       fullWidth={!embedded} onPress={() => openImport('code')} />
   );
@@ -464,7 +466,7 @@ const ScheduleSwitcher = () => {
       containerBorderColor={themeColors.borderColor}
     />
   );
-  const devButtons = __DEV__ && (
+  const devButtons = __DEV__ && !preview && (
     <View style={embedded && styles.devGrid}>
       {React.createElement(require('../../../components/development/CreateTestScheduleButton').default, {
         themeColors,
@@ -481,7 +483,7 @@ const ScheduleSwitcher = () => {
           <Text style={[styles.intro, { color: themeColors.textColor2 }]}>{label('selection_hint')}</Text>
           {embedded ? (
             <View style={styles.wideBar}>
-              {!guest && <View style={styles.wideTabs}>{tabSwitcher}</View>}
+              {!guest && !preview && <View style={styles.wideTabs}>{tabSwitcher}</View>}
               <View style={styles.wideActions}>
                 {importButton}
                 {recognitionButton}
@@ -496,7 +498,7 @@ const ScheduleSwitcher = () => {
                 {importButton}
               </View>
               {devButtons}
-              {!guest && tabSwitcher}
+              {!guest && !preview && tabSwitcher}
             </>
           )}
           <View style={styles.listHeader}>
@@ -532,6 +534,7 @@ const ScheduleSwitcher = () => {
             {displaySchedules.map((schedule) => {
               const selected = isAccountTab && schedule.id === global.currentScheduleId;
               const expanded = expandedId === schedule.id;
+              const editor = schedule.editAccess === 'editor';
               const processing = processingIds.has(schedule.id);
               const { name, label: displayName } = getScheduleListLabels(schedule, lang);
               const color = resolveScheduleColor(schedule, themeColors.accentColor);
@@ -565,7 +568,9 @@ const ScheduleSwitcher = () => {
                         <Text style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
                         {schedule.liveCode ? <View style={styles.liveMeta}>
                           <LiveScheduleBadge lang={lang} themeColors={themeColors} />
-                          <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{t('share.read_only', lang)}</Text>
+                          <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>
+                            {t(editor ? 'share.collaboration.editor' : 'share.read_only', lang)}
+                          </Text>
                         </View> : <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{label('subject_count', { count: subjectCount })}</Text>}
                         <View style={styles.currentLabel}>
                           {selected && <Check size={14} color={themeColors.accentColor} weight="bold" />}
@@ -593,13 +598,17 @@ const ScheduleSwitcher = () => {
                       <SettingsRow
                         icon={Copy}
                         label={label('create_copy')}
-                        desc={schedule.liveCode ? t('share.live_copy_hint', lang) : undefined}
+                        desc={schedule.liveCode && !editor ? t('share.live_copy_hint', lang) : undefined}
                         onPress={() => runAction(() => handleCopy(schedule, !isAccountTab))}
                         themeColors={themeColors}
                         showCaret={false}
                         disabled={busy || (!!schedule.liveCode && !schedule.version)}
                       />
                       {schedule.liveCode ? <>
+                        <SettingsRow icon={PencilSimple} themeColors={themeColors} disabled={busy}
+                          label={t(editor ? 'share.collaboration.history' : 'share.collaboration.access', lang)}
+                          desc={schedule.editAccess === 'requested' ? t('share.collaboration.pending', lang) : undefined}
+                          onPress={() => runAction(() => handleEdit(schedule.id, false))} />
                         {schedule.allowTasks && <SettingsRow icon={DownloadSimple} themeColors={themeColors}
                           label={t('share.follow_tasks', lang)} showCaret={false} disabled={busy}
                           accessibilityRole="switch" accessibilityState={{ checked: schedule.includeTasks, disabled: busy }}
@@ -611,7 +620,7 @@ const ScheduleSwitcher = () => {
                       </> : <>
                         {isAccountTab && <SettingsRow icon={PencilSimple} label={t('common.edit', lang)} onPress={() => runAction(() => handleEdit(schedule.id, false))} themeColors={themeColors} showCaret={false} disabled={busy} />}
                         <SettingsRow icon={ShareNetwork} label={t('common.share', lang)} onPress={() => runAction(() => handleShare(schedule))} themeColors={themeColors} showCaret={false} disabled={busy} />
-                        {!guest && <SettingsRow
+                        {!guest && !preview && <SettingsRow
                           icon={isAccountTab ? CloudArrowDown : CloudArrowUp}
                           label={isAccountTab ? label('move_to_device') : label('move_to_account')}
                           onPress={() => runAction(() => isAccountTab ? handleMoveToLocal(schedule) : handleMoveToCloud(schedule))}

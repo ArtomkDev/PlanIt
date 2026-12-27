@@ -7,7 +7,6 @@ import { RADIUS, SPACE, TYPE } from "../../../config/uiTokens";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { getLocale, t } from "../../../utils/i18n";
 import { formatDurationLabel } from "../../../utils/scheduleDisplay";
-import { getLocalDayKey } from "../../../utils/taskViewFilter";
 
 const PLOT_HEIGHT = 88;
 const GROW_MS = 420;
@@ -54,9 +53,8 @@ function Day({ day, order, share, showValue, today, themeColors, lang }) {
 
 // Planned time for each day of the week. Only the busiest day carries its value; the rest are in the tooltip and the
 // screen reader label. The number under a weekday is how many tasks are due then.
-export default function WorkloadChart({ days, busiest, themeColors, lang }) {
+export default function WorkloadChart({ days, busiest, today, themeColors, lang }) {
   const peak = Math.max(1, ...days.map(day => day.minutes));
-  const todayKey = getLocalDayKey(new Date());
   const hasDeadlines = days.some(day => day.due);
   return (
     <View style={styles.chart}>
@@ -69,7 +67,7 @@ export default function WorkloadChart({ days, busiest, themeColors, lang }) {
       </View>
       <View style={styles.days}>
         {days.map((day, index) => <Day key={index} day={day} order={index} share={day.minutes / peak} showValue={day === busiest}
-          today={getLocalDayKey(day.date) === todayKey} themeColors={themeColors} lang={lang} />)}
+          today={day.date.toDateString() === today} themeColors={themeColors} lang={lang} />)}
       </View>
     </View>
   );

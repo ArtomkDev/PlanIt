@@ -41,7 +41,7 @@ async function mountTasks(t, platform = 'android', {
   placement = 'bottom', otherSchedules = [], width = 1440, windowClass = 'large', reduceMotion = false, taskCount = 3, taskList,
   links = [], createNodeMock, deferAnimations = false, scheduleFields, scheduleTime, openImagePreview = () => {}, viewPreferences,
   assistantEnabled = false, selectedIds, isPremium = false, isPreferencesLoaded = true,
-  coarsePointer = platform !== 'web',
+  coarsePointer = platform !== 'web', plannerClock,
 } = {}) {
   const layout = { placement, width, windowClass };
   const dialog = { alert: async () => {} };
@@ -74,6 +74,7 @@ async function mountTasks(t, platform = 'android', {
     render() { return React.createElement('RowMotion', this.props); }
   }
   const mocks = {
+    ...(plannerClock && { '../../utils/plannerClock': plannerClock }),
     '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium }) },
     ...(scheduleTime && { './scheduleTime': scheduleTime }),
     'react-native-reanimated': {
@@ -89,7 +90,7 @@ async function mountTasks(t, platform = 'android', {
       GestureDetector: props => props.children,
     },
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
-    '../../components/ui/AppToolbar': { __esModule: true, default: props => React.createElement('Toolbar', props, props.right) },
+    '../../components/ui/AppToolbar': { __esModule: true, default: props => React.createElement('Toolbar', props, props.title, props.right) },
     '../../../components/ui/ContextMenu': props => props.visible ? React.createElement('PlanningMenu', props) : null,
     '../../../config/scheduleRecognition': { taskAssistantEnabled: assistantEnabled },
     '../../components/ui/AppButton': { __esModule: true, default: props => React.createElement('AppButton', props), getInteractionStyle: ({ hovered }) => (hovered ? { hovered: true } : null), WEB_TRANSITION: null },
@@ -514,6 +515,66 @@ test('a followed schedule marks the owner’s tasks apart from the follower’s 
   assert.equal(tasks.savedSchedule().tasks.find(task => task.id === 'mine').completed, true);
 });
 
+test('deleted shared tasks keep their private status in a searchable read-only tab', async t => {
+  const fullText = 'Read the chapter and answer all questions. '.repeat(10).trim();
+  for (const platform of ['android', 'ios', 'web']) {
+    const tasks = await mountTasks(t, platform, {
+      placement: platform === 'web' ? 'sidebar' : 'bottom', width: platform === 'web' ? 1440 : 320,
+      taskList: [{ id: 'mine', text: 'Personal task' }],
+      scheduleFields: { liveCode: 'LIVE', version: 2, removedOwnerTasks: [
+        { id: 'a', text: fullText, subjectName: 'History', date: '2026-09-14', completed: true },
+        { id: 'b', text: 'Write a report', completed: false },
+      ] },
+    });
+    const { root } = tasks.tree;
+    const tabs = () => root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab');
+    const list = () => root.findByType('List');
+    const texts = () => list().findAllByType('Text').map(node => node.props.children);
+    assert.deepEqual(tabs().map(tab => tab.props.accessibilityLabel), ['Усі, 1', 'Активні, 1', 'Виконані, 0', 'Видалені, 2']);
+    assert.equal(texts().includes(fullText), false);
+    await act(async () => tabs()[3].props.onPress());
+    assert.equal(tabs()[3].props.accessibilityState.selected, true);
+    assert.deepEqual(list().props.data.map(row => row.type), ['removed', 'removed']);
+    assert.equal(list().findAllByType('Pressable').length, 0);
+    assert.equal(list().findAllByType('SwipeToComplete').length, 0);
+    assert.ok(texts().includes(fullText));
+    assert.equal(texts().filter(value => value === 'Видалено власником').length, 2);
+    const labels = list().findAllByType('View').filter(node => node.props.accessible).map(node => node.props.accessibilityLabel);
+    assert.match(labels[0], /Виконано.*Study · History · 14 .*2026/);
+    assert.equal(labels[1], 'Write a report, Не виконано, Видалено власником, Наживо · Study');
+    await act(async () => root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Пошук завдань').props.onPress());
+    const input = () => root.findAllByType('QuickInput').find(node => node.props.returnKeyType === 'search');
+    await act(async () => input().props.onChangeText('history study'));
+    assert.deepEqual(list().props.data.map(row => row.entry.task.id), ['a']);
+    assert.equal(tabs()[3].props.accessibilityLabel, 'Видалені, 1');
+    await act(async () => input().props.onChangeText('missing'));
+    assert.equal(tabs()[3].props.accessibilityLabel, 'Видалені, 0');
+    assert.ok(root.findAllByType('Text').some(node => node.props.children === 'Завдань не знайдено'));
+    await act(async () => input().props.onChangeText(''));
+    await act(async () => tabs()[0].props.onPress());
+    assert.ok(texts().includes('Personal task'));
+    assert.equal(tasks.updateCount(), 0);
+  }
+});
+
+test('deleted tasks stay available after the last active task disappears and follow schedule selection', async t => {
+  const tasks = await mountTasks(t, 'android', {
+    selectedIds: ['shared'], otherSchedules: [{ id: 'shared', liveCode: 'LIVE', version: 2, tasks: [],
+      removedOwnerTasks: [{ id: 'old', text: 'Old task', completed: true }] }],
+  });
+  const tabs = () => tasks.tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab');
+  assert.ok(tasks.tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('tasks.removed_hint', 'uk')));
+  await act(async () => tabs()[3].props.onPress());
+  assert.equal(tasks.tree.root.findByType('List').props.data[0].entry.task.text, 'Old task');
+  await tasks.restoreFilter(['schedule']);
+  assert.equal(tabs().length, 3);
+  assert.equal(tabs()[0].props.accessibilityState.selected, true);
+  assert.equal(tasks.tree.root.findByType('List').props.data.some(row => row.type === 'removed'), false);
+  await tasks.restoreFilter(['schedule', 'shared']);
+  assert.equal(tabs()[0].props.accessibilityState.selected, true);
+  assert.equal(tabs()[3].props.accessibilityLabel, 'Видалені, 1');
+});
+
 const flattenStyle = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
 
 test('a day header counts the finished tasks of its day in every status', async t => {
@@ -789,6 +850,53 @@ test('a task requested from the bar waits for the saved filter and opens only on
   assert.deepEqual(phone.clearedParams, [{ createRequest: undefined }]);
 });
 
+test('a new task stays in the selected schedules on both layouts, preferring the active one if included', async t => {
+  for (const placement of ['bottom', 'sidebar']) {
+    for (const selectedIds of [['b', 'c'], ['b', 'schedule']]) {
+      const tasks = await mountTasks(t, 'web', {
+        placement, selectedIds, otherSchedules: [{ id: 'b', tasks: [] }, { id: 'c', tasks: [] }],
+      });
+      await tasks.routeParams({ createRequest: 1 });
+      assert.equal(tasks.tree.root.findByType('Editor').props.sourceSchedule.id, selectedIds.includes('schedule') ? 'schedule' : 'b');
+    }
+  }
+});
+
+test('search narrows the status counts and clears without losing the status or quick draft', async t => {
+  for (const placement of ['bottom', 'sidebar']) {
+    const { tree } = await mountTasks(t, placement === 'bottom' ? 'ios' : 'web', {
+      placement, taskList: [
+        { id: 'one', text: 'Read', subjectId: 'math', subtasks: [{ title: 'Chapter one' }] },
+        { id: 'two', text: 'Read', completed: true, subjectId: 'math' },
+        { id: 'three', text: 'Write' },
+      ],
+    });
+    const button = key => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === i18n.t(key, 'uk'));
+    const tabs = () => tree.root.findAllByType('Pressable').filter(node => node.props.accessibilityRole === 'tab');
+    const ids = () => tree.root.findByType('List').props.data.filter(row => row.entry).map(row => row.entry.task.id);
+    const search = () => tree.root.findAllByType('QuickInput').find(node => node.props.returnKeyType === 'search');
+    const type = text => act(async () => search().props.onChangeText(text));
+    if (placement === 'sidebar') await act(async () => tree.root.findByType('QuickInput').props.onChangeText('Draft'));
+    await act(async () => button('tasks.search').props.onPress());
+    await type('read MATH');
+    assert.deepEqual(tabs().map(tab => tab.props.accessibilityLabel), ['Усі, 2', 'Активні, 1', 'Виконані, 1']);
+    await act(async () => tabs()[1].props.onPress());
+    await type('chapter');
+    assert.deepEqual(ids(), ['one']);
+    await type('missing');
+    assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'Завдань не знайдено'));
+    assert.equal(tree.root.findAllByType('BlymPose').length, 0);
+    await act(async () => button('tasks.clear_search').props.onPress());
+    assert.equal(search().props.value, '');
+    assert.deepEqual(ids(), ['one', 'three']);
+    await type('math');
+    await act(async () => button('tasks.close_search').props.onPress());
+    assert.equal(search(), undefined);
+    assert.deepEqual(ids(), ['one', 'three']);
+    if (placement === 'sidebar') assert.equal(tree.root.findByType('QuickInput').props.value, 'Draft');
+  }
+});
+
 test('phones create tasks from the bottom bar and side navigation uses quick add and a filter popover', async t => {
   const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
   const addButtons = tree => tree.root.findAllByType('Button').filter(button => button.props.accessibilityLabel === 'Додати завдання');
@@ -1017,6 +1125,53 @@ test('the linked class preview keeps its popover mounted so it can fade out', as
   assert.equal(phone.tree.root.findAllByType('Popover').length, 0);
 });
 
+
+test('today filters and card dates roll over at local midnight, including completed tasks', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 11, 15, 23, 59).getTime() });
+  const taskList = ['2026-12-15', '2026-12-16'].map(date => ({
+    id: date, text: date, completed: true, lessonRef: { date, scheduleId: 'schedule' },
+  }));
+  const tasks = await mountTasks(t, 'web', { taskList, viewPreferences: { groupBy: 'none', timeframe: 'today' } });
+  const texts = () => getTaskCard(tasks).findAllByType('Text').map(node => node.props.children);
+  assert.ok(texts().includes('Сьогодні'));
+  assert.ok(texts().includes('2026-12-15'));
+  await act(async () => t.mock.timers.tick(60010));
+  assert.ok(texts().includes('Сьогодні'));
+  assert.ok(texts().includes('2026-12-16'));
+});
+
+test('changing the planner clock updates task groups and deadlines without changing save timestamps', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 11, 15, 11).getTime() });
+  const plannerClock = load(path.join(root, 'src/config/development/screenshotMode.js'), {
+    '@react-native-async-storage/async-storage': { getItem: async () => null, setItem: async () => {} },
+  });
+  const taskList = ['2026-10-26', '2026-10-27'].map(date => ({
+    id: date, text: date, lessonRef: { date, scheduleId: 'schedule', start: '10:00' },
+  }));
+  const tasks = await mountTasks(t, 'web', { placement: 'sidebar', taskList, plannerClock });
+  const dates = () => tasks.tree.root.findByType('List').props.data
+    .filter(row => row.type === 'daySeparator').map(row => row.meta.dateLabel);
+  const overdue = () => tasks.tree.root.findAllByType('Text').filter(node => node.props.children === 'Прострочено').length;
+  const freeze = hour => act(async () => plannerClock.setScreenshotOptions({ frozenAt: new Date(2026, 9, 26, hour).getTime() }));
+  assert.equal(overdue(), 2);
+  await freeze(9);
+  assert.deepEqual(dates(), ['Сьогодні', 'Завтра']);
+  assert.equal(overdue(), 0);
+  await act(async () => t.mock.timers.tick(3600001));
+  assert.equal(overdue(), 0);
+  await freeze(11);
+  assert.equal(overdue(), 1);
+  const quickInput = () => tasks.tree.root.findByType('QuickInput');
+  await act(async () => quickInput().props.onChangeText('Review notes'));
+  await act(async () => quickInput().props.onKeyPress({ nativeEvent: { key: 'Enter' }, preventDefault() {} }));
+  const added = tasks.savedSchedule().tasks.find(task => task.id === 'quick-task');
+  assert.equal(added.lessonRef.date, '2026-10-26');
+  assert.equal(added.createdAt, Date.now());
+  assert.equal(added.updatedAt, Date.now());
+  await act(async () => plannerClock.resetScreenshotOptions());
+  assert.equal(overdue(), 2);
+  assert.ok(!dates().includes('Сьогодні'));
+});
 
 test('date groups run from past to future with Today between them', async t => {
   const day = offset => {

@@ -118,9 +118,24 @@ function nextMonth(time) {
   return date.getTime();
 }
 
+// Keep the unspent grant after the paid term. A late renewal can cover time since the last expiry.
+function rescheduleGrant(tx, ref, account, previousUntil, nextUntil, now, purchasedAt) {
+  const { manualStartedAt: start, entitlements } = account;
+  const end = entitlements?.manualPremiumUntil;
+  if (previousUntil === nextUntil || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return;
+  const queued = start === previousUntil;
+  if (!(nextUntil > now) && !(queued && start > now)) return;
+  const possibleRenewal = queued && end > now && !(account.billingCheckedAt >= start);
+  const paidFrom = purchasedAt ?? (possibleRenewal ? start : now);
+  const remaining = end - Math.max(start, paidFrom);
+  if (remaining <= 0) return;
+  const resume = nextUntil > now ? nextUntil : now;
+  tx.update(ref, { manualStartedAt: resume, 'entitlements.manualPremiumUntil': resume + remaining });
+}
+
 export function simulateSubscription(db, uid, action, now = Date.now()) {
   if (!premiumSandboxEnabled() || !sandboxActions.has(action)) return false;
-  return changePremium(db, uid, now, action === 'devRestore' ? null : action, (tx, ref, rights) => {
+  return changePremium(db, uid, now, action === 'devRestore' ? null : action, (tx, ref, rights, account) => {
     const active = rights.devSubscriptionUntil > now;
     const pending = rights.devPendingUntil > now;
     if (action === 'devRestore') return { active };
@@ -137,8 +152,10 @@ export function simulateSubscription(db, uid, action, now = Date.now()) {
     if (action === 'devGrace' || action === 'devRefund') {
       const grace = action === 'devGrace';
       if (!active || (grace && rights.devBillingIssue) || rights.subscriptionUntil > now) return false;
+      const until = grace ? now + 48 * 3600000 : now;
+      rescheduleGrant(tx, ref, account, rights.devSubscriptionUntil, until, now);
       tx.update(ref, {
-        'entitlements.devSubscriptionUntil': grace ? now + 48 * 3600000 : now,
+        'entitlements.devSubscriptionUntil': until,
         'entitlements.devBillingIssue': grace,
         'entitlements.devRenewing': false,
       });
@@ -146,6 +163,9 @@ export function simulateSubscription(db, uid, action, now = Date.now()) {
     }
     if (action === 'devReset' || action === 'devExpire') {
       const reset = action === 'devReset';
+      if (active && !(rights.subscriptionUntil > now)) {
+        rescheduleGrant(tx, ref, account, rights.devSubscriptionUntil, now, now);
+      }
       tx.update(ref, {
         'entitlements.devSubscriptionUntil': reset ? null : Math.min(rights.devSubscriptionUntil || 0, now),
         'entitlements.devRenewing': false,
@@ -157,10 +177,13 @@ export function simulateSubscription(db, uid, action, now = Date.now()) {
       if (!active) return false;
       tx.update(ref, { 'entitlements.devRenewing': false });
     } else {
-      if (premiumUntil(rights, now) || rights.subscriptionUntil > now || active !== (action === 'devRenew')) return false;
+      const manual = premiumUntil(rights, now);
+      if ((manual && (!active || manual === 'lifetime')) || rights.subscriptionUntil > now
+        || active !== (action === 'devRenew')) return false;
       const until = nextMonth(active && !rights.devBillingIssue ? rights.devSubscriptionUntil : now);
       if (!Number.isSafeInteger(until)) return false;
       queueOrbitWelcome(tx, ref, rights, now);
+      rescheduleGrant(tx, ref, account, rights.devSubscriptionUntil, until, now);
       tx.update(ref, {
         'entitlements.devSubscriptionUntil': until, 'entitlements.devRenewing': true, devStartedAt: now,
         'entitlements.devPendingUntil': null, 'entitlements.devBillingIssue': false,
@@ -578,6 +601,7 @@ export async function syncSubscription(db, ref, billingId, options) {
       if (changed && !renewal) queueOrbitWelcome(tx, ref, previous, checkedAt);
     }
     if (changed) {
+      rescheduleGrant(tx, ref, account, previous.subscriptionUntil, status.subscriptionUntil, checkedAt, update.subscriptionStartedAt);
       notifyAccessChange(tx, security, state.data());
       const action = !active ? 'storeEnded' : status.billingIssue ? 'billingIssue'
         : status.renewing ? 'storeActive' : 'storeCancelled';

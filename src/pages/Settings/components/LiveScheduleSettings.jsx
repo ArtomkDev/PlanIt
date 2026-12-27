@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CalendarBlank, Copy, DownloadSimple, Trash } from 'phosphor-react-native';
+import { CalendarBlank, Copy, DownloadSimple, PencilSimple, Trash } from 'phosphor-react-native';
 import { useScheduleActions, useScheduleData, useScheduleLayout } from '../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import { useSettingsPresentation } from '../../../layouts/SettingsPresentationContext';
@@ -13,29 +13,34 @@ import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import AppSwitch from '../../../components/ui/AppSwitch';
 import ScheduleIcon from '../../../components/ScheduleIcon';
 import LiveScheduleBadge from '../../../components/schedule/LiveScheduleBadge';
+import LiveScheduleHistory, { collaborationError } from '../../../components/schedule/LiveScheduleHistory';
+import { changeLiveSchedule } from '../../../services/liveScheduleService';
 import { t } from '../../../utils/i18n';
 import { triggerHaptic } from '../../../utils/haptics';
 import { getScheduleListLabels } from '../../../utils/scheduleDisplay';
 import { resolveScheduleColor, scheduleColorWithAlpha } from '../../../utils/scheduleColors';
 import { getSettingsColumnStyle, getSettingsHeaderHeight, getTabBarHeight } from '../../../config/layoutMetrics';
 
-// A followed schedule is read-only, so its settings offer what can be done with it instead of an editor.
 export default function LiveScheduleSettings({ schedule, headerProps }) {
   const navigation = useNavigation();
   const route = useRoute();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const { lang } = useScheduleData();
+  const { lang, user } = useScheduleData();
   const { copyLiveSchedule, followSchedule, unfollowSchedule } = useScheduleActions();
   const { tabBarHeight } = useScheduleLayout();
   const { embedded } = useSettingsPresentation();
   const { colors: themeColors } = useAppTheme();
   const dialog = useAppDialog();
   const [busy, setBusy] = useState(null);
+  const [sent, setSent] = useState(null);
   const busyRef = useRef(false);
   const { name } = getScheduleListLabels(schedule, lang);
   const color = resolveScheduleColor(schedule, themeColors.accentColor);
   const loaded = !!schedule.version;
+  const editor = schedule.editAccess === 'editor';
+  const requestKey = user?.uid + ':' + schedule.liveCode + ':' + schedule.version;
+  const requested = schedule.editAccess === 'requested' || sent === requestKey;
 
   const run = async (action, operation) => {
     if (busyRef.current) return;
@@ -43,14 +48,20 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
     setBusy(action);
     try {
       await operation();
-    } catch {
+    } catch (error) {
       triggerHaptic('error');
-      dialog.alert({ title: t('common.error', lang), message: t('common.action_failed', lang) });
+      const message = action === 'requestEdit' ? collaborationError(error, action) : 'common.action_failed';
+      dialog.alert({ title: t('common.error', lang), message: t(message, lang) });
     } finally {
       busyRef.current = false;
       setBusy(null);
     }
   };
+
+  const requestEdit = () => run('requestEdit', async () => {
+    await changeLiveSchedule(user.uid, { action: 'requestEdit', code: schedule.liveCode });
+    setSent(requestKey);
+  });
 
   // The copy becomes the current schedule, so this page turns into its editor.
   const saveCopy = () => run('copy', async () => {
@@ -94,12 +105,21 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
             <Text style={[styles.name, { color: themeColors.textColor }]}>{name}</Text>
             <View style={styles.liveMeta}>
               <LiveScheduleBadge lang={lang} themeColors={themeColors} />
-              <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{t('share.read_only', lang)}</Text>
+              <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>
+                {t(editor ? 'share.collaboration.editor' : 'share.read_only', lang)}
+              </Text>
             </View>
           </View>
         </View>
-        <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{t('share.live_hint', lang)}</Text>
+        <Text style={[styles.hint, { color: themeColors.textColor2 }]}>
+          {t(editor ? 'share.collaboration.editor_hint' : 'share.collaboration.request_hint', lang)}
+        </Text>
+        {editor && user?.uid && <LiveScheduleHistory key={user.uid + schedule.liveCode} uid={user.uid}
+          code={schedule.liveCode} lang={lang} themeColors={themeColors} />}
         <SettingsGroup themeColors={themeColors}>
+          {!editor && <SettingsRow icon={PencilSimple} themeColors={themeColors} showCaret={false}
+            label={t(requested ? 'share.collaboration.pending' : 'share.collaboration.requestEdit', lang)}
+            disabled={!!busy || !user?.uid} loading={busy === 'requestEdit'} onPress={requested ? undefined : requestEdit} />}
           <SettingsRow icon={Copy} label={t('settings.schedule_switcher.create_copy', lang)} themeColors={themeColors}
             showCaret={false} disabled={!!busy || !loaded} loading={busy === 'copy'} onPress={saveCopy} />
           {schedule.allowTasks && <SettingsRow icon={DownloadSimple} themeColors={themeColors}

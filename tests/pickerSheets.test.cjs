@@ -387,7 +387,7 @@ test('the icon picker takes the popover surface color next to its anchor and the
   assert.equal(phone.root.findAllByType('CloseButton').length, 1);
 });
 
-function calendar(props, native = reactNative) {
+function calendar(props, native = reactNative, fixedTime = null) {
   const { default: Sheet } = load('src/components/CalendarSheet/CalendarSheet.jsx', {
     ...shared,
     'react-native': native,
@@ -395,6 +395,7 @@ function calendar(props, native = reactNative) {
     '../ui/CloseButton': stub('CloseButton'),
     '../ui/IconButton': stub('IconButton'),
     '../../context/ScheduleProvider': { useScheduleData: () => ({ ...scheduleData(), schedule: {} }) },
+    '../../utils/plannerClock': { usePlannerClock: () => fixedTime },
     '../context/ScheduleProvider': { useScheduleData: scheduleData },
     '../ui/AppButton': stub('AppButton'),
     '../../context/BottomSheetPresentationContext': presentation,
@@ -406,6 +407,18 @@ function calendar(props, native = reactNative) {
     visible: true, onClose() {}, onDateSelect() {}, currentDate: new Date(2026, 10, 12), ...props,
   });
 }
+
+test('the calendar highlights and opens the same fixed local day', async t => {
+  const fixed = new Date(2026, 9, 26, 9, 22);
+  const selected = [];
+  const tree = await mount(t, calendar({
+    currentDate: new Date(2026, 9, 29), onDateSelect: value => selected.push(value),
+  }, reactNative, +fixed));
+  const highlighted = tree.root.findAllByType('TouchableOpacity').filter(day => day.props['aria-current'] === 'date');
+  assert.deepEqual(highlighted.map(day => day.props.accessibilityLabel), ['Monday, October 26']);
+  tree.root.findByType('AppButton').props.onPress();
+  assert.deepEqual(selected, [fixed]);
+});
 
 test('web calendar dates use the full column as a touch target and keep the highlight compact', async t => {
   state.usesDialogs = false;

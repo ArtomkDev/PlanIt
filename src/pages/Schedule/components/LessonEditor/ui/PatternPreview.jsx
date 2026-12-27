@@ -23,8 +23,8 @@ export default function PatternPreview({ pattern, setPattern, title, hint }) {
         const { x, y } = start.current.pan;
         setPattern(prev => ({
           ...prev,
-          x: limit('x', x + translationX * 100 / size.height),
-          y: limit('y', y + translationY * 100 / size.height),
+          x: limit('x', x + translationX),
+          y: limit('y', y + translationY),
         }));
       });
     const pinch = Gesture.Pinch().runOnJS(true)
@@ -41,7 +41,7 @@ export default function PatternPreview({ pattern, setPattern, title, hint }) {
         setPattern(prev => ({ ...prev, rotation }));
       });
     return Gesture.Simultaneous(pan, pinch, turn);
-  }, [setPattern, size.height]);
+  }, [setPattern]);
 
   const { foreground, shade } = useMemo(() => patternContrast(pattern), [pattern.base, pattern.ink]);
   return <GestureDetector gesture={gesture} touchAction="none">
@@ -50,7 +50,7 @@ export default function PatternPreview({ pattern, setPattern, title, hint }) {
         if (layout.width && layout.height) setSize({ width: layout.width, height: layout.height });
       }}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <CardPattern pattern={pattern} ratio={size.width / size.height} shade={shade} />
+        <CardPattern pattern={pattern} size={size} shade={shade} />
       </View>
       <Text numberOfLines={2} style={[styles.name, { color: foreground }]}>{title}</Text>
     </View>

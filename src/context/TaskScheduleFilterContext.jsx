@@ -36,7 +36,9 @@ const areSamePreferences = (left, right) => (
 );
 
 export function TaskScheduleFilterProvider({ children }) {
-  const { user, global, schedule, schedules } = useScheduleData();
+  const data = useScheduleData();
+  const { user, global, schedule, schedules } = data;
+  const previewId = typeof __DEV__ !== 'undefined' && __DEV__ && data.contentPreview && schedule?.id;
   const userId = user?.uid || null;
   const activeScheduleId = global?.currentScheduleId || schedule?.id;
   const [selection, setSelection] = useState([]);
@@ -54,6 +56,12 @@ export function TaskScheduleFilterProvider({ children }) {
     const revision = scopeRevisionRef.current + 1;
     scopeRevisionRef.current = revision;
     mutatedInScopeRef.current = false;
+    if (previewId) {
+      setSelection([]);
+      setViewPreferences(DEFAULT_TASK_VIEW_PREFERENCES);
+      setIsPreferencesLoaded(true);
+      return;
+    }
     setIsPreferencesLoaded(false);
 
     let active = true;
@@ -74,14 +82,15 @@ export function TaskScheduleFilterProvider({ children }) {
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [userId, previewId]);
 
   const persistSnapshot = useCallback((nextSelection, nextPreferences) => {
+    if (previewId) return;
     saveTaskViewPreferences(userId, {
       selectedScheduleIds: nextSelection,
       ...nextPreferences,
     }).catch(() => {});
-  }, [userId]);
+  }, [userId, previewId]);
 
   const selectedIds = useMemo(
     () => normalizeSelection(selection, schedules, activeScheduleId),

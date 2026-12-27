@@ -15,10 +15,11 @@ import { cloudRecognitionEnabled } from '../../../../config/scheduleRecognition'
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { useScheduleSync } from '../../../../context/ScheduleProvider';
 import { useTimeFormat } from '../../../../context/TimeFormatContext';
+import useAiQuota from '../../../../hooks/useAiQuota';
 import useRecognitionQuota from '../../../../hooks/useRecognitionQuota';
 import { supportsAppIcons } from '../../../../services/appIconService';
 import { formatFileSize, getAttachmentLibraryUsage, MAX_ATTACHMENT_SIZE_BYTES } from '../../../../services/attachmentService';
-import { COMMAND_LIMITS, MAX_TASKS, requestTaskAssistant, taskAssistantEnabled } from '../../../../services/taskAssistantService';
+import { assistantQuota, COMMAND_LIMITS, MAX_TASKS, taskAssistantEnabled } from '../../../../services/taskAssistantService';
 import { getLocale, t } from '../../../../utils/i18n';
 import { formatDurationLabel } from '../../../../utils/scheduleDisplay';
 
@@ -48,15 +49,17 @@ function Meter({ label, value, used = 0, limit = 1, colors, warning, hint, progr
   return <View style={styles.meter}>
     <View style={styles.line}>
       <Text style={[TYPE.subtitle, styles.feature, { color: colors.textColor }]}>{label}</Text>
-      {loading ? <MorphingLoader size={18} color={colors.textColor2} /> : <Text style={[TYPE.caption, { color }]}>{value}</Text>}
+      <View style={styles.reading}>
+        {loading ? <MorphingLoader size={18} color={colors.textColor2} /> : <Text style={[TYPE.caption, { color }]}>{value}</Text>}
+      </View>
     </View>
     <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: loading }} aria-busy={loading}
       accessibilityValue={loading ? undefined : { min: 0, max: limit, now: Math.min(used, limit), text: value }}
       style={[styles.track, { backgroundColor: colors.backgroundColor3 }]}>
-      <View style={[styles.fill, { width: (ratio * 100) + '%', backgroundColor: color }]} />
+      {!loading && <View style={[styles.fill, { width: (ratio * 100) + '%', backgroundColor: color }]} />}
     </View>
     {!!warning && <Text accessibilityLiveRegion="polite" style={[TYPE.caption, { color }]}>{warning}</Text>}
-    {!!hint && <Text style={[TYPE.caption, { color: colors.textColor2 }]}>{hint}</Text>}
+    {(loading || !!hint) && <Text style={[TYPE.caption, { color: colors.textColor2 }]}>{hint ?? '\u00a0'}</Text>}
   </View>;
 }
 
@@ -104,71 +107,45 @@ export function PremiumDemo({ lang, colors }) {
 export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation, onLimits }) {
   const focused = useIsFocused();
   const { isOnline } = useScheduleSync();
-  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused && isOnline, uid, guest: false, isPremium });
+  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused, uid, guest: false, isPremium, isOnline });
   const clock = useTimeFormat();
-  const [quota, setQuota] = useState(null);
-  const [quotaError, setQuotaError] = useState(null);
+  const { quota, error: quotaError } = useAiQuota(assistantQuota, { owner: uid, isPremium, enabled: taskAssistantEnabled && focused, isOnline });
   const copy = key => t('premium.' + key, lang);
   useEffect(() => {
     if (!taskAssistantEnabled || !focused) return;
-    if (!isOnline) {
-      onLimits(null);
-      return;
-    }
-    setQuota(null);
-    setQuotaError(null);
-    const controller = new AbortController();
-    let active = true;
-    let refresh;
-    const load = async () => {
-      const timer = setTimeout(() => controller.abort(), 15000);
-      try {
-        const result = await requestTaskAssistant(uid, controller.signal);
-        if (controller.signal.aborted) return;
-        setQuotaError(null);
-        setQuota(result.quota);
-        onLimits(result.quota.limits ?? COMMAND_LIMITS);
-        const delay = result.quota.resetAt - Date.now();
-        if (delay > 0) refresh = setTimeout(load, Math.min(delay + 500, 2 ** 31 - 1));
-      } catch (error) {
-        if (active) {
-          setQuotaError(error.message === 'app_check' ? 'task_assistant.app_check' : 'premium.quota_error');
-          onLimits(null);
-        }
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-    load();
-    return () => { active = false; clearTimeout(refresh); controller.abort(); };
-  }, [uid, isPremium, focused, isOnline, onLimits]);
+    if (!isOnline || quotaError) onLimits(null);
+    else if (quota) onLimits(quota.limits ?? COMMAND_LIMITS);
+  }, [quota, quotaError, focused, isOnline, onLimits]);
   const used = getAttachmentLibraryUsage(library);
   const limit = getAccountStorageLimit(isPremium);
   const storage = formatFileSize(used, lang, true) + ' / ' + formatFileSize(limit, lang);
-  const quotaMeter = (label, { used, limit, resetAt }, warning, initialHint) => (
-    <Meter label={label} colors={colors} used={used} limit={limit} value={used + ' / ' + limit}
+  const quotaMeter = (label, usage, warning, initialHint) => {
+    if (!usage) return <Meter loading label={label} colors={colors} />;
+    const { used, limit, resetAt } = usage;
+    return <Meter label={label} colors={colors} used={used} limit={limit} value={used + ' / ' + limit}
       hint={resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(resetAt, getLocale(lang)) }) : initialHint}
-      warning={used >= limit && warning} />
-  );
+      warning={used >= limit && warning} />;
+  };
   const recognitionUsage = () => {
     if (!isOnline) return <SettingsRow label={copy('compare_recognition')}
       desc={t('connectivity.offline', lang)} themeColors={colors} />;
     const scans = cloud.quota;
-    if (scans?.limit == null || scans.restrictedUntil || cloud.loading) return <RecognitionQuota cloud={cloud} compact />;
+    if (scans?.limit === null || scans?.restrictedUntil || cloud.failed) return <RecognitionQuota cloud={cloud} compact />;
     const warning = t('recognition.quota_exhausted', lang);
     return <>
       {quotaMeter(t('recognition.account_quota', lang), scans, warning, t('recognition.quota_window', lang))}
-      {scans.device && quotaMeter(t('recognition.device_label', lang), scans.device, scans.used < scans.limit && warning)}
+      {scans?.device && quotaMeter(t('recognition.device_label', lang), scans.device, scans.used < scans.limit && warning)}
     </>;
   };
   return <SettingsGroup title={copy('usage')} themeColors={colors}>
     <Meter label={copy('cloud')} colors={colors} value={storage} used={used} limit={limit}
       warning={used >= limit ? copy('storage_full') : used >= limit * 0.8 && copy('storage_warning')} />
     {taskAssistantEnabled && (!isOnline || quotaError) ? <SettingsRow label={t('task_assistant.title', lang)}
-      desc={t(isOnline ? quotaError : 'connectivity.offline', lang)}
+      desc={t(!isOnline ? 'connectivity.offline' : quotaError === 'app_check' ? 'task_assistant.app_check' : 'premium.quota_error', lang)}
       themeColors={colors} onPress={() => navigation.getParent().navigate('AssistantTab')} />
-      : quota ? quotaMeter(t('task_assistant.title', lang), quota, copy(isPremium || (quota.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'))
-        : taskAssistantEnabled && <Meter loading label={t('task_assistant.title', lang)} colors={colors} />}
+      : taskAssistantEnabled && quotaMeter(t('task_assistant.title', lang), quota,
+        copy(isPremium || (quota?.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'),
+        quota && t('task_assistant.daily', lang, { count: quota.limit }))}
     {cloudRecognitionEnabled && recognitionUsage()}
   </SettingsGroup>;
 }
@@ -187,9 +164,11 @@ export function PlanComparison({ lang, colors, price, limits }) {
   const paid = copy('paid');
   const row = ([key, left = 'yes', right = 'yes']) => {
     const label = copy(key);
-    const standard = value(left);
-    const orbit = value(right);
-    return <View key={key} accessible accessibilityLabel={[label, free, standard, paid, orbit].join(', ')}
+    const pending = key === 'assistant' && limits === undefined;
+    const standard = pending ? '…' : value(left);
+    const orbit = pending ? '…' : value(right);
+    return <View key={key} accessible accessibilityState={{ busy: pending }} aria-busy={pending}
+      accessibilityLabel={pending ? label : [label, free, standard, paid, orbit].join(', ')}
       style={[styles.comparisonRow, { borderColor: colors.borderColor }]}>
       <Text style={[TYPE.label, styles.feature, styles.rowLabel, { color: colors.textColor }]}>{label}</Text>
       <Text style={[TYPE.caption, styles.cell, { color: colors.textColor2 }]}>{standard}</Text>
@@ -208,7 +187,7 @@ export function PlanComparison({ lang, colors, price, limits }) {
     </View>
     {highlights.map(row)}
     {!!price && row(['monthly', 'no_charge', 'price'])}
-    {taskAssistantEnabled && !limits && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
+    {taskAssistantEnabled && limits === null && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
       {t('premium.default_limits', lang)}
     </Text>}
     {cloudRecognitionEnabled && expanded && <Text style={[TYPE.caption, styles.note, { color: colors.textColor2 }]}>
@@ -227,7 +206,7 @@ export function PremiumDetails({ lang, colors }) {
     if (key === 'faq_files_answer') {
       return t('premium.faq_files_answer', lang, { limit: formatFileSize(getAccountStorageLimit(false), lang) });
     }
-    const web = Platform.OS === 'web' && ['faq_trial_answer', 'faq_cancel_answer', 'faq_devices_answer'].includes(key);
+    const web = Platform.OS === 'web' && ['faq_trial_answer', 'faq_cancel_answer', 'faq_devices_answer', 'faq_style_answer'].includes(key);
     return t('premium.' + (web ? 'web_' : '') + key, lang);
   };
   const question = key => <SettingsRow key={key} label={copy(key)} themeColors={colors}
@@ -247,6 +226,7 @@ const styles = StyleSheet.create({
   meter: { padding: SPACE.md, gap: SPACE.sm },
   demoTasks: { paddingHorizontal: SPACE.md, paddingBottom: SPACE.md, gap: SPACE.sm },
   line: { flexDirection: 'row', alignItems: 'center', gap: SPACE.xs, padding: SPACE.sm },
+  reading: { alignItems: 'flex-end', minWidth: 64 },
   feature: { flex: 2 },
   comparison: { marginTop: SPACE.xl, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.surface, overflow: 'hidden' },
   comparisonHeader: { flexDirection: 'row', alignItems: 'center', paddingLeft: SPACE.md, minHeight: 50 },

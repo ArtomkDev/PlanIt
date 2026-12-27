@@ -39,20 +39,24 @@ function compact({ lessons, ...fields }) {
 
 function quotaStore() {
   const data = new Map([['settings', { enabled: true }]]);
+  const reads = [];
   const db = {
     doc: id => ({ id }),
     collection: () => ({ doc: id => ({ id }) }),
-    runTransaction: callback => callback({
-      get: async doc => ({ data: () => data.get(doc.id) }),
+    runTransaction: (callback, options) => callback({
+      getAll: async (...refs) => {
+        reads.push({ readOnly: options?.readOnly, count: refs.length });
+        return refs.map(doc => ({ data: () => data.get(doc.id) }));
+      },
       set: (doc, record) => data.set(doc.id, record),
       update: (doc, patch) => data.set(doc.id, { ...data.get(doc.id), ...patch }),
     }),
   };
-  return { data, db };
+  return { data, db, reads };
 }
 
 test('quota reads are private, read-only and use the same windows as reservations', async () => {
-  const { data, db } = quotaStore();
+  const { data, db, reads } = quotaStore();
   const input = { body: body(), salt: 'test', ip: '192.0.2.1', token: randomUUID() };
   const request = { action: 'quota', installation: input.body.installation };
   validateEnvelope(request);
@@ -62,6 +66,7 @@ test('quota reads are private, read-only and use the same windows as reservation
   const read = (uid, now = 100) => getRecognitionQuota(db, { ...input, body: request, uid }, now);
   assert.deepEqual(await read(), { used: 0, limit: 3, resetAt: null });
   assert.deepEqual(await read('owner'), { used: 0, limit: 10, resetAt: null });
+  assert.deepEqual(reads, [{ readOnly: true, count: 3 }, { readOnly: true, count: 5 }]);
   assert.equal(data.size, 1);
   const { release, quota } = await reserveRecognition(db, input, 100);
   assert.deepEqual(quota, { used: 1, limit: 3, resetAt: 86400100 });
@@ -71,6 +76,19 @@ test('quota reads are private, read-only and use the same windows as reservation
   assert.deepEqual(await read(undefined, quota.resetAt), { used: 0, limit: 3, resetAt: null });
   data.get('settings').enabled = false;
   await assert.rejects(read(), /unavailable/);
+});
+
+test('malformed account usage cannot restore recognition attempts on a different device', async () => {
+  const { data, db } = quotaStore();
+  const input = { uid: 'member', body: body(), ip: 'local', salt: 'key', token: randomUUID() };
+  const first = await reserveRecognition(db, input, 100);
+  await first.release(true);
+  const account = [...data.values()].find(record => record.unlimitedCount === 0);
+  account.count = -1;
+  await assert.rejects(getRecognitionQuota(db, input, 101), /unavailable/);
+  const next = { ...input, body: body(), token: randomUUID() };
+  await assert.rejects(reserveRecognition(db, next, 101), /unavailable/);
+  assert.equal(data.get('budget').count, 1);
 });
 
 test('service failure refunds one account and device attempt exactly once, preserving the shared budget', async () => {

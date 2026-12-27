@@ -1,6 +1,8 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation, interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming,
+} from 'react-native-reanimated';
 import { ArrowUp, Camera, FileText, Images, Microphone, Paperclip, Stop, X } from 'phosphor-react-native';
 import AppButton from '../../../../components/ui/AppButton';
 import AppTextInput from '../../../../components/ui/AppTextInput';
@@ -17,7 +19,9 @@ import { FileChip } from './FileDrafts';
 const tools = [['camera', Camera, 'attach_camera'], ['photos', Images, 'attach_media'], ['document', FileText, 'attach_files']];
 const noFiles = [];
 const VOICE_FADE_MS = 900;
-const emptyPartial = { text: '', highlights: [] };
+const WORD_RISE_MS = 95;
+const WORD_GAP_MS = 75;
+const emptyPartial = { text: '', count: 0, highlights: [], beats: [] };
 
 const clockTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 
@@ -63,7 +67,7 @@ export default function AssistantInput({
   const [stop, setStop] = useState(null);
   const [voiceState, setVoiceState] = useState(null);
   const [source, setSource] = useState(null);
-  const level = useRef(0);
+  const reduceMotion = useReducedMotionPreference();
   const sendWhenDone = useRef(false);
   const recording = source === 'voice';
   const value = recording ? partial.text : dictation ? transcript : text;
@@ -170,8 +174,6 @@ export default function AssistantInput({
     }
     Keyboard.dismiss();
     setExpanded(false);
-    level.current = 0;
-    let measured = false;
     let heard = emptyPartial;
     sendWhenDone.current = false;
     setVoiceState('mic_starting');
@@ -191,16 +193,10 @@ export default function AssistantInput({
         onState: state => { if (reading.current === active) setVoiceState(state); },
         onPartial: value => {
           if (reading.current !== active || value === heard.text) return;
-          // Without a microphone level (web or an older build), new words still move the waveform.
-          if (!measured) level.current = 0.3 + 0.7 * Math.min(1, Math.abs(value.length - heard.text.length) / 8);
           heard = updatePartial(heard, value);
           setPartial(heard);
         },
         onStopReady: finish => { if (reading.current === active) setStop(() => finish); },
-        onLevel: value => {
-          measured = true;
-          level.current = Math.max(level.current, value);
-        },
       });
       if (reading.current !== active || !voice.text) return;
       const quick = !dictation && !voice.suggestion && (sendWhenDone.current || !voice.partial);
@@ -329,14 +325,14 @@ export default function AssistantInput({
 
   const voiceStatus = recording && copy(voiceState);
   const voice = recording && <View style={styles.voice}>
-    <VoiceTranscript partial={partial} status={voiceStatus} themeColors={themeColors} />
+    <VoiceTranscript partial={partial} status={voiceStatus} themeColors={themeColors} reduceMotion={reduceMotion} />
     <View style={styles.row}>
       <IconButton themeColors={themeColors} icon={X} accessibilityLabel={cancelLabel} tooltip={cancelLabel} onPress={cancel}
         style={filled} />
       {partial.text && voiceState === 'transcribing'
         ? <Text numberOfLines={1} accessibilityLiveRegion="polite" style={[TYPE.caption, styles.voiceStatus,
           { color: themeColors.textColor2 }]}>{voiceStatus}</Text>
-        : <VoiceWaveform level={level} listening={voiceState === 'listening'} themeColors={themeColors} />}
+        : <VoiceWaveform beats={partial.beats} listening={voiceState === 'listening'} themeColors={themeColors} reduceMotion={reduceMotion} />}
       {stop && <IconButton themeColors={themeColors} icon={Stop} iconWeight="fill" style={filled}
         accessibilityLabel={copy('stop_dictation')} tooltip={copy('stop_dictation')}
         disabled={voiceState === 'transcribing'} onPress={() => finishVoice(false)} />}
@@ -355,36 +351,40 @@ export default function AssistantInput({
   </View>;
 }
 
-// Recognizers resend the whole phrase and can revise the ending. Keep the age of the unchanged prefix.
+// A recognizer can revise the spelling, punctuation or case of a word many times.
+// Keep the animation attached to its position and pulse only for new words.
 function updatePartial(previous, text) {
-  let start = previous.text.length;
-  if (!text.startsWith(previous.text)) {
-    start = 0;
-    for (const character of text) {
-      const earlier = previous.text.slice(start, start + character.length);
-      if (character !== earlier && character.toLowerCase() !== earlier.toLowerCase()) break;
-      start += character.length;
-    }
-  }
+  const words = Array.from(text.matchAll(/\S+/gu)).filter(([word]) => /[\p{L}\p{N}]/u.test(word));
+  const count = words.length;
+  if (!count) return { ...emptyPartial, text };
   const now = Date.now();
-  const highlights = previous.highlights.filter(part => part.start < start && now - part.at < VOICE_FADE_MS);
-  if (start < text.length) highlights.push({ start, at: now });
-  return { text, highlights };
+  const highlights = previous.highlights.filter(part => part.index < count && now - part.at < VOICE_FADE_MS + part.delay);
+  // Keep a late batch close to live speech instead of replaying a whole sentence.
+  const first = Math.max(previous.count, count - 3);
+  const added = words.slice(first);
+  added.forEach((_, i) => highlights.push({ index: first + i, at: now, delay: i * (WORD_RISE_MS + WORD_GAP_MS) }));
+  const beats = added.length ? added.map(([word]) => Math.min(1, 0.45 + word.length * 0.08)) : previous.beats;
+  const visible = highlights.slice(-8).map(part => {
+    const before = words[part.index - 1];
+    return { ...part, start: before ? before.index + before[0].length : 0 };
+  });
+  return { text, count, beats, highlights: visible };
 }
 
-function SpokenText({ children, themeColors: { accentTextColor, textColor } }) {
-  const progress = useSharedValue(0);
+function SpokenText({ children, delay, themeColors: { accentTextColor, textColor, textColor2 } }) {
+  const progress = useSharedValue(delay ? -1 : 0);
   useEffect(() => {
-    progress.value = withTiming(1, { duration: VOICE_FADE_MS });
-  }, [progress]);
+    const fade = withTiming(1, { duration: VOICE_FADE_MS - (delay ? WORD_RISE_MS : 0) });
+    progress.value = delay ? withDelay(delay, withSequence(withTiming(0, { duration: WORD_RISE_MS }), fade)) : fade;
+    return () => cancelAnimation(progress);
+  }, [progress, delay]);
   const style = useAnimatedStyle(() => ({
-    color: interpolateColor(progress.value, [0, 1], [accentTextColor, textColor]),
+    color: interpolateColor(progress.value, [-1, 0, 1], [textColor2, accentTextColor, textColor]),
   }));
   return <Animated.Text style={style}>{children}</Animated.Text>;
 }
 
-function VoiceTranscript({ partial: { text, highlights }, status, themeColors }) {
-  const reduceMotion = useReducedMotionPreference();
+function VoiceTranscript({ partial: { text, highlights }, status, themeColors, reduceMotion }) {
   const { fontScale } = useWindowDimensions();
   const scroll = useRef(null);
   return <ScrollView ref={scroll} scrollEnabled={false} showsVerticalScrollIndicator={false}
@@ -394,9 +394,9 @@ function VoiceTranscript({ partial: { text, highlights }, status, themeColors })
       style={[styles.spoken, { color: text ? themeColors.textColor : themeColors.textColor3 }]}>
       {reduceMotion || !highlights.length ? text || status : <>
         {text.slice(0, highlights[0].start)}
-        {highlights.map(({ start, at }, index) => (
-          <SpokenText key={start + ':' + at} themeColors={themeColors}>
-            {text.slice(start, highlights[index + 1]?.start)}
+        {highlights.map(({ start, index, delay }, i) => (
+          <SpokenText key={index} delay={delay} themeColors={themeColors}>
+            {text.slice(start, highlights[i + 1]?.start)}
           </SpokenText>
         ))}
       </>}
@@ -409,30 +409,41 @@ const BAR_GAP = 3;
 const WAVE_HEIGHT = 28;
 const WAVE_INSET = SPACE.xs;
 
-// Scrolls at a steady pace so silence shows as dots between spoken words.
-function VoiceWaveform({ level, listening, themeColors }) {
+function VoiceBar({ position, strength, color }) {
+  const style = useAnimatedStyle(() => {
+    const distance = Math.abs(position);
+    const ripple = 0.76 + 0.24 * Math.cos(distance * 1.7 - strength.value * 4);
+    const value = strength.value * ripple * (1 - distance * 0.055);
+    return {
+      opacity: 0.34 + 0.66 * value,
+      transform: [{ scaleY: 1 + value * (WAVE_HEIGHT / BAR_WIDTH - 1) }],
+    };
+  });
+  return <Animated.View style={[styles.bar, { backgroundColor: color }, style]} />;
+}
+
+function VoiceWaveform({ beats, listening, themeColors, reduceMotion }) {
   const [count, setCount] = useState(0);
-  const [levels, setLevels] = useState([]);
+  const strength = useSharedValue(0);
   useEffect(() => {
-    if (!listening || !count) return;
-    const timer = setInterval(() => {
-      const next = level.current;
-      level.current = next * 0.4;
-      setLevels(current => [...current, next].slice(-count));
-    }, 80);
-    return () => clearInterval(timer);
-  }, [listening, count, level]);
-  const shown = [...Array(Math.max(0, count - levels.length)).fill(0), ...levels.slice(-count)];
+    if (!listening || !beats.length || reduceMotion) {
+      strength.value = 0;
+      return;
+    }
+    strength.value = withSequence(...beats.flatMap((beat, index) => [
+      withTiming(beat, { duration: WORD_RISE_MS }),
+      index === beats.length - 1 ? withTiming(0, { duration: 360 }) : withTiming(0.22, { duration: WORD_GAP_MS }),
+    ]));
+    return () => cancelAnimation(strength);
+  }, [beats, listening, reduceMotion, strength]);
   return <View style={[styles.wave, !listening && styles.waveIdle]} accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants" aria-hidden
-    onLayout={event => setCount(Math.floor((event.nativeEvent.layout.width - WAVE_INSET * 2 + BAR_GAP) / (BAR_WIDTH + BAR_GAP)))}>
-    {shown.map((value, index) => {
-      const spoken = value > 0.08;
-      return <View key={index} style={[styles.bar, {
-        height: spoken ? BAR_WIDTH + Math.round(Math.sqrt(value) * (WAVE_HEIGHT - BAR_WIDTH)) : BAR_WIDTH,
-        backgroundColor: spoken ? themeColors.textColor : themeColors.textColor3,
-      }]} />;
-    })}
+    onLayout={event => {
+      const width = event.nativeEvent.layout.width - WAVE_INSET * 2;
+      setCount(Math.min(25, Math.floor((width + BAR_GAP) / (BAR_WIDTH + BAR_GAP))));
+    }}>
+    {Array.from({ length: count }, (_, index) => <VoiceBar key={index} position={index - (count - 1) / 2}
+      strength={strength} color={themeColors.accentTextColor} />)}
   </View>;
 }
 
@@ -445,11 +456,11 @@ const styles = StyleSheet.create({
   voice: { gap: SPACE.xs },
   transcript: { flexGrow: 0, minHeight: 22, marginVertical: 11, marginHorizontal: SPACE.sm },
   spoken: { ...TYPE.body, fontSize: 16, includeFontPadding: false },
-  wave: { flex: 1, minWidth: 0, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end',
+  wave: { flex: 1, minWidth: 0, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: BAR_GAP, overflow: 'hidden', paddingHorizontal: WAVE_INSET },
   waveIdle: { opacity: 0.5 },
   voiceStatus: { flex: 1, minWidth: 0, lineHeight: 44, textAlign: 'center' },
-  bar: { width: BAR_WIDTH, borderRadius: BAR_WIDTH / 2 },
+  bar: { width: BAR_WIDTH, height: BAR_WIDTH, borderRadius: BAR_WIDTH / 2 },
   details: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
   options: { gap: SPACE.sm, padding: SPACE.sm },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.sm },

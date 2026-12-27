@@ -19,7 +19,7 @@ function load(relative, mocks = {}) {
   const original = mod.require.bind(mod);
   mod.require = name => {
     if (name in mocks) return mocks[name];
-    if (!name.startsWith('.')) return original(name);
+    if (!name.startsWith('.') || name.endsWith('.json')) return original(name);
     const target = path.resolve(path.dirname(filename), name);
     const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
     return load(path.relative(root, resolved), mocks);
@@ -176,6 +176,53 @@ async function mountLayer(t, initial = {}) {
   };
 }
 
+test('General keeps the clock switch and its preview first on wide screens and available after resizing', async t => {
+  const { getTimeFormat } = require('../src/utils/timeFormat.js');
+  let embedded = true;
+  let is24Hour = true;
+  const schedule = {
+    useScheduleData: () => ({ lang: 'uk', global: {} }),
+    useScheduleActions: () => ({ setIs24Hour: value => { is24Hour = value; } }),
+    useScheduleSync: () => ({ isDirty: false }),
+  };
+  const General = load('src/pages/Settings/components/preferences/GeneralSettings.jsx', {
+    'react-native': animatedNative([]), 'phosphor-react-native': { Clock: 'Clock', Check: 'Check' },
+    '../../../../layouts/SettingsScreenLayout': 'Page',
+    '../../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded }) },
+    '../../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../../components/ui/SettingsKit/SettingsSelectionRow': 'SelectionRow',
+    '../../../../context/ScheduleProvider': schedule, '../../context/ScheduleProvider': schedule,
+    './NavigationSettings': { SidebarOptions: 'Sidebar' },
+    './components/Premium/OrbitMotion': 'OrbitMenuIcon', '../../components/ui/AccountAvatar': {},
+    '../../context/TimeFormatContext': { useTimeFormat: () => getTimeFormat(is24Hour) },
+    '../../hooks/useReducedMotionPreference': () => false, '../../hooks/useWinterSeason': () => false,
+    '../../config/scheduleRecognition': {}, '../../config/support': {}, '../../utils/scheduleDisplay': {},
+    '../../components/ui/AppSwitch': 'Switch', '../MorphingLoader': 'Loader',
+    '../../utils/haptics': { triggerHaptic() {} }, '../../../utils/haptics': {},
+    '../../context/AdsContext': {}, '../../context/AppDialogContext': {}, './AccountAccessContext': {},
+    '../../services/cookieConsentService': {}, '../../services/appIconService': {},
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(General)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const clock = () => tree.root.findAllByType('Pressable')[0];
+  const render = () => act(async () => tree.update(React.createElement(General)));
+  assert.equal(tree.root.findAllByType('Group')[0].props.title, 'Мова й час');
+  assert.equal(clock().props.accessibilityLabel, '24-годинний формат');
+  assert.equal(clock().props['aria-checked'], true);
+  clock().props.onPress();
+  await render();
+  assert.equal(clock().props['aria-checked'], false);
+  assert.equal(clock().findByType('Switch').props.value, false);
+  assert.ok(clock().findAllByType('Text').some(node => node.props.children === '1:30 PM'));
+  embedded = false;
+  await render();
+  clock().props.onKeyDown({ key: ' ', preventDefault() {}, stopPropagation() {} });
+  await render();
+  assert.equal(clock().props['aria-checked'], true);
+  assert.ok(clock().findAllByType('Text').some(node => node.props.children === '13:30'));
+});
+
 test('the settings dialog sits on the shared surface with the shared scrim and motion', async t => {
   const ui = await mountLayer(t);
   const modal = ui.tree.root.findByType('Modal');
@@ -221,13 +268,13 @@ test('narrower windows show the settings as a page without a dialog', async t =>
   assert.equal(ui.tree.root.findAllByType('Bar').length, 0, 'narrow settings omit the unsaved-changes bar');
 });
 
-test('the wider web dialog is limited to the icon catalog', async t => {
+test('web appearance and general preferences use the standard dialog width', async t => {
   const originalDocument = global.document;
   global.document = { addEventListener() {}, removeEventListener() {} };
-  const ui = await mountLayer(t, { platform: 'web', route: 'AppIcon', windowClass: 'xlarge' });
+  const ui = await mountLayer(t, { platform: 'web', route: 'General', windowClass: 'xlarge' });
   t.after(() => { global.document = originalDocument; });
   const maxWidth = () => flat(ui.tree.root.findByType('DialogCard').props.style).maxWidth;
-  assert.ok(maxWidth() > SURFACE.dialogWidth.xl);
+  assert.equal(maxWidth(), undefined);
   await ui.update({ route: 'Theme' });
   assert.equal(maxWidth(), undefined);
 });
@@ -283,7 +330,11 @@ async function mountScreenLayout(t, initial = {}) {
     'expo-status-bar': { StatusBar: 'StatusBar' },
     '@react-navigation/native': { useIsFocused: () => env.focused, useNavigation: () => navigation, useRoute: () => ({ name: env.route }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
-    '../context/ScheduleProvider': { useScheduleData: () => ({ global: { theme: ['system', 'blue'] }, lang: 'en' }), useScheduleLayout: () => ({ tabBarHeight: 0 }) },
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ global: { theme: env.theme ?? ['system', 'blue'], appearance: env.appearance }, lang: 'en' }),
+      useScheduleLayout: () => ({ tabBarHeight: 0 }),
+    },
+    '../components/StudyBackground': { default: 'StudyBackground' },
     '../components/ui/SettingsHeader': props => React.createElement('Header', props),
     '../components/ui/EdgeGradientScrim': { __esModule: true, default: 'EdgeGradientScrim', HEADER_FADE_EXTENT: 48 },
     '../components/ui/DialogCard': dialogSurface,
@@ -304,6 +355,19 @@ async function mountScreenLayout(t, initial = {}) {
     async update(next) { Object.assign(env, next); await act(async () => tree.update(element())); },
   };
 }
+
+test('the assistant opened through settings keeps the assistant background preferences', async t => {
+  const ui = await mountScreenLayout(t, {
+    route: 'Theme', theme: ['dark', 'aurora'],
+    appearance: { screenBackgrounds: { settings: { source: 'none' }, assistant: { opacity: 0.25 } } },
+  });
+  assert.equal(ui.tree.root.findAllByType('StudyBackground').length, 0);
+  await ui.update({ route: 'TaskAssistant' });
+  assert.deepEqual(ui.tree.root.findByType('StudyBackground').props,
+    { landscape: 'aurora', opacity: 0.25, saturation: 1 });
+  await ui.update({ embedded: false, route: 'Theme', appearance: {} });
+  assert.equal(ui.tree.root.findByType('StudyBackground').props.landscape, 'aurora');
+});
 
 test('a settings list uses the page scroll container and keeps its header and footer', async t => {
   const listProps = { data: ['icons'], ListFooterComponent: React.createElement('Hint') };
@@ -555,6 +619,28 @@ test('the owner audit displays details on demand, pages without mutating anythin
   assert.equal(tree.root.findAllByProps({ label: title }).length, 0);
   assert.equal(tree.root.findAllByProps({ label: 'Журнал дій' }).length, 0);
   assert.equal(tree.root.findAllByProps({ selectable: true }).length, 0);
+});
+
+test('live collaboration sends a fresh App Check token for each protected request without device details', async ctx => {
+  const user = { uid: 'reader', getIdToken: async () => 'token' };
+  const fetch = ctx.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({}) }));
+  let tokens = 0;
+  const { postAccountRequest } = load('src/services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId: 'planitflow-dev' } }, auth: { currentUser: user } },
+    './recognitionAppCheck': { getRecognitionToken: async () => 'attestation-' + ++tokens },
+  });
+  const send = action => postAccountRequest('reader', new AbortController().signal, 'liveSchedules', { action });
+  await send('read');
+  assert.equal(fetch.mock.calls[0].arguments[1].headers['X-Firebase-AppCheck'], undefined);
+  for (const action of ['requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
+    'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup']) {
+    await send(action);
+    const { headers } = fetch.mock.calls.at(-1).arguments[1];
+    assert.equal(headers['X-Firebase-AppCheck'], 'attestation-' + (fetch.mock.callCount() - 1));
+    assert.equal(headers['X-PlanIt-Client'], undefined);
+  }
+  assert.equal(tokens, 11);
 });
 
 test('only owner requests send device and native build information', async ctx => {
@@ -1185,6 +1271,13 @@ test('the account badge only shows a current term or lifetime status', async ctx
   await render('lifetime');
   assert.deepEqual(palette(), fallback);
   assert.equal(loadAsync.mock.callCount(), 1);
+  account.subscriptionUntil = Date.now() + 60000;
+  for (const [days, text] of [[1, '1 невикористаний день Orbit'], [2, '2 невикористані дні Orbit'], [11, '11 невикористаних днів Orbit']]) {
+    account.savedOrbitDays = days;
+    assert.deepEqual(await render(account.subscriptionUntil + days * 86400000), [text]);
+  }
+  account.subscriptionUntil = Date.now();
+  assert.match((await render(Date.now() + 86400000))[0], /^Діє до /);
   assert.deepEqual(await render(Date.now()), []);
   assert.deepEqual(await render(true), []);
   access.offlineUntil = Date.now() + 60000;
@@ -1210,7 +1303,7 @@ test('Premium controls validate days, distinguish extending from replacing and k
     },
   });
   const { tree, press } = env;
-  const grant = 'Установити Orbit від сьогодні';
+  const grant = 'Установити строк доступу до Orbit';
   const change = days => act(async () => tree.root.findByProps({ accessibilityLabel: 'Кількість днів' }).props.onChangeText(days));
   await env.open();
   await env.input('bbbb–3333');
@@ -1221,7 +1314,7 @@ test('Premium controls validate days, distinguish extending from replacing and k
   }
   await change('21');
   await press(grant);
-  assert.match(confirmations[0].title, /BBBB-3333 на 21 день/);
+  assert.equal(confirmations[0].title, 'Надати Orbit для BBBB-3333 на 21 день?');
   assert.deepEqual(operations.at(-1), ['setPremium', { days: 21 }]);
   await press('90');
   await press('Продовжити Orbit');

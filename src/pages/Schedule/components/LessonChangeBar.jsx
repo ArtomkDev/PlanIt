@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Animated, Platform, StyleSheet, Text, View } from "react-native";
 
 import AppButton from "../../../components/ui/AppButton";
 import TabSwitcher from "../../../components/ui/TabSwitcher";
@@ -10,20 +10,20 @@ const MAX_WIDTH = 720;
 // What has just been done to a class, over the schedule: the weeks it was done for can be changed here, or all of it undone.
 export default function LessonChangeBar({ text, note, scopes, scope, onScopeChange, undoLabel, undoShortcut, onUndo, themeColors, style }) {
   return (
-    <View pointerEvents="box-none" style={[styles.frame, style]}>
+    <Animated.View pointerEvents={onUndo || scopes ? "box-none" : "none"} style={[styles.frame, style]}>
       <View accessibilityLiveRegion="polite" role="status" style={[styles.bar, {
         backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor,
         paddingRight: onUndo ? SPACE.xs : SPACE.lg,
       }]}>
         <View style={styles.message}>
           <Text style={[styles.text, { color: themeColors.textColor }]}>{text}</Text>
-          {!!note && <Text style={[styles.note, { color: themeColors.textColor2 }]}>{note}</Text>}
+          {!!note && <Text numberOfLines={onUndo ? undefined : 2} style={[styles.note, { color: themeColors.textColor2 }]}>{note}</Text>}
         </View>
         {!!scopes && <TabSwitcher tabs={scopes} activeTab={scope} onTabPress={onScopeChange} themeColors={themeColors}
           size="toolbar" style={styles.scopes} />}
         {!!onUndo && <AppButton variant="ghost" label={undoLabel} shortcut={undoShortcut} themeColors={themeColors} onPress={onUndo} />}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

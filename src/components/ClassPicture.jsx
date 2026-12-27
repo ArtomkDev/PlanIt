@@ -5,24 +5,25 @@ import CardPattern from './CardPattern';
 import { classIllustrations } from './ClassIllustrations';
 
 export function ClassPictureBackground({ picture, fullWidthText = false }) {
-  const [ratio, setRatio] = useState(3);
+  const [size, setSize] = useState({ width: 300, height: 100 });
   return <View pointerEvents="none" accessible={false}
     style={[StyleSheet.absoluteFill, { backgroundColor: picture.colors[0] }]}
     onLayout={({ nativeEvent: { layout } }) => {
-      if (layout.width && layout.height) setRatio(layout.width / layout.height);
+      if (layout.width && layout.height) setSize({ width: layout.width, height: layout.height });
     }}>
-    <ClassPicture picture={picture} ratio={ratio} fullWidthText={fullWidthText} />
+    <ClassPicture picture={picture} size={size} fullWidthText={fullWidthText} />
   </View>;
 }
 
-const ClassPicture = React.memo(function ClassPicture({ picture, ratio = 2, subdued = false, fullWidthText = false, hasTimeBadge = false }) {
+const ClassPicture = React.memo(function ClassPicture({ picture, size, ratio = 2, subdued = false, fullWidthText = false, hasTimeBadge = false }) {
   const id = useId().replace(/[^a-z0-9]/gi, '');
   if (picture.pattern) {
-    return <CardPattern pattern={picture.pattern} ratio={ratio} subdued={subdued} fullWidthText={fullWidthText} shade={picture.shade} />;
+    if (!size?.height) return null;
+    return <CardPattern pattern={picture.pattern} size={size} subdued={subdued} fullWidthText={fullWidthText} shade={picture.shade} />;
   }
   const { colors } = picture;
   const Artwork = classIllustrations[picture.id];
-  const width = Math.max(1, Math.round(120 * ratio));
+  const width = Math.max(1, Math.round(120 * (size?.height ? size.width / size.height : ratio)));
   // Keep the 352 × 100 drawing pinned to the lower right, below the time badge.
   const scale = Math.min(fullWidthText ? 0.8 : 1.2, width / 215);
   const compact = width < 210;

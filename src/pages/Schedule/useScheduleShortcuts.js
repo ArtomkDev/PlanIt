@@ -4,6 +4,7 @@ import { useShortcutHandlers } from "../../context/KeyBindingsContext";
 // Key binding actions by the name the schedule handles them under.
 export const SCHEDULE_SHORTCUTS = Object.freeze({
   today: "today", previous: "previous", next: "next", viewDay: "day", viewWeek: "week", viewCycle: "cycle",
+  weekZoomIn: "weekZoomIn", weekZoomOut: "weekZoomOut", weekZoomReset: "weekZoomReset",
   newClass: "new", editClass: "edit", undoChange: "undo", redoChange: "redo", copyClass: "copy", pasteClass: "paste",
   scheduleHelp: "help", closePanel: "close",
 });
@@ -17,7 +18,7 @@ export default function useScheduleShortcuts({ navigation, enabled, onShortcut }
   });
   const handlers = useMemo(() => Object.fromEntries(Object.entries(SCHEDULE_SHORTCUTS).map(([action, shortcut]) => [
     action,
-    () => navigation?.isFocused?.() !== false && handlerRef.current(shortcut) === true,
-  ])), [navigation]);
-  useShortcutHandlers(handlers, enabled);
+    () => handlerRef.current(shortcut) === true,
+  ])), []);
+  useShortcutHandlers(handlers, enabled, navigation);
 }

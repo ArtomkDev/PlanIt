@@ -21,6 +21,12 @@ export const getNextSubjectColor = (subjects = []) => {
     || SUBJECT_COLOR_ORDER[subjects.length % SUBJECT_COLOR_ORDER.length];
 };
 
+export const getSubjectColorPatch = (subject, color) => ({
+  typeColor: "color", color,
+  ...(subject?.picture && { picture: null }),
+  ...(subject?.pattern && { pattern: null }),
+});
+
 export const resolveScheduleColor =(schedule, fallback = themes.accentColors.blue) => {
   const rawColor = themes.accentColors[schedule?.color] || schedule?.color;
   const parsed = tinycolor(rawColor);

@@ -1,5 +1,5 @@
 import { DEFAULT_DAILY_MICROS, RESERVE_MICROS } from './usage.js';
-import { activePremiumUntil, readEntitlements, recognitionBonus } from '../accountAccess.js';
+import { accountRef, activePremiumUntil, recognitionBonus } from '../accountAccess.js';
 import contract from './contract.cjs';
 import { createHmac } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -43,7 +43,11 @@ const GUEST_LIMIT = 3;
 const { RECOGNITION_LIMITS } = contract;
 
 function currentWindow(data, now) {
-  return data?.resetAt > now ? data : { count: 0, resetAt: null };
+  if (!data || (data.resetAt === null && data.count === 0 && !data.unlimitedCount)) return { count: 0, resetAt: null };
+  if (!Number.isSafeInteger(data.resetAt)) throw new RecognitionError('unavailable', 503);
+  if (data.resetAt <= now) return { count: 0, resetAt: null };
+  if (!Number.isSafeInteger(data.count) || data.count < 0) throw new RecognitionError('unavailable', 503);
+  return data;
 }
 
 function personalQuota(uid, { unlimited, deviceLimit, restrictedUntil }, actor, device) {
@@ -61,19 +65,19 @@ function personalQuota(uid, { unlimited, deviceLimit, restrictedUntil }, actor, 
 function recognitionRefs(db, { uid, body, salt }) {
   const collection = db.collection('_internalRecognition');
   const ref = key => collection.doc(createHmac('sha256', salt).update(key).digest('hex'));
-  const actor = uid ? 'user:' + uid : 'guest:' + body.installation;
+  const key = uid ? 'user:' + uid : 'guest:' + body.installation;
+  const actor = ref(key);
+  const device = ref('device:' + body.installation);
   return {
-    ref, actor: ref(actor), device: ref('device:' + body.installation),
-    receipt: body.requestId && ref('request:' + actor + ':' + body.requestId),
+    ref, actor, device,
+    personal: [actor, device, ...(uid ? [accountRef(db, uid), db.doc('account_security/' + uid)] : [])],
+    receipt: body.requestId && ref('request:' + key + ':' + body.requestId),
     settings: collection.doc('settings'), budget: collection.doc('budget'),
   };
 }
 
-async function readPersonalLimits(db, tx, refs, uid, now) {
-  const [access, actor, device, security] = await Promise.all([
-    readEntitlements(db, tx, uid), tx.get(refs.actor), tx.get(refs.device),
-    uid ? tx.get(db.doc('account_security/' + uid)) : null,
-  ]);
+function personalLimits([actor, device, profile, security], uid, now) {
+  const access = profile?.data()?.entitlements ?? {};
   const restrictedUntil = security?.data()?.restrictedUntil;
   const planLimit = activePremiumUntil(access, now) ? RECOGNITION_LIMITS.premium : RECOGNITION_LIMITS.free;
   const rights = {
@@ -93,8 +97,9 @@ async function readPersonalLimits(db, tx, refs, uid, now) {
 export function getRecognitionQuota(db, input, now = Date.now()) {
   const refs = recognitionRefs(db, input);
   return db.runTransaction(async tx => {
-    if ((await tx.get(refs.settings)).data()?.enabled !== true) throw new RecognitionError('unavailable', 503);
-    return (await readPersonalLimits(db, tx, refs, input.uid, now)).quota;
+    const [settings, ...counters] = await tx.getAll(refs.settings, ...refs.personal);
+    if (settings.data()?.enabled !== true) throw new RecognitionError('unavailable', 503);
+    return personalLimits(counters, input.uid, now).quota;
   }, { readOnly: true });
 }
 
@@ -108,9 +113,10 @@ export async function reserveRecognition(db, input, now = Date.now()) {
   const network = ref('network:' + ip);
   const expiresAt = Timestamp.fromMillis(now + 2 * DAY);
   const lease = await db.runTransaction(async tx => {
-    const config = (await tx.get(refs.settings)).data();
+    const [settings, prior, check] = await tx.getAll(refs.settings, receipt, ...(body.action === 'report' ? [] : [attestation]));
+    const config = settings.data();
     if (config?.enabled !== true) throw new RecognitionError('unavailable', 503);
-    const previous = (await tx.get(receipt)).data();
+    const previous = prior.data();
     if (body.action === 'report') {
       if (!previous?.completed) throw new RecognitionError('invalid');
       if (!previous.reported) tx.update(receipt, { reported: true });
@@ -118,12 +124,12 @@ export async function reserveRecognition(db, input, now = Date.now()) {
     }
     if (previous) throw new RecognitionError('duplicate', 409);
     // Claim the verified token atomically with the quota, even if App Check hasn't propagated consumption yet.
-    if ((await tx.get(attestation)).data()) throw new RecognitionError('verification', 403);
-    const { personal, installation, rights, locked, quota } = await readPersonalLimits(db, tx, refs, uid, now);
-    const [ipSnapshot, budgetSnapshot] = await Promise.all([tx.get(network), tx.get(budget)]);
+    if (check.data()) throw new RecognitionError('verification', 403);
+    const [ipSnapshot, budgetSnapshot, ...counters] = await tx.getAll(network, budget, ...refs.personal);
+    const { personal, installation, rights, locked, quota } = personalLimits(counters, uid, now);
     const shared = currentWindow(ipSnapshot.data(), now);
     const project = currentWindow(budgetSnapshot.data(), now);
-    const estimatedMicros = (project.estimatedMicros || 0) + RESERVE_MICROS;
+    const estimatedMicros = (project.estimatedMicros ?? 0) + RESERVE_MICROS;
     const cap = config.dailyLimitMicros ?? DEFAULT_DAILY_MICROS;
     if (rights.restrictedUntil || (!rights.unlimited && (personal.count >= quota.limit || installation.count >= rights.deviceLimit))
       || locked || shared.count >= 30 || project.count >= 200
@@ -158,9 +164,9 @@ export async function reserveRecognition(db, input, now = Date.now()) {
   if (!lease) return null;
   const locks = [actor, device];
   const release = (completed, usage = null, serviceFailure = false) => db.runTransaction(async tx => {
-    const snapshots = await Promise.all(locks.map(doc => tx.get(doc)));
-    const balance = (await tx.get(budget)).data();
-    if ((await tx.get(receipt)).data()?.completed !== undefined) return;
+    const [budgetSnapshot, previous, ...snapshots] = await tx.getAll(budget, receipt, ...locks);
+    const balance = budgetSnapshot.data();
+    if (previous.data()?.completed !== undefined) return;
     if (usage && balance?.resetAt === lease.resetAt) {
       tx.update(budget, { estimatedMicros: balance.estimatedMicros - RESERVE_MICROS + usage.estimatedMicros });
     }

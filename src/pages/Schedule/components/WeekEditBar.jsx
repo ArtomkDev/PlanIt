@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { ArrowClockwise, ArrowCounterClockwise, Copy } from "phosphor-react-native";
+import { ArrowClockwise, ArrowCounterClockwise, Copy, Minus, Plus } from "phosphor-react-native";
 
+import AppButton from "../../../components/ui/AppButton";
 import IconButton from "../../../components/ui/IconButton";
 import SubjectMark from "../../../components/SubjectMark";
 import usePresence from "../../../hooks/usePresence";
@@ -59,7 +60,7 @@ const SubjectChip = React.memo(function SubjectChip({ subject, schedule, count, 
 // own presence, so its exit renders only itself, and leaves floating over the week, which takes its room back at once.
 export default React.memo(function WeekEditBar({
   shown, palette, schedule, counts, pickedSubjectId, copiedName, onPick, onCarry, canUndo, canRedo, onUndo, onRedo,
-  undoShortcut, redoShortcut, themeColors, lang,
+  zoom, onZoom, canZoomIn, canZoomOut, keyBindings, themeColors, lang,
 }) {
   const reduceMotion = useReducedMotionPreference();
   const presence = usePresence(shown, { enterDuration: DURATION.slow, exitDuration: EXIT_DURATION.base, reduceMotion });
@@ -68,6 +69,8 @@ export default React.memo(function WeekEditBar({
   if (!presence.mounted) return null;
   const subjects = hasPalette.current ? (schedule.subjects || []).filter((subject) => subject?.id && subject.name) : [];
   const pickedName = copiedName ?? subjects.find((subject) => subject.id === pickedSubjectId)?.name;
+  const percent = t("schedule.week_grid.zoom_percent", lang, { value: zoom });
+  const reset = t("settings.keyboard.actions.weekZoomReset", lang);
   const hint = pickedName ? t("schedule.week_grid.place_hint", lang, { name: pickedName })
     : t(subjects.length ? "schedule.week_grid.palette_hint" : "schedule.week_grid.edit_hint", lang);
   return (
@@ -78,10 +81,17 @@ export default React.memo(function WeekEditBar({
     }]}>
       <View style={styles.header}>
         <Text accessibilityLiveRegion="polite" style={[TYPE.label, styles.hint, { color: themeColors.textColor2 }]}>{hint}</Text>
+        <IconButton icon={Minus} size={CONTROL_HEIGHT.compact} iconSize={17} accessibilityLabel={t("settings.keyboard.actions.weekZoomOut", lang)}
+          shortcut={keyBindings.weekZoomOut} disabled={!canZoomOut} onPress={() => onZoom(-1)} themeColors={themeColors} />
+        <AppButton variant="ghost" label={percent} accessibilityLabel={`${reset}, ${percent}`}
+          tooltip={`${reset} · ${t("schedule.week_grid.zoom_hint", lang)}`} shortcut={keyBindings.weekZoomReset}
+          onPress={() => onZoom(0)} themeColors={themeColors} style={styles.zoom} />
+        <IconButton icon={Plus} size={CONTROL_HEIGHT.compact} iconSize={17} accessibilityLabel={t("settings.keyboard.actions.weekZoomIn", lang)}
+          shortcut={keyBindings.weekZoomIn} disabled={!canZoomIn} onPress={() => onZoom(1)} themeColors={themeColors} />
         <IconButton icon={ArrowCounterClockwise} size={CONTROL_HEIGHT.compact} accessibilityLabel={t("schedule.scope.undo", lang)}
-          shortcut={undoShortcut} disabled={!canUndo} onPress={onUndo} themeColors={themeColors} />
+          shortcut={keyBindings.undoChange} disabled={!canUndo} onPress={onUndo} themeColors={themeColors} />
         <IconButton icon={ArrowClockwise} size={CONTROL_HEIGHT.compact} accessibilityLabel={t("schedule.scope.redo", lang)}
-          shortcut={redoShortcut} disabled={!canRedo} onPress={onRedo} themeColors={themeColors} />
+          shortcut={keyBindings.redoChange} disabled={!canRedo} onPress={onRedo} themeColors={themeColors} />
       </View>
       {(subjects.length > 0 || copiedName != null) && (
         <ScrollView style={styles.list} contentContainerStyle={styles.chips}>
@@ -109,6 +119,7 @@ const styles = StyleSheet.create({
   leaving: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 5 },
   header: { flexDirection: "row", alignItems: "center", gap: SPACE.xs },
   hint: { flex: 1, paddingLeft: SPACE.xs },
+  zoom: { minHeight: CONTROL_HEIGHT.compact, width: 60, paddingHorizontal: SPACE.xs, borderRadius: RADIUS.control },
   list: { flexGrow: 0, maxHeight: LIST_HEIGHT },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.sm, paddingBottom: SPACE.xs },
   chip: {

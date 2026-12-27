@@ -15,9 +15,19 @@ const root = path.resolve(__dirname, '..');
 let renders = 0;
 let appScheme = 'light';
 let tickNow = null;
-function loadLessonCard() {
-  const filename = path.join(root, 'src/pages/Schedule/components/LessonCard.jsx');
+function loadComponent(file, mocks) {
+  const filename = path.join(root, file);
   const code = babel.transformSync(fs.readFileSync(filename, 'utf8'), { filename, presets: ['babel-preset-expo'] }).code;
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.paths = Module._nodeModulePaths(path.dirname(filename));
+  const original = loaded.require.bind(loaded);
+  loaded.require = name => (name in mocks ? mocks[name] : original(name));
+  loaded._compile(code, filename);
+  return loaded.exports;
+}
+
+function loadLessonCard() {
   const mocks = {
     '../dayTimelineLayout': { DAY_CARD_HEIGHT: 90 },
     './useActivityTransition': { __esModule: true, default: () => ({ activeOpacity: 0, inactiveOpacity: 1 }) },
@@ -49,7 +59,9 @@ function loadLessonCard() {
     '../../../context/ScheduleProvider': { useScheduleData: () => ({}) },
     '../../../context/DayScheduleProvider': { useDaySchedule: () => ({}) },
     '../../../hooks/useNowTick': { useNowTick: () => tickNow },
-    '../../../hooks/useAppTheme': { __esModule: true, default: () => ({ colorScheme: appScheme }) },
+    '../../../hooks/useAppTheme': { __esModule: true, default: () => ({
+      colorScheme: appScheme, colors: { radius: appScheme === 'dark' ? 12 : 20 },
+    }) },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
     '../../../config/themes': { __esModule: true, default: { accentColors: {} } },
     '../../../config/subjectIcons': { getIconComponent: () => 'PatternIcon' },
@@ -63,13 +75,7 @@ function loadLessonCard() {
       resolveValidColor: (color, fallback) => color ?? fallback,
     },
   };
-  const loaded = new Module(filename, module);
-  loaded.filename = filename;
-  loaded.paths = Module._nodeModulePaths(path.dirname(filename));
-  const original = loaded.require.bind(loaded);
-  loaded.require = name => (name in mocks ? mocks[name] : original(name));
-  loaded._compile(code, filename);
-  return loaded.exports;
+  return loadComponent('src/pages/Schedule/components/LessonCard.jsx', mocks);
 }
 
 const { default: LessonCard, LessonCardPure } = loadLessonCard();
@@ -198,7 +204,7 @@ test('short week rows hide decorative icons but keep the chosen picture when the
     await card.layout(width, 76);
     const art = card.tree.root.findByType('ClassPicture');
     assert.equal(art.props.picture.id, 'hideAndSeek');
-    assert.equal(art.props.ratio, width / 76);
+    assert.deepEqual(art.props.size, { width, height: 76 });
     assert.equal(card.tree.root.findAllByType('PatternIcon').length, 0);
   }
 });
@@ -225,7 +231,7 @@ test('full-bleed pictures follow the actual aspect ratio, with 50 free and 53 to
   for (const [width, height] of [[300, 100], [108, 144], [80, 144]]) {
     await card.layout(width, height);
     const art = card.tree.root.findByType('ClassPicture');
-    assert.equal(art.props.ratio, width / height);
+    assert.deepEqual(art.props.size, { width, height });
     assert.equal(art.parent.props.pointerEvents, 'none');
     assert.equal(art.parent.props.style[0].position, 'absolute');
     assert.equal(card.tree.root.findAllByType('PatternIcon').length, 0);
@@ -247,7 +253,7 @@ test('full-bleed pictures follow the actual aspect ratio, with 50 free and 53 to
   await act(async () => compact.tree.update(React.createElement(LessonCardPure, {
     lesson, lang: 'en', compact: true, schedule: premium, premiumAppearance: true,
   })));
-  assert.equal(compact.tree.root.findByType('ClassPicture').props.ratio, 104 / 112);
+  assert.deepEqual(compact.tree.root.findByType('ClassPicture').props.size, { width: 104, height: 112 });
   const unlocked = await mountCard(t, { schedule: premium, premiumAppearance: true });
   await unlocked.layout(360, 98);
   assert.equal(unlocked.tree.root.findByType('ClassPicture').props.picture.id, 'jellyfish');
@@ -261,8 +267,47 @@ test('a pattern replaces the subject icon texture at day and week aspect ratios'
     await card.layout(width, height);
     const background = card.tree.root.findByType('ClassPicture');
     assert.deepEqual(background.props.picture.pattern, DEFAULT_PATTERN);
-    assert.equal(background.props.ratio, width / height);
+    assert.deepEqual(background.props.size, { width, height });
     assert.equal(card.tree.root.findAllByType('SubjectPattern').length, 0);
+  }
+});
+
+test('a larger card repeats the same pattern at the selected zoom in both directions', async t => {
+  const { Resvg } = require('@resvg/resvg-js');
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
+  const svg = { __esModule: true, default: 'svg', Rect: 'rect', Path: 'path', Defs: 'defs', LinearGradient: 'linearGradient', Stop: 'stop' };
+  const Picture = loadComponent('src/components/ClassPicture.jsx', {
+    'react-native': {}, 'react-native-svg': svg, './ClassIllustrations': {},
+    './CardPattern': loadComponent('src/components/CardPattern.jsx', { 'react-native-svg': svg }),
+  }).default;
+  const pattern = {
+    ...DEFAULT_PATTERN, kind: 'sprigs', zoom: 125, x: -13, y: 9, ink: { colors: ['#bb0033'], angle: 0 },
+  };
+  const subject = { ...schedule.subjects[0], pattern };
+  const card = await mountCard(t, { compact: true, schedule: { ...schedule, subjects: [subject] } });
+  const draw = async (width, height) => {
+    await card.layout(width, height);
+    const props = card.tree.root.findByType('ClassPicture').props;
+    const markup = renderToStaticMarkup(React.createElement('svg', { xmlns: 'http://www.w3.org/2000/svg', width, height },
+      React.createElement(Picture, props)));
+    return new Resvg(markup).render().pixels;
+  };
+  // At 125% a 40-unit tile spans 50 pixels. Odd tile counts keep the same centre alignment.
+  const step = 50;
+  const rowBytes = step * 4;
+  const tile = await draw(step, step);
+  assert.ok(tile.includes(0xbb), 'the tile contains the leaves');
+  for (const [width, height] of [[150, 150], [150, 250], [550, 50], [50, 550]]) {
+    const pixels = await draw(width, height);
+    for (let y = 0; y < height; y++) {
+      const row = (y % step) * rowBytes;
+      const expected = tile.subarray(row, row + rowBytes);
+      for (let x = 0; x < width; x += step) {
+        const offset = (y * width + x) * 4;
+        assert.ok(pixels.subarray(offset, offset + rowBytes).equals(expected), `${width}×${height} at ${x},${y}`);
+      }
+    }
   }
 });
 
@@ -273,6 +318,7 @@ test('a day card takes the app theme, not the theme of the system', async t => {
     let tree;
     await act(async () => { tree = create(React.createElement(LessonCard, { lesson })); });
     assert.equal(tree.root.findAllByProps({ lesson, isDark: scheme === 'dark' }).length, 1, scheme);
+    assert.equal(flatten(tree.root.findByType('GradientBackground').props.style).borderRadius, scheme === 'dark' ? 12 : 20);
     await act(async () => tree.unmount());
   }
 });
@@ -316,6 +362,25 @@ const textOf = (card, testID) => card.tree.root.findAllByProps({ testID })
   .filter(node => typeof node.type === 'string').map(node => (node.type === 'Text' ? node : node.findByType('Text')).props.children);
 const texts = card => card.tree.root.findAllByType('Text').map(node => node.props.children);
 
+test('a week card follows its compact, plain or custom theme radius', async t => {
+  for (const [props, expected] of [[{}, 14], [{ cardStyle: 'plain' }, 6], [{ cardStyle: 'plain', cardRadius: 20 }, 20]]) {
+    const card = await mountCard(t, { compact: true, ...props });
+    assert.equal(flatten(card.tree.root.findByType('GradientBackground').props.style).borderRadius, expected);
+  }
+});
+
+test('on a short active card the custom hours stay clear of the countdown', async t => {
+  tickNow = new Date(2026, 11, 25, 9, 0).getTime();
+  t.after(() => { tickNow = null; });
+  const card = await mountCard(t, { targetDate: new Date(2026, 11, 25), compact: true, showTime: true });
+  for (const [height, label] of [[98, '08:30–09:50'], [64, '08:30']]) {
+    await card.layout(116, height);
+    assert.deepEqual(textOf(card, 'lesson-own-time'), [label]);
+    const header = card.tree.root.findByProps({ name: 'hourglass' }).parent.parent.parent;
+    assert.equal(header.findAllByProps({ testID: 'lesson-own-time' }).length, 0);
+  }
+});
+
 test('a class at its own time says it on every height it can have in the week', async t => {
   const own = { ...lesson, data: { type: 'Lab' }, timeInfo: { start: '09:00', end: '13:00' } };
   const card = await mountCard(t, { lesson: own, compact: true, showTime: true, schedule: withTeacher });
@@ -339,6 +404,14 @@ test('a card that shares its column keeps the time and the place before the rest
   assert.deepEqual(textOf(card, 'lesson-own-time'), ['10:00'], 'both times do not fit there');
   await card.layout(90, 200);
   assert.deepEqual(texts(card), ['Lab', 2, 'Mathematics', '10:00–11:20', 'Ada Lovelace', '204'], 'a tall one has room for everything');
+});
+
+test('day cards distinguish the number of tasks from the slot number', async t => {
+  const card = await mountCard(t, { lesson: { ...lesson, slotNumber: 2 }, taskCount: 4 });
+  assert.deepEqual(textOf(card, 'lesson-slot-number'), [2]);
+  assert.equal(card.tree.root.findByProps({ accessibilityLabel: 'tasks.count' }).props.children, 'tasks.count');
+  const empty = await mountCard(t, { taskCount: 0 });
+  assert.equal(empty.tree.root.findAllByProps({ accessibilityLabel: 'tasks.count' }).length, 0);
 });
 
 test('a day card shows how long its class is: a low one keeps the place by the title, a tall one names the length', async t => {

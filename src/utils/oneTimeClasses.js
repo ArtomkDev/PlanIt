@@ -77,7 +77,8 @@ export function planOneTimeClass(schedule, { operation, date, fromDate, lessonIn
   const remaining = source.map((item, index) => index === lessonIndex ? null : item);
   if (formatLocalDateKey(sourceDate) === formatLocalDateKey(date)) {
     if (overlaps(schedule, remaining, start, end)) return null;
-    return setOneTimeDay(schedule, date, source.map((item, index) => index === lessonIndex ? placed : item), now);
+    const next = setOneTimeDay(schedule, date, source.map((item, index) => index === lessonIndex ? placed : item), now);
+    return followMovedClass(schedule, next, sourceDate, lessonIndex, date, placed);
   }
   const destination = dayLessons(schedule, date);
   if (overlaps(schedule, destination, start, end)) return null;

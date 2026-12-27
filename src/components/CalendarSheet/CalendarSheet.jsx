@@ -75,6 +75,7 @@ function CalendarSheetContent({
   const effectiveSchedule = customSchedule || activeSchedule;
 
   const {
+    today,
     viewDate,
     calendarDays,
     weekDayNames,
@@ -126,7 +127,6 @@ function CalendarSheetContent({
     });
   }, [reduceMotion, slideOpacity, slideTranslateX, viewDate]);
 
-  const today = useMemo(() => new Date(), []);
   const isTodaySelected =
     currentDate.getFullYear() === today.getFullYear() &&
     currentDate.getMonth() === today.getMonth() &&
@@ -147,7 +147,7 @@ function CalendarSheetContent({
 
   const goToToday = useCallback(() => {
     if (!isTodaySelected) {
-      selectDate(new Date());
+      selectDate(today);
       return;
     }
     triggerHaptic("selection");
@@ -355,6 +355,7 @@ function CalendarSheetContent({
               {...panResponder.panHandlers}
             >
               <CalendarGrid
+                today={today}
                 days={calendarDays}
                 weekDayNames={weekDayNames}
                 getWeekNumber={getWeekNumber}

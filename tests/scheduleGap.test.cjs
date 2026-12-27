@@ -256,17 +256,24 @@ test('day shows one upcoming gap, keeps it through its final second and then adv
 });
 
 test('day selection uses the viewed date and keeps the original gap after overlapping lessons', async t => {
-  const day = await mountDay(t, { dayData: { lessons: [
-    { subjectId: 'math', timeMode: 'custom', startTime: '08:30', endTime: '10:00' },
-    { subjectId: 'code', timeMode: 'custom', startTime: '09:00', endTime: '09:30' },
-    { subjectId: 'data', timeMode: 'custom', startTime: '10:20', endTime: '11:00' },
-  ] } });
+  const day = await mountDay(t, {
+    getLessonTaskCount: (lesson, date) => date.getDate() === 28 ? lesson.index + 1 : 0,
+    dayData: { lessons: [
+      { subjectId: 'math', timeMode: 'custom', startTime: '08:30', endTime: '10:00' },
+      { subjectId: 'code', timeMode: 'custom', startTime: '09:00', endTime: '09:30' },
+      { subjectId: 'data', timeMode: 'custom', startTime: '10:20', endTime: '11:00' },
+    ] },
+  });
+  const counts = () => day.root.findAllByType('LessonCard').map(card => card.props.taskCount);
+  assert.deepEqual(counts(), [1, 2, 3], 'overlapping classes keep separate task counts');
   await day.tick(new Date(2026, 8, 27, 20));
   assert.deepEqual(day.gaps().map(gap => [gap.props.interval.start, gap.props.interval.end]), [['10:00', '10:20']]);
   await day.tick(new Date(2026, 8, 28, 10, 10));
   assert.equal(day.gaps().length, 1);
   await day.tick(new Date(2026, 8, 29, 8));
   assert.equal(day.gaps().length, 1);
+  await day.changeDate(new Date(2026, 8, 29));
+  assert.deepEqual(counts(), [0, 0, 0], 'task counts follow the displayed date');
 });
 
 test('pressing any gap toggles all gaps and cancels the old preview timeout', async t => {

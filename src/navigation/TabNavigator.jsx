@@ -78,6 +78,7 @@ const getNativeTabIcon = (name, selectedName = name) => ({ focused }) => ({
   name: focused ? selectedName : name,
 });
 const EmptyScreen = () => null;
+const getGeneralSettings = () => require('../pages/Settings/components/preferences/GeneralSettings').default;
 const settingsScreenLayout = ({ route, children }) => (
   <ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary>
 );
@@ -107,8 +108,9 @@ function SettingsStack({ screenProps, navigation, route }) {
   const themeColors = themes.getColors(mode, accent);
   const SettingsLayer = require('../pages/Settings/SettingsLayer').default;
   const accountFormOptions = embedded ? { presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } } : undefined;
-  // On a phone the overview lets the tab photo through; pages pushed over it bring their own copy.
-  const seeThrough = !embedded && !!resolveStudyBackground(globalSettings?.appearance, 'settings');
+  // On a phone the overview shares the tab backdrop. Pushed pages carry their own copy.
+  const background = React.useContext(StudyBackgroundContext);
+  const seeThrough = !embedded && background;
   const stackAnimation = embedded || reduceMotion
     ? 'none'
     : (Platform.OS === 'ios' ? 'default' : 'slide_from_right');
@@ -135,12 +137,12 @@ function SettingsStack({ screenProps, navigation, route }) {
         <Stack.Screen name="ScheduleSwitcher" getComponent={() => require('../pages/Settings/components/ScheduleSwitcher').default} />
         <Stack.Screen name="ScheduleEditorScreen" getComponent={() => require('../pages/Settings/components/ScheduleEditorScreen').default} />
         <Stack.Screen name="Theme" getComponent={() => require('../pages/Settings/components/preferences/ThemeSettings').default} />
-        <Stack.Screen name="Navigation" getComponent={() => require('../pages/Settings/components/preferences/NavigationSettings').default} />
-        {(Platform.OS === 'web' || supportsAppIcons) && (
+        <Stack.Screen name="Navigation" getComponent={embedded ? getGeneralSettings : () => require('../pages/Settings/components/preferences/NavigationSettings').default} />
+        {Platform.OS !== 'web' && supportsAppIcons && (
           <Stack.Screen name="AppIcon" getComponent={() => require('../pages/Settings/components/preferences/AppIconSettings').default} />
         )}
-        <Stack.Screen name="Language" getComponent={() => require('../pages/Settings/components/preferences/LanguageSettings').default} />
-        {supportsWideLayout && <Stack.Screen name="General" getComponent={() => require('../pages/Settings/components/preferences/GeneralSettings').default} />}
+        <Stack.Screen name="Language" getComponent={embedded ? getGeneralSettings : () => require('../pages/Settings/components/preferences/LanguageSettings').default} />
+        {supportsWideLayout && <Stack.Screen name="General" getComponent={getGeneralSettings} />}
         {supportsWideLayout && Platform.OS === 'web' && <Stack.Screen name="KeyboardShortcuts" getComponent={() => require('../pages/Settings/components/preferences/KeyboardShortcutsSettings').default} />}
         <Stack.Screen name="ResetDB" getComponent={() => require('../pages/Settings/components/ResetDB').default} />
         <Stack.Screen name="AboutApp" getComponent={() => require('../pages/Settings/components/AboutApp').default} />
@@ -169,12 +171,12 @@ export default function TabNavigator(props) {
   return <TaskScheduleFilterProvider><AppTabs {...props} /></TaskScheduleFilterProvider>;
 }
 
-function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout }) {
+function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout, starting = false }) {
   const { global: globalSettings, lang, isLoading, accentPreview, schedule } = useScheduleData();
   const dialog = useAppDialog();
-  const { pendingTaskCount, isPreferencesLoaded, selectedIds, activeScheduleId } = useTaskScheduleFilter();
-  const assistantPending = screenProps?.assistantPending || {};
-  const assistantCount = Object.values(assistantPending).reduce((sum, count) => sum + count, 0);
+  const { pendingTaskCount, isPreferencesLoaded } = useTaskScheduleFilter();
+  const assistantPending = screenProps?.assistantPending;
+  const assistantCount = Object.values(assistantPending || {}).reduce((sum, count) => sum + count, 0);
   const { tabBarHeight, setTabBarHeight } = useScheduleLayout();
   const guestSignIn = useGuestSignIn(screenProps?.onExitGuest);
   const { width: screenWidth, height: screenHeight, windowClass } = useWindowClass();
@@ -187,18 +189,20 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
   const themeColors = themes.getColors(mode, accent);
   const hasAccentPreview = accentPreview != null;
   const useLiquidGlassTabs = Boolean(NativeTab) && usesNativeTabBar(globalSettings);
-  // Tabs with a background photo are see-through over one photo layer that stays while they switch.
-  const photoTabs = STUDY_BACKGROUND_SCREENS.some(screen => resolveStudyBackground(globalSettings?.appearance, screen));
+  const { landscape } = themeColors;
+  const hasBackground = useCallback(screen => !!resolveStudyBackground(globalSettings?.appearance, screen, landscape),
+    [globalSettings?.appearance, landscape]);
+  const hasBackdrop = STUDY_BACKGROUND_SCREENS.some(hasBackground);
   const navigationTheme = useTheme();
-  const tabsTheme = useMemo(() => (photoTabs
+  const tabsTheme = useMemo(() => (hasBackdrop
     ? { ...navigationTheme, colors: { ...navigationTheme.colors, background: 'transparent' } }
-    : navigationTheme), [navigationTheme, photoTabs]);
-  const StudyBackdrop = photoTabs ? require('../components/StudyBackground').StudyBackdrop : null;
+    : navigationTheme), [navigationTheme, hasBackdrop]);
+  const StudyBackdrop = hasBackdrop ? require('../components/StudyBackground').StudyBackdrop : null;
   const tabLayout = useCallback(({ route, children }) => (
-    <StudyBackgroundContext.Provider value={!!resolveStudyBackground(globalSettings?.appearance, TAB_BACKGROUNDS[route.name])}>
+    <StudyBackgroundContext.Provider value={hasBackground(TAB_BACKGROUNDS[route.name])}>
       <TabWindow><ScreenErrorBoundary name={route.name}>{children}</ScreenErrorBoundary></TabWindow>
     </StudyBackgroundContext.Provider>
-  ), [globalSettings?.appearance]);
+  ), [hasBackground]);
   const animatesTabs = !reduceMotion && globalSettings?.navigationAnimations !== false;
   const showLabels = globalSettings?.navigationLabels ?? true;
   const scheduleTabLabel = t('common.schedule', lang);
@@ -352,23 +356,21 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
 
   // The tab that had focus before the one showing now; the focus event of the new tab updates it after the switch.
   const lastFocusedTab = useRef(null);
-  // The settings dialog leaves the tab it opened over, and that tab's photo, in view.
+  // Opening a settings dialog keeps the previous tab and its background in view.
   const [visibleTab, setVisibleTab] = useState('ScheduleTab');
-  const assistantTarget = (voice) => {
-    if (lastFocusedTab.current === 'TasksTab' && selectedIds?.length) {
-      return selectedIds.includes(activeScheduleId) ? activeScheduleId : selectedIds[0];
-    }
-    if (!voice && !assistantPending[activeScheduleId]) return Object.keys(assistantPending)[0];
-    return undefined;
-  };
   // UIKit selects the tab and React Navigation reuses its previous params. A new link must still take precedence.
-  const [nativeAssistantEntry, setNativeAssistantEntry] = useState(null);
-  const assistantParams = route => nativeAssistantEntry && nativeAssistantEntry.previousParams === route.params
-    ? nativeAssistantEntry.tabParams : route.params;
+  const [ignoredAssistantParams, setIgnoredAssistantParams] = useState(null);
+  const assistantOverride = route => ignoredAssistantParams && ignoredAssistantParams === route.params
+    ? { scheduleId: undefined } : null;
+  const assistantParams = route => assistantOverride(route) ?? route.params;
+  const renderAssistant = props => {
+    const Assistant = require('../pages/Assistant/Assistant').default;
+    return <Assistant {...props} tabParams={assistantOverride(props.route)} assistantPending={assistantPending} />;
+  };
   const holdAssistant = (navigation, route) => {
     if (hasAccentPreview) return;
     navigation.navigate('AssistantTab', {
-      scheduleId: navigation.isFocused() ? assistantParams(route)?.scheduleId : assistantTarget(true),
+      scheduleId: navigation.isFocused() ? assistantParams(route)?.scheduleId : undefined,
       voiceRequest: Date.now(),
     });
   };
@@ -376,18 +378,17 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
     tabLongPress: () => holdAssistant(navigation, route),
     tabPress: () => {
       if (hasAccentPreview || navigation.isFocused()) return;
-      const scheduleId = assistantTarget(false);
-      if (scheduleId !== route.params?.scheduleId || route.params?.voiceRequest != null || route.params?.createRequest != null) {
-        setNativeAssistantEntry({ previousParams: route.params, tabParams: { scheduleId } });
+      if (route.params?.scheduleId != null || route.params?.voiceRequest != null || route.params?.createRequest != null) {
+        setIgnoredAssistantParams(route.params);
       }
     },
-    blur: () => setNativeAssistantEntry(null),
+    blur: () => setIgnoredAssistantParams(null),
   });
   const assistantListeners = ({ navigation, route }) => ({
     tabPress: event => {
       if (hasAccentPreview || navigation.isFocused()) return;
       event.preventDefault();
-      navigation.navigate('AssistantTab', { scheduleId: assistantTarget(false), voiceRequest: undefined });
+      navigation.navigate('AssistantTab', {});
     },
     tabLongPress: () => holdAssistant(navigation, route),
   });
@@ -412,7 +413,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
           ...(taskAssistantEnabled ? [{ label: t('task_assistant.new_ai_chat', lang), value: 'AssistantTab' }] : []),
         ],
       });
-    if (target === 'ScheduleTab' && schedule?.liveCode) {
+    if (target === 'ScheduleTab' && schedule?.liveCode && !(schedule.editAccess === 'editor' && schedule.version > 0)) {
       return dialog.alert({ title: t('share.read_only', lang), message: t('share.live_copy_hint', lang) });
     }
     if (target) navigation.navigate(target, { createRequest: Date.now() });
@@ -503,8 +504,8 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
               },
             ]}
           >
-            {StudyBackdrop && <StudyBackdrop screen={TAB_BACKGROUNDS[visibleTab]} />}
-            <SnowScene tab={visibleTab} reduceMotion={reduceMotion} left={sidebarWidth}
+            {StudyBackdrop && <StudyBackdrop screen={TAB_BACKGROUNDS[visibleTab]} landscape={landscape} />}
+            <SnowScene tab={visibleTab} reduceMotion={reduceMotion || (Platform.OS === 'web' && starting)} left={sidebarWidth}
               bottom={usesSideNavigation ? 0 : getTabBarHeight(tabBarHeight, insets.bottom)}>
             <ThemeProvider value={tabsTheme}>
               {useLiquidGlassTabs ? (
@@ -565,12 +566,7 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                         tabBarBadge: assistantCount > 0 ? formatBadge(assistantCount) : undefined,
                       }}
                     >
-                      {props => {
-                        const Assistant = require('../pages/Assistant/Assistant').default;
-                        const tabParams = nativeAssistantEntry && nativeAssistantEntry.previousParams === props.route.params
-                          ? nativeAssistantEntry.tabParams : null;
-                        return <Assistant {...props} tabParams={tabParams} />;
-                      }}
+                      {renderAssistant}
                     </NativeTab.Screen>
                   )}
                   <NativeTab.Screen
@@ -646,8 +642,8 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                     const leftSettings = settingsDialog && lastFocusedTab.current === 'SettingsTab' && state.routes[state.index]?.name !== 'SettingsTab';
                     const transition = animatesTabs && !settingsOpen && !leftSettings
                       ? (usesSideNavigation
-                        ? (photoTabs ? SIDEBAR_PHOTO_TAB_TRANSITION : SIDEBAR_TAB_TRANSITION)
-                        : (photoTabs ? BOTTOM_BAR_PHOTO_TAB_TRANSITION : BOTTOM_BAR_TAB_TRANSITION))
+                        ? (hasBackdrop ? SIDEBAR_PHOTO_TAB_TRANSITION : SIDEBAR_TAB_TRANSITION)
+                        : (hasBackdrop ? BOTTOM_BAR_PHOTO_TAB_TRANSITION : BOTTOM_BAR_TAB_TRANSITION))
                       : { animation: 'none' };
                     let sceneStyle;
                     if (settingsOpen && route.name === 'SettingsTab') sceneStyle = { backgroundColor: 'transparent' };
@@ -693,7 +689,6 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                   {taskAssistantEnabled && (
                     <Tab.Screen
                       name="AssistantTab"
-                      getComponent={() => require('../pages/Assistant/Assistant').default}
                       listeners={assistantListeners}
                       options={{
                         tabBarLabel: assistantTabLabel,
@@ -704,7 +699,9 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
                           <Sparkle size={size} color={color} weight={focused ? 'fill' : 'regular'} />
                         ),
                       }}
-                    />
+                    >
+                      {renderAssistant}
+                    </Tab.Screen>
                   )}
                   <Tab.Screen
                     name="SettingsTab"

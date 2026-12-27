@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const tinycolor = require('tinycolor2');
-const themes = require('../src/config/themes.js').default;
+const { default: themes, orbitThemes, premiumThemes, themePalette, winterThemes } = require('../src/config/themes.js');
 const { SURFACE } = require('../src/config/uiTokens.js');
 const { cssTransition, motionDuration } = require('../src/config/motion.js');
 
@@ -46,6 +46,50 @@ test('danger colors stay readable in every mode', () => {
       assert.ok(tinycolor.readability(colors.dangerColor, softBackground) >= 4.5, `${mode}: danger text on dangerSoft over ${background}`);
     }
     assert.ok(tinycolor.readability(colors.onDanger, colors.dangerFill) >= 4.5, `${mode}: label on the danger fill`);
+  }
+});
+
+test('the six Orbit palettes and three winter palettes keep body, secondary, action and error text readable', () => {
+  assert.deepEqual(Object.keys(orbitThemes), ['sakura', 'linen', 'lagoon', 'pine', 'dusk', 'midnight']);
+  assert.deepEqual(Object.keys(winterThemes), ['frost', 'aurora', 'festive']);
+  assert.deepEqual(premiumThemes, { ...orbitThemes, ...winterThemes });
+  const entries = Object.entries(premiumThemes);
+  assert.deepEqual(entries.map(([, theme]) => theme.mode), ['light', 'light', 'light', 'dark', 'dark', 'dark', 'light', 'dark', 'dark']);
+  for (const [id, { mode }] of entries) {
+    const colors = themes.getColors(mode, id);
+    const check = (key, bg, minimum = 4.5) => {
+      const contrast = tinycolor.readability(colors[key], bg);
+      assert.ok(contrast >= minimum, `${id}: ${key} on ${bg} has contrast ${contrast.toFixed(2)}`);
+    };
+    for (const bg of [colors.backgroundColor, colors.backgroundColor2, colors.backgroundColor3,
+      colors.backgroundColor4, colors.backgroundColorTabNavigator]) {
+      check('textColor', bg, 7);
+      for (const key of ['textColor2', 'textColor3', 'accentTextColor', 'dangerColor']) check(key, bg);
+      for (const [key, tint] of [['accentTextColor', colors.accentSoft], ['dangerColor', colors.dangerSoft]]) {
+        check(key, tinycolor.mix(bg, tint, tinycolor(tint).getAlpha() * 100).toHexString());
+      }
+    }
+    check('textOnAccent', colors.accentColor);
+    check('textOnButton', colors.buttonColor);
+  }
+});
+
+test('Orbit copies preserve the full design and a different background clears the landscape', () => {
+  for (const [id, { mode }] of Object.entries(premiumThemes)) {
+    const colors = themes.getColors(mode, id);
+    const palette = themePalette(mode, id);
+    assert.equal(colors.landscape, id);
+    assert.deepEqual(themes.getColors(mode, palette), colors);
+    assert.deepEqual(themes.getColors(mode, { ...palette, borders: 'standard' }), colors);
+    for (const borders of ['soft', 'strong']) {
+      const adjusted = themes.getColors(mode, { ...palette, borders });
+      assert.notEqual(adjusted.borderColor, colors.borderColor);
+      assert.deepEqual({ ...adjusted, borderColor: colors.borderColor }, colors);
+    }
+    assert.equal(themes.getColors(mode, { ...palette, accent: '#AA5500' }).landscape, id);
+    assert.equal(themes.getColors(mode, { ...palette, background: '#111111' }).landscape, undefined);
+    assert.equal(themes.getColors(mode, { ...palette, landscape: undefined }).landscape, undefined);
+    assert.equal(themes.getColors(mode === 'light' ? 'dark' : 'light', id).landscape, undefined);
   }
 });
 

@@ -2226,7 +2226,7 @@ test('web settings rows expose radio and expanded states to assistive technology
   assert.equal(presses, 1);
 });
 
-function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android', liveService, accountPhoto = '' } = {}) {
+function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android', liveService, accountPhoto = '', dialog } = {}) {
   const exported = [];
   const shared = [];
   const signIns = [];
@@ -2234,6 +2234,8 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android', li
   const settings = new Map();
   const { default: Modal } = load('src/components/modals/ShareScheduleModal.jsx', {
     '../ui/AppButton': 'Button',
+    '../ui/IconButton': 'IconButton',
+    '../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../ui/CloseButton': 'Button',
     '../schedule/ScheduleCodeReveal': props => React.createElement('Text', {}, props.code),
     '../../hooks/useGuestSignIn': { __esModule: true, default: () => intent => signIns.push(intent) },
@@ -2263,7 +2265,8 @@ function shareUIEnvironment({ user = null, lang = 'uk', platform = 'android', li
     '../../utils/scheduleExport': exportsUtil,
     '../ui/TabSwitcher': 'TabSwitcher', '../ui/AppSwitch': 'Switch',
     '../CalendarSheet/CalendarSheet': 'CalendarSheet',
-    '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': 'Row',
+    '../ui/SettingsKit/SettingsGroup': 'Group',
+    '../ui/SettingsKit/SettingsRow': props => React.createElement('Row', props, props.rightContent, props.trailingAction),
     '../ui/MorphingLoader': 'Loader', '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
     '../ui/AccountAvatar': { CurrentAccountIcon: 'CurrentAccountIcon' },
     '../../hooks/useAccountProfile': () => user && { uid: user.uid, photoURL: accountPhoto },
@@ -3217,6 +3220,7 @@ test('Live sharing starts with classes only, reuses a code and asks before stopp
     changeLiveSchedule: async (uid, operation) => {
       assert.equal(uid, 'owner');
       calls.push(operation);
+      if (operation.action === 'collaboration') return { archives: [], backups: [], events: [] };
       existing = operation.action === 'publish' ? { code: 'LIVE' + 'B'.repeat(28), allowTasks: operation.allowTasks, requireApproval: operation.requireApproval } : null;
       return existing || { stopped: true };
     },
@@ -3244,6 +3248,7 @@ test('Live sharing starts with classes only, reuses a code and asks before stopp
   assert.equal(calls[0].requireApproval, true);
   assert.equal(calls[0].showAuthor, false, 'an account without a name has nothing to show');
   assert.equal(tree.root.findByType('Members').props.requireApproval, true);
+  assert.equal(row('Резервні копії й журнал змін'), undefined);
   assert.equal(shared.length, 0);
   await act(async () => tree.update(render(false)));
   await act(async () => tree.update(render(true)));
@@ -3253,4 +3258,80 @@ test('Live sharing starts with classes only, reuses a code and asks before stopp
   await act(async () => row('Відкликати код').props.onPress());
   assert.equal(calls[1].action, 'stop');
   assert.equal(calls[1].code, 'LIVE' + 'B'.repeat(28));
+  await act(async () => row('Резервні копії й журнал змін').props.onPress());
+  assert.deepEqual(calls[2], { action: 'collaboration', scheduleId: 'share-ui' });
+  assert.ok(row('Для попередніх кодів немає записів'));
+  assert.equal(row('Створити резервну копію'), undefined);
+});
+
+test('owners can choose, inspect and recover a stopped live share without creating a code', async t => {
+  const calls = [], confirmations = [], choices = [];
+  const archives = [{ code: 'LIVE' + 'B'.repeat(28), at: Date.UTC(2026, 10, 8) },
+    { code: 'LIVE' + 'A'.repeat(28), at: Date.UTC(2025, 10, 8) }];
+  const older = archives[1].code;
+  const backup = { id: 'copy', version: 5, actor: 'owner', at: archives[1].at };
+  let sourceVersion = 8, selection, confirmed = false;
+  const { Modal } = shareUIEnvironment({ user: { uid: 'owner' }, lang: 'en', dialog: {
+    choose: async options => { choices.push(options); return selection; },
+    confirm: async options => { confirmations.push(options); return confirmed; },
+  }, liveService: {
+    getLiveShare: async () => null,
+    changeLiveSchedule: async (uid, operation) => {
+      assert.equal(uid, 'owner');
+      calls.push(operation);
+      if (operation.action === 'restoreBackup') { sourceVersion++; return { updated: true }; }
+      if (operation.action === 'deleteBackup') return { updated: true };
+      const archiveCode = operation.archiveCode || archives[0].code;
+      return { archives, archiveCode, sourceVersion, backups: archiveCode === older ? [backup] : [],
+        nextCursor: !operation.cursor && 'first', events: operation.cursor ? [
+          { id: 'v5', action: 'updateClass', actor: 'AA-01', at: backup.at },
+        ] : [] };
+    },
+  } });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Modal, {
+    visible: true, scheduleToShare: { ...schedule(), id: 'share-ui' }, onClose() {},
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = label => tree.root.findAllByType('Row').find(node => node.props.label === label);
+  const press = label => act(async () => row(label).props.onPress());
+  const tab = id => act(async () => tree.root.findAllByType('TabSwitcher')
+    .find(node => node.props.tabs.some(item => item.id === id)).props.onTabPress(id));
+  assert.equal(row('Backups and change log'), undefined);
+  await tab('live');
+  assert.deepEqual(calls, []);
+  await press('Backups and change log');
+  assert.match(row('Live code').props.value, /2026.*…BBBBBB$/);
+  assert.ok(row('No backups yet'));
+  assert.equal(row('Back up classes'), undefined);
+  await press('Live code');
+  assert.equal(calls.length, 1, 'dismissing the chooser makes no request');
+  assert.match(choices[0].options[1].label, /2025.*…AAAAAA$/);
+  assert.ok(!choices[0].options[1].label.includes(older));
+  selection = older;
+  await press('Live code');
+  const target = { scheduleId: 'share-ui', archiveCode: older };
+  assert.deepEqual(calls.at(-1), { action: 'collaboration', ...target });
+  assert.match(row('Live code').props.value, /2025.*…AAAAAA$/);
+  await tab('events');
+  await press('Show earlier changes');
+  assert.deepEqual(calls.at(-1), { action: 'collaboration', ...target, cursor: 'first' });
+  assert.equal(row('Class changed').props.value, 'AA-01');
+  await tab('backups');
+  const restore = () => act(async () => tree.root.findAllByType('Button').find(node => node.props.label === 'Restore').props.onPress());
+  await restore();
+  assert.equal(calls.length, 3);
+  assert.match(confirmations[0].message, /Sharing stays off/);
+  confirmed = true;
+  await restore();
+  assert.deepEqual(calls.slice(-2), [
+    { action: 'restoreBackup', ...target, sourceVersion: 8, backupId: backup.id },
+    { action: 'collaboration', ...target },
+  ]);
+  await act(async () => tree.root.findAllByType('IconButton').find(node => node.props.tooltip === 'Delete backup').props.onPress());
+  assert.deepEqual(calls.slice(-2), [
+    { action: 'deleteBackup', ...target, sourceVersion: 9, backupId: backup.id },
+    { action: 'collaboration', ...target },
+  ]);
+  assert.ok(confirmations.every(item => item.destructive));
 });

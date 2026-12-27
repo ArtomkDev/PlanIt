@@ -8,6 +8,7 @@ import BreakCard from "./BreakCard";
 import { buildDayTimeline, createDateAtTime } from "../../../utils/scheduleTime";
 import { getDayCardHeight, getOverlapGroupLayout, getOverlapGroups, getUsualClassMinutes } from "../dayTimelineLayout";
 import { useNowTick } from "../../../hooks/useNowTick";
+import { plannerNow } from "../../../utils/plannerClock";
 import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import useWindowClass from "../../../hooks/useWindowClass";
@@ -33,6 +34,7 @@ const TimelineRow = isLowEndDevice ? View : Animated.View;
 export default function DaySchedule({ 
   targetDate, 
   dayData,
+  getLessonTaskCount,
   decorationsReady,
   moving,
   onLessonPress, 
@@ -79,9 +81,9 @@ export default function DaySchedule({
     group.slice(1).map(({ lesson }) => lesson)
   ))), [overlapGroups]);
   const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
-  const now =useNowTick(targetDate, timeline.some((entry) => entry.type !== "lesson"), 60000);
+  const now = useNowTick(targetDate, timeline.some((entry) => entry.type !== "lesson"), 60000);
   const reduceMotion = useReducedMotionPreference() || isLowEndDevice;
-  const nowTime = now?.getTime() ?? Date.now();
+  const nowTime = now?.getTime() ?? plannerNow();
   // Before the first class only today's countdown matters; another day simply starts with its first class.
   const isTargetToday = targetDate.toDateString() === new Date(nowTime).toDateString();
   const showsGap = (index) => index > firstLessonIndex || isTargetToday;
@@ -148,10 +150,12 @@ export default function DaySchedule({
             <TimelineRow key={'lesson-' + entry.lesson.index} layout={reduceMotion ? undefined : timelineTransition}>
               {overlapGroups.has(index) ? (
                 <OverlapGroup group={overlapGroups.get(index)} usualMinutes={usualMinutes} first={index === firstLessonIndex}
+                  targetDate={targetDate} getLessonTaskCount={getLessonTaskCount}
                   decorationsReady={decorationsReady} moving={moving}
                   onLessonPress={onLessonPress} onLessonLongPress={onLessonLongPress} />
               ) : <LessonCard
                 lesson={entry.lesson}
+                taskCount={getLessonTaskCount?.(entry.lesson, targetDate)}
                 dayHeight={getDayCardHeight(entry.lesson.timeInfo, usualMinutes)}
                 firstOfDay={index === firstLessonIndex}
                 decorationsReady={decorationsReady}
@@ -192,7 +196,7 @@ export default function DaySchedule({
 }
 
 // Classes that overlap stand side by side, each beside the time it shares with the others.
-function OverlapGroup({ group, usualMinutes, first, decorationsReady, moving, onLessonPress, onLessonLongPress }) {
+function OverlapGroup({ group, targetDate, getLessonTaskCount, usualMinutes, first, decorationsReady, moving, onLessonPress, onLessonLongPress }) {
   const { height, places } = useMemo(() => getOverlapGroupLayout(group, usualMinutes, CARD_GAP), [group, usualMinutes]);
   return (
     <View testID="overlap-group" style={{ height }}>
@@ -202,6 +206,7 @@ function OverlapGroup({ group, usualMinutes, first, decorationsReady, moving, on
           paddingLeft: left > 0 ? CARD_GAP / 2 : 0, paddingRight: left + width < 1 ? CARD_GAP / 2 : 0,
         }]}>
           <LessonCard lesson={lesson} compact showTime narrow={lanes > 2} firstOfDay={first && index === 0}
+            taskCount={getLessonTaskCount?.(lesson, targetDate)}
             decorationsReady={decorationsReady} moving={moving} onPress={onLessonPress} onLongPress={onLessonLongPress} />
         </View>
       ))}

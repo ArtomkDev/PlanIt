@@ -1,6 +1,10 @@
 import { generateId } from '../../utils/idGenerator';
 import { buildLessonOccurrences, getLastMondayISODate, normalizeScheduleDate } from '../../utils/scheduleTime';
 import { createTaskDraftFromOccurrence } from '../../utils/taskLessonLinking';
+import { capture as en } from '../../locales/en';
+import { capture as uk } from '../../locales/uk';
+
+export const contentCopy = { en, uk };
 
 const courses = [
   {
@@ -110,7 +114,7 @@ const englishCourses = {
     tasks: [
       'Read the next chapter and choose three quotations that reveal the narrator’s character. Add a brief comment on each.',
       'Write a paragraph comparing two characters. Explain one similarity and one difference, using evidence from the text.',
-      'Annotate the poem from today’s lesson. Identify its central image and explain the effect of two language choices.',
+      'Annotate the poem from today’s class. Identify its central image and explain the effect of two language choices.',
     ],
   },
   biology: {
@@ -149,14 +153,14 @@ const englishCourses = {
     resourceName: 'PE · Skills and teamwork',
     tasks: [
       'Review the rules of badminton doubles. Draw the court markings and explain how service changes during a game.',
-      'Complete your activity diary for the week. Reflect on one skill you improved and set a goal for the next lesson.',
+      'Complete your activity diary for the week. Reflect on one skill you improved and set a goal for the next class.',
       'Plan a small-sided team game for the class. List the equipment, basic rules and ways to include every player.',
     ],
   },
 };
 
 const englishLessonTypes = {
-  'лекція': 'Lesson', 'практична': 'Workshop', 'лабораторна': 'Practical', 'семінар': 'Discussion',
+  'лекція': 'Lecture', 'практична': 'Workshop', 'лабораторна': 'Practical', 'семінар': 'Discussion',
 };
 
 const weekLessons = [
@@ -212,7 +216,7 @@ export function createUniversityContentSchedule(dateInput = new Date(), language
   });
 
   const result = {
-    id: generateId(), name: isEnglish ? 'School · Year 10' : 'Навчання · Група А', color: '#7C3AED',
+    id: generateId(), name: (isEnglish ? en : uk).university, color: '#7C3AED',
     repeat: 2, starting_week: getLastMondayISODate(now),
     start_time: '08:30', duration: 80, slotDurations: [80, 80, 80, 80], breaks: [10, 20, 10],
     reminder: { enabled: false },

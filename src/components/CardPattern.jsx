@@ -4,12 +4,16 @@ import { PATTERN_MOTIFS as motifs, PATTERN_TILE as tile } from '../config/classP
 
 const radians = angle => angle * Math.PI / 180;
 
-// One path per card, even at minimum zoom. The overscan covers every rotation and one tile of panning.
-function repeatedPath(kind, radiusX, radiusY) {
+// Work in whole tiles so a small resize can reuse the path.
+function repeatedPath(kind, halfWidth, halfHeight, cos, sin) {
+  const radiusX = Math.ceil(halfWidth * Math.abs(cos) + halfHeight * Math.abs(sin)) + 2;
+  const radiusY = Math.ceil(halfHeight * Math.abs(cos) + halfWidth * Math.abs(sin)) + 2;
   const commands = [];
-  for (let y = -radiusY; y <= radiusY; y += tile) {
-    for (let x = -radiusX; x <= radiusX; x += tile) {
-      commands.push(`M${x} ${y}`, motifs[kind].d);
+  for (let y = -radiusY; y <= radiusY; y++) {
+    for (let x = -radiusX; x <= radiusX; x++) {
+      // Skip the corners outside a rotated card, allowing for a motif and a full tile of panning.
+      if (Math.abs(x * cos - y * sin) > halfWidth + 3 || Math.abs(x * sin + y * cos) > halfHeight + 3) continue;
+      commands.push(`M${x * tile} ${y * tile}`, motifs[kind].d);
     }
   }
   return commands.join('');
@@ -33,38 +37,38 @@ function paint(fill, id) {
   return fill.colors.length === 1 ? fill.colors[0] : `url(#${id})`;
 }
 
-export default React.memo(function CardPattern({ pattern, ratio = 3, shade = 0, subdued = false, fullWidthText = false }) {
+export default React.memo(function CardPattern({ pattern, size, ratio = 3, shade = 0, subdued = false, fullWidthText = false }) {
   const id = useId().replace(/[^a-z0-9]/gi, '');
   const { kind, zoom, rotation, x, y, base, ink } = pattern;
-  const height = 100;
-  const width = height * Math.max(0.3, Math.min(8, ratio));
+  // Only thumbnails fit a sample into a viewBox. Cards draw in layout units, even during a resize.
+  const { width, height } = size ?? { width: ratio * 100, height: 100 };
+  const viewBox = size ? undefined : `0 0 ${width} ${height}`;
   const scale = zoom / 100;
   const angle = radians(rotation);
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const dx = ((x * cos + y * sin) / scale) % tile;
   const dy = ((y * cos - x * sin) / scale) % tile;
-  const radius = (w, h) => (Math.ceil((w * Math.abs(cos) + h * Math.abs(sin)) / (2 * scale * tile)) + 2) * tile;
-  const radiusX = radius(width, height);
-  const radiusY = radius(height, width);
-  const d = useMemo(() => repeatedPath(kind, radiusX, radiusY), [kind, radiusX, radiusY]);
+  const halfWidth = Math.ceil(width / (2 * scale * tile));
+  const halfHeight = Math.ceil(height / (2 * scale * tile));
+  const d = useMemo(() => repeatedPath(kind, halfWidth, halfHeight, cos, sin), [kind, halfWidth, halfHeight, cos, sin]);
   const { line } = motifs[kind];
   const color = paint(ink, id + 'ink');
-  const transform = `translate(${width / 2} 50) rotate(${rotation}) scale(${scale}) translate(${dx} ${dy})`;
-  return <Svg width="100%" height="100%" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
+  const transform = `translate(${width / 2} ${height / 2}) rotate(${rotation}) scale(${scale}) translate(${dx} ${dy})`;
+  return <Svg width="100%" height="100%" viewBox={viewBox} preserveAspectRatio="xMidYMid slice">
     <Defs>
-      <FillGradient id={id + 'base'} fill={base} width={width} height={height} x={width / 2} y={50} />
+      <FillGradient id={id + 'base'} fill={base} width={width} height={height} x={width / 2} y={height / 2} />
       <FillGradient id={id + 'ink'} fill={ink} width={width} height={height} rotation={angle} scale={scale} x={-dx} y={-dy} />
       {shade > 0 && <LinearGradient id={id + 'shade'} x1="0%" y1="0%" x2="100%" y2="0%">
         <Stop offset="0%" stopColor="#000000" stopOpacity={shade} />
         <Stop offset="64%" stopColor="#000000" stopOpacity={shade} />
-        <Stop offset="100%" stopColor="#000000" stopOpacity={fullWidthText || ratio < 1.8 ? shade : shade * 0.55} />
+        <Stop offset="100%" stopColor="#000000" stopOpacity={fullWidthText || width / height < 1.8 ? shade : shade * 0.55} />
       </LinearGradient>}
     </Defs>
-    <Rect width={width} height={height} fill={paint(base, id + 'base')} />
+    <Rect width="100%" height="100%" fill={paint(base, id + 'base')} />
     <Path d={d} transform={transform} fill={line ? 'none' : color} stroke={line ? color : 'none'}
       strokeWidth={line} strokeLinecap="round" strokeLinejoin="round" />
-    {subdued && <Rect width={width} height={height} fill={base.colors[0]} opacity={0.34} />}
-    {shade > 0 && <Rect width={width} height={height} fill={`url(#${id}shade)`} />}
+    {subdued && <Rect width="100%" height="100%" fill={base.colors[0]} opacity={0.34} />}
+    {shade > 0 && <Rect width="100%" height="100%" fill={`url(#${id}shade)`} />}
   </Svg>;
 });

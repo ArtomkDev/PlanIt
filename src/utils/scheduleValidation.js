@@ -737,6 +737,10 @@ const sanitizeDateLessons = (entries, schedule, options) => {
   });
 };
 
+// The Functions bundle uses the same calendar, slot and task calculations as the live view.
+export { buildLessonTimes, calculateScheduleWeek, getScheduleDayIndex, materializeScheduleLessons } from "./scheduleTime";
+export { createLessonRefResolver };
+
 // The live endpoint returns only this projection. Never send the source document to a follower.
 export function projectLiveSchedule(source, id, includeTasks) {
   const options = { shareLinks: false, shareNotes: false };

@@ -102,6 +102,31 @@ test('normalizeTaskViewPreferences clamps unknown values and deduplicates subjec
   assert.equal(taskViewFilter.hasActiveTaskViewCustomization(taskViewFilter.DEFAULT_TASK_VIEW_PREFERENCES), false);
 });
 
+test('search matches words across task fields, class resources and schedules in either language', () => {
+  const entry = makeEntry({
+    id: 'hw', scheduleName: 'Школа', subject: { name: 'Фізика' },
+    links: [{ name: 'Лабораторна' }], attachments: [{ name: 'Lab.pdf' }],
+  });
+  Object.assign(entry.task, {
+    text: 'Розв’язати задачу', tags: ['Іспит'], category: 'Homework',
+    subtasks: [{ title: 'Накреслити графік' }],
+  });
+  const entries = [makeEntry({ id: 'other' }), entry];
+  const search = query => taskViewFilter.searchTaskEntries(entries, query);
+  assert.equal(search('   '), entries);
+  assert.deepEqual(search("  фізика   РОЗВ'ЯЗАТИ Школа "), [entry]);
+  assert.deepEqual(search('графік #іспит home'), [entry]);
+  assert.deepEqual(search('LAB.PDF лабораторна'), [entry]);
+  assert.deepEqual(search('іспит історія'), []);
+});
+
+test('unassigned tasks stay under their own schedule names when grouped by subject', () => {
+  const entries = [makeEntry({ id: 'a' }), makeEntry({ id: 'b', scheduleId: 's2', scheduleName: 'Work' })];
+  const unassigned = taskViewFilter.filterTaskEntries(entries, { subjectKeys: [taskViewFilter.NO_SUBJECT_FILTER_KEY] });
+  const rows = taskViewFilter.buildTaskViewRows(unassigned, { groupBy: 'subject' });
+  assert.deepEqual(rows.map(row => row.meta?.subtitle || row.entry.task.id), ['Main', 'a', 'Work', 'b']);
+});
+
 test('filterTaskEntries filters by status, timeframe, subject, attachments, and links', () => {
   const today = new Date('2026-12-08T12:00:00');
   const entries = [

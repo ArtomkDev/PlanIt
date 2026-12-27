@@ -33,9 +33,9 @@ const tasksPath = path.resolve(__dirname, '../src/pages/Tasks/Tasks.jsx');
 const lessonViewerPath = path.resolve(__dirname, '../src/pages/Schedule/components/LessonViewer.jsx');
 const breakCardPath = path.resolve(__dirname, '../src/pages/Schedule/components/BreakCard.jsx');
 const taskEditorPath = path.resolve(__dirname, '../src/pages/Tasks/components/TaskEditor.jsx');
-const mainScreenPath = path.resolve(
+const subjectAppearancePath = path.resolve(
   __dirname,
-  '../src/pages/Schedule/components/LessonEditor/screens/MainScreen.jsx',
+  '../src/pages/Schedule/components/LessonEditor/ui/SubjectAppearance.jsx',
 );
 const gradientScreenPath = path.resolve(
   __dirname,
@@ -370,7 +370,7 @@ test('all UI gradient call sites use the shared surface component', () => {
   const lessonViewerSource = fs.readFileSync(lessonViewerPath, 'utf8');
   const breakCardSource = fs.readFileSync(breakCardPath, 'utf8');
   const taskEditorSource = fs.readFileSync(taskEditorPath, 'utf8');
-  const mainScreenSource = fs.readFileSync(mainScreenPath, 'utf8');
+  const subjectAppearanceSource = fs.readFileSync(subjectAppearancePath, 'utf8');
   const migratedGradientSources = [
     gradientScreenPath,
     colorSpectrumPickerPath,
@@ -397,9 +397,9 @@ test('all UI gradient call sites use the shared surface component', () => {
   assert.doesNotMatch(lessonViewerSource, /getHeaderBackground/);
   assert.match(breakCardSource, /<GradientBackground[\s\S]*appearance\.fillGradient/);
   assert.match(taskEditorSource, /<GradientBackground[\s\S]*gradientOpacity=\{0\.1\}/);
-  assert.match(mainScreenSource, /<GradientBackground[\s\S]*gradient=\{cardGradient\}[\s\S]*fallbackColor=\{cardColor\}/);
+  assert.match(subjectAppearanceSource, /<GradientBackground[\s\S]*gradient=\{picture \? null : activeGrad\}[\s\S]*fallbackColor=\{subjectColor\}/);
   assert.doesNotMatch(gridSource, /gradientTile:\s*\{[^}]*borderWidth/);
-  assert.doesNotMatch(mainScreenSource, /colorPreview:\s*\{[^}]*borderWidth/);
+  assert.doesNotMatch(subjectAppearanceSource, /preview:\s*\{[^}]*borderWidth/);
   for (const source of migratedGradientSources) {
     assert.doesNotMatch(source, /expo-linear-gradient/);
     assert.match(source, /GradientBackground/);

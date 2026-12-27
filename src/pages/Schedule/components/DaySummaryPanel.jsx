@@ -3,9 +3,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CheckSquare, Square } from "phosphor-react-native";
 
 import SidePanel from "../../../components/ui/SidePanel";
+import SelectionButton from "../../../components/ui/SelectionButton";
 import { getReadableTextColor } from "../../../config/themes";
 import { SPACE, TYPE } from "../../../config/uiTokens";
 import { useNowTick } from "../../../hooks/useNowTick";
+import { plannerNow } from "../../../utils/plannerClock";
 import { createDateAtTime } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
@@ -42,7 +44,7 @@ export const getDayFocus = (date, lessons, now) => {
 // Shown beside the day on wide screens, where the day column leaves room for a summary.
 // "side" docks a SidePanel beside the day on wide windows; "below" fills the empty lower half of a tablet in portrait.
 export default function DaySummaryPanel({
-  date, dayData, schedule, themeColors, lang, getRelatedTasks, onLessonPress, placement = "side", contentMaxWidth,
+  date, dayData, schedule, themeColors, lang, getRelatedTasks, onToggleTask, onLessonPress, placement = "side", contentMaxWidth,
   visible = true, windowClass,
 }) {
   const clock = useTimeFormat();
@@ -53,12 +55,13 @@ export default function DaySummaryPanel({
     const end = getLessonBounds(date, lesson)?.end;
     return end > latest.at ? { at: end, time: lesson.timeInfo.end } : latest;
   }, { at: 0 }).time;
-  const isToday = date.toDateString() === new Date().toDateString();
+  const now = new Date(plannerNow());
+  const isToday = date.toDateString() === now.toDateString();
   // As in the day itself, time before the first class counts only today.
   const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
   const freeTime = timeline.filter((entry, index) => entry.type === "free" && (isToday || index > firstLessonIndex));
-  const now = useNowTick(date, isToday && lessons.length > 0, 60000);
-  const focus = getDayFocus(date, lessons, (now ?? new Date()).getTime());
+  const tick = useNowTick(date, isToday && lessons.length > 0, 60000);
+  const focus = getDayFocus(date, lessons, (tick ?? now).getTime());
   const subjects = useMemo(
     () => new Map((schedule?.subjects || []).map((subject) => [subject.id, subject])),
     [schedule?.subjects],
@@ -133,28 +136,37 @@ export default function DaySummaryPanel({
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: themeColors.textColor2 }]}>{t("schedule.day_panel.tasks", lang)}</Text>
           {tasks.map(({ task, lesson }, index) => {
-            const Icon = task?.completed ? CheckSquare : Square;
+            const completed = !!task.completed;
+            const Icon = completed ? CheckSquare : Square;
+            const title = task.text || t("tasks.empty_text", lang);
+            const subject = subjects.get(lesson.subjectId)?.name || t("common.untitled", lang);
             return (
-              <Pressable
-                key={task?.id || index}
-                accessibilityRole="button"
-                onPress={() => onLessonPress(lesson)}
-                style={({ hovered }) => [styles.taskRow, hovered && { backgroundColor: themeColors.hoverColor }]}
-              >
-                <Icon size={18} color={task?.completed ? themeColors.accentTextColor : themeColors.textColor2}
-                  weight={task?.completed ? "fill" : "regular"} />
-                <View style={styles.taskText}>
+              <View key={task.id || index} style={styles.taskRow}>
+                <SelectionButton
+                  accessibilityLabel={`${subject}: ${title}`}
+                  accessibilityState={{ checked: completed }} aria-checked={completed}
+                  disabled={!task.id}
+                  onPress={() => onToggleTask(task)}
+                  style={styles.taskCheckbox}
+                >
+                  <Icon size={22} color={completed ? themeColors.accentTextColor : themeColors.textColor2}
+                    weight={completed ? "fill" : "regular"} />
+                </SelectionButton>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint={t("schedule.lesson_viewer.go_to_lesson", lang)}
+                  onPress={() => onLessonPress(lesson)}
+                  style={({ hovered }) => [styles.taskText, hovered && { backgroundColor: themeColors.hoverColor }]}
+                >
                   <Text numberOfLines={2} style={[styles.rowText, {
-                    color: task?.completed ? themeColors.textColor2 : themeColors.textColor,
-                    textDecorationLine: task?.completed ? "line-through" : "none",
+                    color: completed ? themeColors.textColor2 : themeColors.textColor,
+                    textDecorationLine: completed ? "line-through" : "none",
                   }]}>
-                    {task?.text || t("tasks.empty_text", lang)}
+                    {title}
                   </Text>
-                  <Text numberOfLines={1} style={[styles.rowMeta, { color: themeColors.textColor2 }]}>
-                    {subjects.get(lesson.subjectId)?.name || t("common.untitled", lang)}
-                  </Text>
-                </View>
-              </Pressable>
+                  <Text numberOfLines={1} style={[styles.rowMeta, { color: themeColors.textColor2 }]}>{subject}</Text>
+                </Pressable>
+              </View>
             );
           })}
         </View>
@@ -197,6 +209,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 32 },
   rowText: { fontSize: 14, fontWeight: "600" },
   rowMeta: { fontSize: 12, fontWeight: "500" },
-  taskRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 8, paddingHorizontal: 6, borderRadius: 10 },
-  taskText: { flex: 1, minWidth: 0, gap: 2 },
+  taskRow: { flexDirection: "row", alignItems: "center" },
+  taskCheckbox: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  taskText: { flex: 1, minWidth: 0, minHeight: 44, gap: 2, padding: 6, borderRadius: 10 },
 });

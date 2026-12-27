@@ -615,7 +615,7 @@ test('legal acceptance records versions per scope and expires unclaimed entry re
       getItem: async key => values.get(key) || null, setItem: async (key, value) => values.set(key, value),
       removeItem: async key => values.delete(key), multiRemove: async keys => keys.forEach(key => values.delete(key)),
     },
-    '../config/legalDocuments.generated': { getLegalDocument: type => ({ version: type === 'terms' ? '2.4' : '2.3' }) },
+    '../config/legalMetadata.generated.json': { terms: { version: '2.4' }, privacy: { version: '2.3' } },
   });
   assert.equal(await service.hasLegalAcceptance('guest'), false);
   await service.recordLegalAcceptance('uk', 'entry');
@@ -624,6 +624,7 @@ test('legal acceptance records versions per scope and expires unclaimed entry re
   assert.equal(await service.hasLegalAcceptance('entry'), false);
   assert.equal(await service.hasLegalAcceptance('user:two'), false);
   const key = [...values.keys()][0], receipt = JSON.parse(values.get(key));
+  assert.deepEqual([receipt.terms, receipt.privacy], ['2.4', '2.3']);
   values.set(key, JSON.stringify({ ...receipt, terms: 'old-version' }));
   assert.equal(await service.hasLegalAcceptance('user:one'), false);
   await service.recordLegalAcceptance('en', 'entry');

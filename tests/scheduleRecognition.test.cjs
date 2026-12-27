@@ -535,7 +535,8 @@ function loadPicker(cloudRecognitionEnabled, service, readLocalSchedule, account
   const dependencies = {
     '@react-native-async-storage/async-storage': service.storage || { getItem: async () => null, setItem: async () => {} },
     '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => true }) },
-    'react-native': { Platform: { OS: 'ios' }, Text: 'Text', View: 'View', Image: 'Image', StyleSheet: { create: x => x } },
+    'react-native': { Platform: { OS: 'ios' }, Text: 'Text', View: 'View', Image: 'Image', StyleSheet: { create: x => x },
+      AppState: { addEventListener: () => ({ remove() {} }) } },
     '../../../pages/Settings/AccountAccessContext': { useAccountAccess() {
       const [adult, setAdult] = React.useState(false);
       return { adult, age: { pending: false, setConfirmed: setAdult, guest: account.guest } };
@@ -568,6 +569,23 @@ function loadPicker(cloudRecognitionEnabled, service, readLocalSchedule, account
     return React.createElement(Picker, { ...props, key: layout, session });
   };
 }
+
+test('the picker keeps space for usage and reset information while the first quota is pending', async t => {
+  const answer = Promise.withResolvers();
+  const Component = loadPicker(true, { getRecognitionQuota: () => answer.promise });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const lines = () => tree.root.findByProps({ children: 'AI recognition · Guest' }).parent.findAllByType('Text');
+  const before = lines().map(line => line.props.style);
+  assert.equal(before.length, 4);
+  assert.equal(lines()[1].props.children.trim(), '');
+  assert.equal(lines()[2].props.children.trim(), '');
+  await act(async () => answer.resolve({ used: 2, limit: 3, resetAt: Date.now() + 60000 }));
+  assert.deepEqual(lines().map(line => line.props.style), before);
+  assert.equal(lines()[1].props.children, 'Used 2 of 3');
+  assert.match(lines()[2].props.children, /^Resets on /);
+});
 
 test('the picker displays server usage, reflects charged errors and keeps on-device reading available at zero', async t => {
   const resetAt = Date.now() + 3600000;
@@ -836,16 +854,18 @@ test('quota requests send no file or user data and keep guest and signed-in cred
   });
   const service = loadSelectionService('web', {
     '@react-native-async-storage/async-storage': { getItem: async () => installation },
-    '../config/firebase': { app: { options: { projectId: 'demo' } }, auth: { currentUser: { getIdToken: async () => 'private' } } },
+    '../config/firebase': { app: { options: { projectId: 'demo' } }, auth: { currentUser: { uid: 'me', getIdToken: async () => 'private' } } },
     './recognitionAppCheck': { getRecognitionToken: async () => 'app-token' },
   });
   for (const guest of [true, false]) {
-    assert.deepEqual(await service.getRecognitionQuota(guest, new AbortController().signal), quota);
+    assert.deepEqual(await service.getRecognitionQuota(guest, new AbortController().signal, guest ? null : 'me'), quota);
     const request = calls.at(-1);
     assert.deepEqual(JSON.parse(request.body), { installation, action: 'quota' });
     assert.equal(request.headers['X-Firebase-AppCheck'], 'app-token');
     assert.equal(request.headers.Authorization, guest ? undefined : 'Bearer private');
   }
+  await assert.rejects(service.getRecognitionQuota(false, new AbortController().signal, 'other'), /verification/);
+  assert.equal(calls.length, 2);
 });
 
 test('a saved webpage disguised as a PNG never enters the selection or starts a scan', async t => {

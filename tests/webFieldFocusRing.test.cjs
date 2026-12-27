@@ -19,7 +19,6 @@ function loadWebThemeStyles(mode, data) {
   mod.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = mod.require.bind(mod);
   mod.require = name => {
-    if (name === '../../hooks/useWebAppIcon') return () => '/classic.png';
     if (name === '../../hooks/useAppTheme') return { __esModule: true, default: () => ({ colorScheme: mode, colors: themes.getColors(mode, 'blue') }) };
     if (name === '../../context/ScheduleProvider') return { useScheduleData: () => data.current };
     if (name === '../../config/motion') return require('../src/config/motion.js');

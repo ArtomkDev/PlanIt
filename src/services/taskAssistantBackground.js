@@ -21,7 +21,7 @@ async function deliverPending() {
   let remaining = false;
   const schedules = (data?.schedules || []).map(item => withStartingWeekFallback(item, data.global));
   for (const schedule of schedules) {
-    if (schedule.isDeleted) continue;
+    if (schedule.isDeleted || schedule.liveCode) continue;
     const store = assistantSession(user.uid, schedule.id);
     const release = store.subscribe(() => {});
     try {

@@ -1,10 +1,13 @@
 import React, { forwardRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { DotsThree, LockSimple, Plus } from 'phosphor-react-native';
+import ThemeLandscape from '../../../../components/ThemeLandscape';
 import IconButton from '../../../../components/ui/IconButton';
 import SelectionButton from '../../../../components/ui/SelectionButton';
 
 export const TILE_GAP = 10;
+const MIN_TILE_WIDTH = 96;
+const WIDE_TILE_WIDTH = 104;
 
 function TileFrame({ selected, highlighted, colors, dashed, children, ...props }) {
   return (
@@ -19,9 +22,9 @@ function TileFrame({ selected, highlighted, colors, dashed, children, ...props }
   );
 }
 
-// A miniature of the app in a theme's colors and corners: a toolbar, the current class and the next one.
+// Leave room below the current class for the landscape on Orbit themes.
 export const ThemeTile = forwardRef(function ThemeTile({
-  label, sample, selected, highlighted, locked, onPress, colors, style, menuLabel, onMenu,
+  label, sample, selected, highlighted, locked, onPress, colors, style, menuLabel, onMenu, animate,
 }, menuRef) {
   const corner = Math.min((sample.radius ?? 14) / 2.5, 9);
   return (
@@ -29,19 +32,21 @@ export const ThemeTile = forwardRef(function ThemeTile({
       <TileFrame accessibilityRole="radio" accessibilityLabel={label} colors={colors} selected={selected} highlighted={highlighted}
         accessibilityState={{ checked: selected, selected }} aria-checked={selected} aria-selected={selected} onPress={onPress}>
         <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-          style={[styles.sample, { backgroundColor: sample.backgroundColor, borderColor: sample.borderColor }]}>
+          style={[styles.sample, sample.landscape && styles.landscapeSample,
+            { backgroundColor: sample.backgroundColor, borderColor: sample.borderColor }]}>
+          <ThemeLandscape name={sample.landscape} style={styles.landscape} animate={animate} />
           <View style={styles.sampleToolbar}>
             <View style={[styles.sampleAvatar, { backgroundColor: sample.accentColor }]} />
             <View style={[styles.sampleHeading, { backgroundColor: sample.textColor }]} />
             <View style={[styles.sampleAction, { backgroundColor: sample.buttonColor ?? sample.textColor3 }]} />
           </View>
-          <View style={[styles.sampleLesson, { backgroundColor: sample.accentColor, borderRadius: corner }]}>
+          <View style={[styles.sampleLesson, sample.landscape && styles.compactLesson, { backgroundColor: sample.accentColor, borderRadius: corner }]}>
             <View style={[styles.sampleLessonTitle, { backgroundColor: sample.textOnAccent }]} />
             <View style={[styles.sampleLessonDetail, { backgroundColor: sample.textOnAccent }]} />
           </View>
-          <View style={[styles.sampleNextLesson, { backgroundColor: sample.backgroundColor2, borderColor: sample.borderColor, borderRadius: corner }]}>
+          {!sample.landscape && <View style={[styles.sampleNextLesson, { backgroundColor: sample.backgroundColor2, borderColor: sample.borderColor, borderRadius: corner }]}>
             <View style={[styles.sampleNextTitle, { backgroundColor: sample.textColor2 }]} />
-          </View>
+          </View>}
         </View>
         <View style={[styles.labelRow, onMenu && styles.labelRowWithMenu]}>
           <Text numberOfLines={1} style={[styles.label, { color: colors.textColor }]}>{label}</Text>
@@ -80,7 +85,10 @@ export function AddTile({ label, colors, style, onPress, active }) {
 const styles = StyleSheet.create({
   tile: { minWidth: 0, borderWidth: 2, borderRadius: 16, padding: 6 },
   focusOutline: { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2 },
-  sample: { height: 92, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, padding: 8, gap: 7 },
+  sample: { height: 92, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, padding: 8, gap: 7, overflow: 'hidden' },
+  landscapeSample: { gap: 4, paddingTop: 6 },
+  landscape: { opacity: 0.85, maxHeight: '50%' },
+  compactLesson: { height: 22, gap: 3 },
   sampleToolbar: { height: 10, flexDirection: 'row', alignItems: 'center', gap: 5 },
   sampleAvatar: { width: 8, height: 8, borderRadius: 3 },
   sampleHeading: { width: '42%', height: 3, borderRadius: 2, opacity: 0.8 },
@@ -102,10 +110,11 @@ const styles = StyleSheet.create({
   addIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 });
 
-// Phones show three tiles a row, like the modes; a wide settings column fits five.
-export function useTileGrid() {
+// Keep the Orbit collection in complete rows, with room for the longest label and its lock.
+export function useTileGrid(wideColumns = 5) {
   const [width, setWidth] = useState(0);
-  const columns = width >= 560 ? 5 : 3;
+  const columns = width + TILE_GAP >= wideColumns * (WIDE_TILE_WIDTH + TILE_GAP) ? wideColumns
+    : width + TILE_GAP >= 3 * (MIN_TILE_WIDTH + TILE_GAP) ? 3 : 2;
   return {
     onLayout: event => setWidth(event.nativeEvent.layout.width),
     tileStyle: width ? { width: Math.floor((width - (columns - 1) * TILE_GAP) / columns) } : gridStyles.fallbackTile,

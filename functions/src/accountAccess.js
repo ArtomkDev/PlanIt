@@ -29,12 +29,16 @@ export const premiumSandboxEnabled = () => process.env.GCLOUD_PROJECT === 'plani
   && process.env.PLANIT_APP_STORE_BILLING_ENABLED !== 'true'
   && process.env.PLANIT_WEB_BILLING_ENABLED !== 'true';
 
+export function activeSubscriptionUntil(entitlements, now) {
+  return Math.max(future(entitlements?.subscriptionUntil, now),
+    premiumSandboxEnabled() ? future(entitlements?.devSubscriptionUntil, now) : 0);
+}
+
 // Administration manages only the manual grant. Revoking it must not cancel a paid term.
 export function activePremiumUntil(entitlements, now = Date.now()) {
   const manual = premiumUntil(entitlements, now);
   return manual === 'lifetime' ? manual : Math.max(manual,
-    future(entitlements?.trialUntil, now), future(entitlements?.subscriptionUntil, now),
-    premiumSandboxEnabled() ? future(entitlements?.devSubscriptionUntil, now) : 0);
+    future(entitlements?.trialUntil, now), activeSubscriptionUntil(entitlements, now));
 }
 
 // Write the event in the grant transaction. Another overlapping term is still the same activation.
@@ -89,7 +93,7 @@ export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
     if (existing?.billingId) {
       access.billingLinked = true;
       if (existing.paddlePortalId || rights?.subscriptionStore === 'paddle') access.webBillingHistory = true;
-      if (!until && rights?.subscriptionUntil <= now && rights.subscriptionUntil > (existing.billingCheckedAt || 0)) {
+      if (rights?.subscriptionUntil <= now && rights.subscriptionUntil > (existing.billingCheckedAt || 0)) {
         access.recheckSubscription = true;
       }
     }
@@ -144,6 +148,10 @@ export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
     }
     if (access.subscriptionStore === 'play_store' && rights?.subscriptionProductId) {
       access.subscriptionProductId = rights.subscriptionProductId;
+    }
+    if (access.subscriptionUntil && existing.manualStartedAt === access.subscriptionUntil
+      && Number.isSafeInteger(rights.manualPremiumUntil) && rights.manualPremiumUntil > access.subscriptionUntil) {
+      access.savedOrbitDays = Math.ceil((rights.manualPremiumUntil - access.subscriptionUntil) / 86400000);
     }
     if (existing?.publicId) return { publicId: existing.publicId, ...access };
 

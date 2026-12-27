@@ -329,6 +329,8 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
   const footerBottomPadding = usesDialogs ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);
   const LiveScheduleMembers = visible && generatedCode && user?.uid
     ? require('../schedule/LiveScheduleMembers').default : null;
+  const LiveScheduleHistory = visible && canPublishLive && user?.uid && method === 'live' && !generatedCode && !loading
+    ? require('../schedule/LiveScheduleHistory').default : null;
   const showShareAction = !generatedCode && (method === "document" || !!user?.uid);
   const showFooter = showShareAction || !!errorMessage || !!successMessage;
   const codeView = !!generatedCode || method !== "document";
@@ -501,6 +503,8 @@ export default function ShareScheduleModal({ visible, onClose, scheduleToShare, 
 
           {user?.uid && method !== 'document' && <ScheduleAccessSettings {...policy} lang={lang} themeColors={themeColors}
             disabled={loading} onChange={method === 'live' ? setLivePolicy : setCodePolicy} />}
+          {LiveScheduleHistory && <LiveScheduleHistory key={user.uid + ':' + scheduleToShare.id} owner uid={user.uid}
+            scheduleId={scheduleToShare.id} lang={lang} themeColors={themeColors} />}
 
           {((method === "document" && preferencesReady && !backup) || (method === "code" && user?.uid)) && <>
             <ExportSection title={t(method === "document" ? "share.document_content" : "share.privacy_settings", lang)} icon={ListChecks}

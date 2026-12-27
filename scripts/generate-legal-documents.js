@@ -8,6 +8,7 @@ const SOURCE_DIR = process.env.PLANIT_LEGAL_SOURCE_DIR
   ? path.resolve(process.env.PLANIT_LEGAL_SOURCE_DIR)
   : DEFAULT_SOURCE_DIR;
 const OUTPUT_FILE = path.join(PROJECT_ROOT, "src", "config", "legalDocuments.generated.js");
+const METADATA_FILE = path.join(PROJECT_ROOT, "src", "config", "legalMetadata.generated.json");
 const WEBSITE_LEGAL_DIR = process.env.PLANIT_LEGAL_WEBSITE_DIR
   ? path.resolve(process.env.PLANIT_LEGAL_WEBSITE_DIR)
   : path.resolve(PROJECT_ROOT, "..", "planit-website", "public", "content", "legal");
@@ -393,20 +394,26 @@ function main() {
     return translated;
   });
   const inApp = (_, index) => !DOCUMENTS[index].websiteOnly;
-  const generatedSource = buildGeneratedSource(documents.filter(inApp), ukrainianDocuments.filter(inApp));
+  const metadata = Object.fromEntries(documents.map(({ type, slug, version }) => [type, { slug, version }]));
+  const outputs = [
+    [OUTPUT_FILE, buildGeneratedSource(documents.filter(inApp), ukrainianDocuments.filter(inApp))],
+    [METADATA_FILE, JSON.stringify(metadata, null, 2) + "\n"],
+  ];
 
   if (checkOnly) {
-    const currentSource = fs.existsSync(OUTPUT_FILE) ? fs.readFileSync(OUTPUT_FILE, "utf8") : "";
-
-    if (currentSource !== generatedSource) {
-      throw new Error("Generated legal documents are out of date. Run npm run legal:sync.");
+    for (const [file, source] of outputs) {
+      if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== source) {
+        throw new Error(`${path.basename(file)} is out of date. Run npm run legal:sync.`);
+      }
     }
     assertWebsiteDocumentsCurrent();
     return;
   }
 
-  ensureDirectoryFor(OUTPUT_FILE);
-  fs.writeFileSync(OUTPUT_FILE, generatedSource, "utf8");
+  for (const [file, source] of outputs) {
+    ensureDirectoryFor(file);
+    fs.writeFileSync(file, source, "utf8");
+  }
   const syncedWebsite = syncWebsiteDocuments();
   console.log(`Generated ${documents.length} legal documents from ${SOURCE_DIR}`);
   if (syncedWebsite) {

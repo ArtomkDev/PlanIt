@@ -47,6 +47,43 @@ function load(t) {
 
 const texts = tree => tree.root.findAllByType('Text').map(node => node.props.children);
 
+test('the web legal reader requests documents on open and retries a failed download', async t => {
+  const { ScreenErrorBoundary, Schedule, reported } = load(t);
+  const file = path.resolve(__dirname, '../src/pages/Settings/components/LegalDocumentScreen.web.jsx');
+  const reader = new Module(file, module);
+  const download = Promise.withResolvers();
+  let requests = 0;
+  const mocks = {
+    react: React,
+    'react-native': { View: 'View' },
+    '../../../components/ErrorBoundary': { ScreenErrorBoundary },
+    '../../../components/ui/BlymLoader': 'Loader',
+    '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
+    '../../../utils/i18n': { t: (key, lang) => `${lang}:${key}` },
+    get './LegalDocumentScreen.jsx'() {
+      requests++;
+      return requests === 1 ? Object.assign(download.promise, { __esModule: true }) : () => React.createElement('Reader');
+    },
+  };
+  reader.require = name => mocks[name];
+  reader._compile(babel.transformFileSync(file, {
+    configFile: false, babelrc: false,
+    plugins: ['@babel/plugin-transform-dynamic-import', '@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
+  }).code, file);
+  assert.equal(requests, 0);
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Schedule.Provider, { value: true }, React.createElement(reader.exports.default)));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityLabel, 'uk:schedule.loading');
+  await act(async () => download.reject(new Error('offline')));
+  assert.deepEqual(reported, [['offline', 'render LegalDocument']]);
+  await act(async () => tree.root.findByType('AppButton').props.onPress());
+  assert.equal(requests, 2);
+  assert.equal(tree.root.findAllByType('Reader').length, 1);
+});
+
 test('a broken screen is replaced, reported once and opened again on retry while the other screens stay', async t => {
   const { ScreenErrorBoundary, Schedule, reported, splash } = load(t);
   let broken = true;

@@ -133,34 +133,30 @@ function browserDictation(locale, signal, onPartial, onStopReady, onState) {
   });
 }
 
-async function nativeDictation(locale, groups, signal, onPartial, onStopReady, onState, onLevel) {
+async function nativeDictation(locale, groups, signal, onPartial, onStopReady, onState) {
   const cancel = () => nativeSpeech.cancel();
   signal.addEventListener('abort', cancel, { once: true });
   let subscription;
-  let levels;
   try {
     if (!nativeSpeech.dictateWithContext) return { results: [await nativeSpeech.dictate(locale)] };
     subscription = nativeSpeech.addListener('onPartial', event => {
       onState?.(event.finished ? 'transcribing' : 'listening');
       if (event.text != null) onPartial(event.text);
     });
-    if (onLevel) levels = nativeSpeech.addListener('onLevel', event => onLevel(event.level));
     const pending = nativeSpeech.dictateWithContext(locale, localHints(groups));
     onStopReady(() => nativeSpeech.stop());
     return await pending;
   } finally {
     subscription?.remove();
-    levels?.remove();
     signal.removeEventListener('abort', cancel);
   }
 }
 
-// `onLevel` receives the microphone level from 0 to 1 while the device recognizer listens.
-export async function dictate({ locale, groups, signal, onPartial, onStopReady, onState, onLevel }) {
+export async function dictate({ locale, groups, signal, onPartial, onStopReady, onState }) {
   if (signal.aborted) return { text: '' };
   if (!hasDictation()) throw new Error('voice');
   const { results, partial } = nativeSpeech
-    ? await nativeDictation(locale, groups, signal, onPartial, onStopReady, onState, onLevel)
+    ? await nativeDictation(locale, groups, signal, onPartial, onStopReady, onState)
     : await browserDictation(locale, signal, onPartial, onStopReady, onState);
   if (signal.aborted) return { text: '' };
   const [text = '', ...alternatives] = results.map(item => item.trim()).filter(Boolean);

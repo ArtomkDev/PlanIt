@@ -43,8 +43,8 @@ const lessons = [
   [5, 4, 'resistance', 'практична', undefined, 'resistancePractice', 'потік ОНС14\nз 17.10.2026', 'Яфонкін Анатолій Олексійович'],
 ];
 
-export function createCollegeTestSchedule() {
-  const monday = getLastMondayDate();
+export function createCollegeTestSchedule(dateInput) {
+  const monday = getLastMondayDate(dateInput);
   const teacherNames = [...new Set([
     ...subjects.map(({ teacher }) => teacher).filter(Boolean),
     'Яфонкін Анатолій Олексійович',

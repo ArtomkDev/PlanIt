@@ -19,13 +19,19 @@ function fixture() {
     ['settings', { enabled: true }], ['_internalAccounts/signed-in', { entitlements }],
   ]);
   const doc = id => ({ id });
+  const snapshot = ref => ({ exists: data.has(ref.id), data: () => data.get(ref.id) });
+  const reads = [];
   const db = {
     doc, collection: name => {
       assert.equal(name, '_internalTaskAssistant');
       return { doc };
     },
-    runTransaction: callback => callback({
-      get: async ref => ({ exists: data.has(ref.id), data: () => data.get(ref.id) }),
+    runTransaction: (callback, options) => callback({
+      get: async ref => snapshot(ref),
+      getAll: async (...refs) => {
+        reads.push({ readOnly: options?.readOnly, count: refs.length });
+        return refs.map(snapshot);
+      },
       set: (ref, value) => data.set(ref.id, value),
       update: (ref, patch) => data.set(ref.id, { ...data.get(ref.id), ...patch }),
     }),
@@ -53,7 +59,7 @@ function fixture() {
     await handleTaskAssistant(request, response, options);
     return response;
   };
-  return { run, options, data, entitlements, calls, reply };
+  return { run, options, data, entitlements, calls, reply, reads };
 }
 
 test('Dev sandbox defaults to five demo drafts without provider calls, even from older clients', async t => {
@@ -140,6 +146,30 @@ test('only verified adults can submit a limited, consented task command', async 
   assert.equal(calls.length, 0);
 });
 
+test('quota uses one read-only batch and cached or client-supplied limits never authorize a draft', async () => {
+  const { run, data, calls, reads } = fixture();
+  const fresh = (await run(quota)).body.quota;
+  assert.deepEqual(reads, [{ readOnly: true, count: 4 }]);
+  assert.equal((await run({ ...draft(), quota: fresh })).code, 400);
+  assert.equal((await run({ ...quota, limit: 100 })).code, 400);
+  data.get('settings').limits = { free: 1 };
+  const spent = (await run()).body.quota;
+  assert.equal(spent.used, 1);
+  assert.equal(spent.limit, 1);
+  assert.deepEqual((await run()).body, { error: 'exhausted', quota: spent });
+  assert.deepEqual((await run(quota)).body.quota, spent);
+  assert.equal(calls.length, 3);
+});
+
+test('a malformed active usage counter fails closed', async () => {
+  const { run, data, calls } = fixture();
+  const key = assistantAccountKey('signed-in', 'test-salt');
+  data.set(key, { free: { used: -1, daily: true, resetAt: Date.now() + day } });
+  assert.equal((await run(quota)).code, 503);
+  assert.equal((await run()).code, 503);
+  assert.equal(calls.length, 0);
+});
+
 test('free and Premium windows are independent and start with the first successful draft', async t => {
   const now = Date.now();
   t.mock.method(Date, 'now', () => now);
@@ -222,7 +252,9 @@ test('restrictions, global budget, moderation, concurrent and failed requests fa
   assert.equal((await run()).code, 403);
   data.delete('account_security/signed-in');
   data.get('settings').dailyLimitMicros = 0;
-  assert.equal((await run()).code, 429);
+  const busy = await run();
+  assert.equal(busy.code, 429);
+  assert.deepEqual(busy.body.quota, { used: 0, limit: 25, resetAt: null });
   assert.equal(calls.length, 0);
   delete data.get('settings').dailyLimitMicros;
   const provider = options.providerRequest;
@@ -236,6 +268,7 @@ test('restrictions, global budget, moderation, concurrent and failed requests fa
   };
   assert.equal((await run()).code, 503);
   assert.equal(concurrent.code, 429);
+  assert.deepEqual(concurrent.body.quota, busy.body.quota);
   assert.equal(data.get('budget').estimatedMicros, 2000);
   assert.deepEqual((await run(quota)).body.quota, { used: 0, limit: 25, resetAt: null });
   options.providerRequest = provider;
@@ -334,6 +367,102 @@ test('chat extracts the whole offline batch, checks source coverage and charges 
     assert.equal((await run({ ...command, ...fields })).code, 400);
   }
   assert.equal((await run({ ...command, messages: [text, 'person@example.com'] })).code, 422);
+});
+
+test('opted-in chat can change a task, room and class offset in one reviewed batch', async () => {
+  const { run, calls, reply, data } = fixture();
+  const { text, ...base } = draft();
+  assert.equal((await run({ ...base, text, updates: true })).code, 400);
+  const messages = [
+    'Познач «Есе» виконаним і встанови високий пріоритет',
+    'Завтра фізика об 11:30 в аудиторії B12',
+    'Відтепер алгебра щоп’ятниці на 15 хв пізніше',
+    'Reopen “Есе”',
+  ];
+  const command = { ...base, messages, appLanguage: 'uk', updates: true };
+  const task = { operation: 'updateTask', target: 'Есе', completed: true, priority: null, difficulty: null,
+    estimatedMinutes: null, subjectName: null, subjectMention: null };
+  const room = { operation: 'changeRoom', text: 'Фізика', date: '2026-12-17', previousStart: '11:30',
+    scope: 'once', room: 'B12', subjectName: 'Фізика', subjectMention: 'фізика' };
+  const shift = { operation: 'shiftClass', text: 'Алгебра', date: '2026-12-18', previousStart: null,
+    scope: 'regular', shiftMinutes: 15, subjectName: 'Алгебра', subjectMention: 'алгебра' };
+  reply.tasks = [{ source: 0, ...task }, { source: 0, ...task, completed: null, priority: 'high' },
+    { source: 1, ...room }, { source: 2, ...shift }, { source: 3, ...task, completed: false }];
+  const result = await run(command);
+  assert.equal(result.code, 200);
+  assert.equal(result.body.quota.used, 1);
+  assert.deepEqual(result.body.tasks, [{ ...task, priority: 'high' }, room, shift, { ...task, completed: false }]);
+  assert.deepEqual(JSON.parse(calls[1].input), { today: command.today, appLanguage: 'uk', messages });
+  for (const operation of ['updateTask', 'changeRoom', 'shiftClass']) {
+    assert.ok(calls[1].instructions.includes(operation));
+    assert.ok(JSON.stringify(calls[1].text.format.schema).includes(operation));
+  }
+  assert.match(calls[1].instructions, /через N днів.*in 2 weeks/);
+  assert.match(calls[1].instructions, /month and year boundaries/);
+  assert.match(calls[1].instructions, /including relative wording/);
+  assert.match(calls[2].input, /Есе/);
+  assert.match(calls[2].input, /B12/);
+  assert.doesNotMatch(JSON.stringify([...data]), /Есе|B12|Алгебра/);
+  const legacy = { ...base, messages, appLanguage: 'uk', requestId: randomUUID() };
+  assert.notEqual((await run(legacy)).code, 200);
+  assert.doesNotMatch(calls.at(-1).instructions, /updateTask|changeRoom|shiftClass/);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).text.format.schema), /updateTask|changeRoom|shiftClass/);
+  assert.equal((await run(quota)).body.quota.used, 1);
+});
+
+test('chat rejects empty, out-of-range or invented updates without charging the user', async () => {
+  const { run, calls, reply } = fixture();
+  const { text, ...base } = draft();
+  assert.equal((await run({ ...base, messages: [text], updates: false })).code, 400);
+  assert.equal(calls.length, 0);
+  const task = { operation: 'updateTask', source: 0, target: 'Essay', priority: null, difficulty: null,
+    estimatedMinutes: null, completed: null };
+  const change = { source: 0, text: 'Physics', previousStart: null, date: null, scope: 'once' };
+  const shift = { ...change, operation: 'shiftClass', shiftMinutes: -30 };
+  const room = { ...change, operation: 'changeRoom', room: 'B12' };
+  const send = (item, message, files) => {
+    reply.tasks = [item];
+    if (files) reply.files = [];
+    return run({ ...base, messages: [message], updates: true, requestId: randomUUID(), files });
+  };
+  for (const invalid of [task, { ...task, completed: 'true' }, { ...task, priority: 'urgent' },
+    { ...task, target: 'Different task', priority: 'high' }, { ...task, estimatedMinutes: 241 },
+    { ...task, completed: true, text: 'Rename' }, { ...task, completed: true, files: ['f1'] }]) {
+    assert.notEqual((await send(invalid, 'Mark “Essay” as done')).code, 200);
+  }
+  for (const invalid of [{ ...shift, shiftMinutes: 0 }, { ...shift, shiftMinutes: -721 }, { ...shift, shiftMinutes: 721 },
+    { ...shift, shiftMinutes: 1.5 }, { ...shift, scope: 'all' }, { ...shift, date: '2026-02-30' },
+    { ...shift, previousStart: '25:30' }, { ...room, room: '' }, { ...room, room: 'B13' }, { ...room, start: '10:00' }]) {
+    assert.notEqual((await send(invalid, 'Move physics half an hour earlier in B12')).code, 200);
+  }
+  const files = [{ ref: 'f1', name: 'notes.pdf', size: 2000, message: 0, kind: 'pdf', excerpt: 'Move physics 30 minutes earlier' }];
+  assert.equal((await send(shift, '', files)).body.error, 'rejected');
+  assert.equal((await run(quota)).body.quota.used, 0);
+  const earlier = await send(shift, 'Move physics half an hour earlier', files);
+  assert.equal(earlier.body.tasks[0].shiftMinutes, -30);
+  assert.equal(earlier.body.quota.used, 1);
+});
+
+test('only verified Premium access permits changing the difficulty of an existing task', async () => {
+  const { run, reply, calls, entitlements } = fixture();
+  const send = () => {
+    const { text, ...base } = draft();
+    return run({ ...base, updates: true, messages: [`Set “${text}” to hard`] });
+  };
+  reply.tasks = [];
+  assert.equal((await send()).body.error, 'empty');
+  assert.match(calls[1].instructions, /For updateTask always set difficulty to null/);
+  const task = { operation: 'updateTask', target: draft().text, priority: null, estimatedMinutes: null,
+    difficulty: 'hard', completed: null };
+  reply.tasks = [{ ...task, source: 0 }];
+  assert.equal((await send()).body.error, 'rejected');
+  assert.equal((await run(quota)).body.quota.used, 0);
+  entitlements.trialUntil = Date.now() + day;
+  assert.deepEqual((await send()).body.tasks, [task]);
+  assert.doesNotMatch(calls.at(-2).instructions, /For updateTask always set difficulty to null/);
+  delete entitlements.trialUntil;
+  assert.equal((await send()).body.error, 'rejected');
+  assert.equal((await run(quota)).body.quota.used, 0);
 });
 
 test('localized chat separates the standalone course name from the title and the original wording', async () => {

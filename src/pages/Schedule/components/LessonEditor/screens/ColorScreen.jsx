@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { getClassPicture } from "../../../../../config/classPictures";
-import { cleanPattern, DEFAULT_PATTERN } from "../../../../../config/classPatterns";
+import { cleanPattern, DEFAULT_PATTERN, patternKey } from "../../../../../config/classPatterns";
+import { getSubjectColorPatch } from "../../../../../utils/scheduleColors";
 import PatternEditor from "../ui/PatternEditor";
 import PictureGrid from "../ui/PictureGrid";
 import ColorGrid from "../ui/ColorGrid";
@@ -16,6 +17,8 @@ export default function LessonEditorSubjectColorScreen({
   currentSubject,
   gradients,
   onSelect,
+  onDirtyChange,
+  onLeavePattern,
   onOpenColorPicker,
   onEditGradient,
   onAddGradient,
@@ -30,10 +33,22 @@ export default function LessonEditorSubjectColorScreen({
     savedPattern ? "pattern" : savedPicture ? "picture" : currentSubject?.typeColor === "gradient" ? "gradient" : "color"
   );
 
+  const editingPattern = activeTab === "pattern" && patternKey(pattern) !== patternKey(savedPattern || DEFAULT_PATTERN);
+  useEffect(() => { onDirtyChange?.(editingPattern); }, [editingPattern, onDirtyChange]);
+
+  const changeTab = tab => {
+    if (tab === activeTab) return;
+    if (!editingPattern || !onLeavePattern) return setActiveTab(tab);
+    onLeavePattern(() => {
+      setPattern(savedPattern || DEFAULT_PATTERN);
+      setActiveTab(tab);
+    });
+  };
+
   const selectBackground = patch => onSelect(currentSubject?.pattern ? { ...patch, pattern: null } : patch);
 
   const handleSelectColor = (colorKey) => {
-    selectBackground({ color: colorKey, typeColor: "color", ...(currentSubject?.picture && { picture: null }) });
+    onSelect(getSubjectColorPatch(currentSubject, colorKey));
   };
 
   const handleSelectGradient = (gradientId) => {
@@ -49,13 +64,13 @@ export default function LessonEditorSubjectColorScreen({
 
   return (
     <View style={styles.container}>
-      <View style={[styles.switcherWrapper, split && styles.compactWrapper]}>
-        <Text style={[styles.hint, split && styles.compactHint, { color: themeColors.textColor2 }]}>{t("schedule.lesson_editor.appearance_hint", lang)}</Text>
+      <View style={styles.switcherWrapper}>
+        {!split && <Text style={[styles.hint, { color: themeColors.textColor2 }]}>{t("schedule.lesson_editor.appearance_hint", lang)}</Text>}
         <TabSwitcher
-          size={split ? "toolbar" : "default"}
+          size="toolbar"
           tabs={tabs}
           activeTab={activeTab}
-          onTabPress={setActiveTab}
+          onTabPress={changeTab}
           themeColors={themeColors}
           containerBackgroundColor={themeColors.backgroundColor2}
         />
@@ -94,10 +109,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   switcherWrapper: {
     marginHorizontal: 16,
-    marginTop: 20,
+    marginVertical: 12,
   },
-  compactWrapper: { marginTop: 8, marginBottom: 8 },
-  compactHint: { marginBottom: 8 },
   content: { flex: 1, paddingHorizontal: 12 },
-  hint: { fontSize: 14, lineHeight: 21, marginBottom: 16 },
+  hint: { fontSize: 14, lineHeight: 21, marginBottom: 8 },
 });

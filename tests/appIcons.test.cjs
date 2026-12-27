@@ -85,7 +85,7 @@ function loadScreen({
   isFocused = true,
   dismissSheet = onClose => onClose(),
   usePreventRemove = () => {},
-  appState = { currentState: 'active', addEventListener() {} },
+  appState = { currentState: 'active', addEventListener: () => ({ remove() {} }) },
   animSpy = null,
   motionModule = null,
   visiblePacks = APP_ICON_PACKS,
@@ -257,9 +257,10 @@ function loadScreen({
     '../../../../hooks/useAppTheme': useAppTheme,
     '../../AccountAccessContext': { useAccountAccess: () => access },
     '../../../../context/ScheduleProvider': { useScheduleData: () => ({ user }), useScheduleSync: () => ({ isOnline }) },
+    '../../../../hooks/useAiQuota': load('../src/hooks/useAiQuota.js', { react: React, 'react-native': reactNativeMock }),
     '../../../../services/taskAssistantService': {
       COMMAND_LIMITS: require('../functions/src/taskAssistantContract.cjs').COMMAND_LIMITS,
-      taskAssistantEnabled, requestTaskAssistant,
+      taskAssistantEnabled, assistantQuota: load('../src/services/aiQuota.js', {}).createAiQuota(requestTaskAssistant),
     },
     '../../../../config/layoutMetrics': require('../src/config/layoutMetrics.js'),
     '../../../../config/uiTokens': require('../src/config/uiTokens.js'),
@@ -282,7 +283,7 @@ function loadScreen({
   function Layout({ children, listProps }) {
     const { data, renderItem, keyExtractor, onViewableItemsChanged, ListFooterComponent } = listProps;
     React.useEffect(() => {
-      const visible = data.filter(row => row.some(pack => visiblePacks.includes(pack)));
+      const visible = data.filter(pack => visiblePacks.includes(pack));
       onViewableItemsChanged?.({ viewableItems: visible.map(item => ({ item })) });
     }, [data, onViewableItemsChanged]);
     return React.createElement('Layout', { listProps }, children,
@@ -325,82 +326,12 @@ function loadScreen({
   }).default;
 }
 
-test('web keeps the picker, sidebar and tab in sync across reloads, theme and Orbit changes', async t => {
-  const stored = new Map();
-  const events = new Map();
-  const link = { href: '/favicon.ico', rel: 'icon' };
-  const previous = { window: global.window, document: global.document };
-  global.window = {
-    localStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) },
-    addEventListener: (name, listener) => events.set(name, listener),
-    removeEventListener: (name, listener) => { if (events.get(name) === listener) events.delete(name); },
-  };
-  global.document = { querySelector: selector => selector === 'link[rel="icon"]' ? link : null };
-  t.after(() => Object.assign(global, previous));
-
+test('web disables alternate app icons and exposes no picker actions', () => {
   const service = load('../src/services/appIconService.web.js', {});
-  assert.equal(service.supportsAppIcons, true);
-  await assert.rejects(service.setAppIcon('missing', true), /Unavailable/);
-  await assert.rejects(service.setAppIcon('jade'), /Unavailable/);
-  await service.setAppIcon('ivory');
-  const access = { isPremium: false };
-  const restored = load('../src/services/appIconService.web.js', {});
-  const useWebAppIcon = load('../src/hooks/useWebAppIcon.js', {
-    react: React,
-    'expo-asset': { Asset: { fromModule: source => ({ uri: path.basename(source) }) } },
-    '../services/appIconService': restored,
-    '../pages/Settings/AccountAccessContext': { useAccountAccess: () => access },
-  });
-  const alerts = [];
-  const Screen = loadScreen({ os: 'web', service: restored, access, colorScheme: 'dark',
-    dialog: { alert: options => alerts.push(options) }, reduceMotion: true });
-  function App({ scheme }) {
-    const uri = useWebAppIcon.default(scheme);
-    return React.createElement('Sidebar', { uri }, React.createElement(Screen));
-  }
-  const render = scheme => React.createElement(App, { scheme });
-  let tree;
-  await act(async () => { tree = create(render('light')); });
-  const tile = id => tree.root.findByProps({ testID: 'app-icon-' + id });
-  const check = (id, image) => {
-    assert.equal(tile(id).props.accessibilityState.checked, true);
-    assert.equal(tree.root.findByType('Sidebar').props.uri, image);
-    assert.equal(link.href, id === 'classic' ? '/favicon.ico' : image);
-  };
-  check('ivory', 'ivory.png');
-  await act(async () => tree.update(render('dark')));
-  check('ivory', 'ivory-dark.png');
-  assert.equal(path.basename(tree.root.findByProps({ testID: 'app-icon-hero-preview' }).props.source), 'ivory-dark.png');
-  await act(async () => tile('sunset').props.onPress());
-  check('sunset', 'sunset.png');
-  await act(async () => tile('jade').props.onPress());
-  check('sunset', 'sunset.png');
-  access.isPremium = true;
-  await act(async () => tree.update(render('dark')));
-  await act(async () => tile('jade').props.onPress());
-  check('jade', 'jade-dark.svg');
-  access.isPremium = false;
-  await act(async () => tree.update(render('dark')));
-  check('jade', 'jade-dark.svg');
-  assert.equal(load('../src/services/appIconService.web.js', {}).getAppIconId(), 'jade');
-  await assert.rejects(restored.setAppIcon('sapphire'), /Unavailable/);
-  await act(async () => tile('ivory').props.onPress());
-  check('ivory', 'ivory-dark.png');
-  await assert.rejects(restored.setAppIcon('jade'), /Unavailable/);
-  check('ivory', 'ivory-dark.png');
-  const [key] = stored.keys();
-  stored.set(key, 'neon');
-  await act(async () => events.get('storage')({ key }));
-  check('neon', 'neon.png');
-  stored.clear();
-  await act(async () => events.get('storage')({ key: null }));
-  check('classic', 'classic.png');
-  window.localStorage.setItem = () => { throw new Error('Storage blocked'); };
-  await act(async () => tile('sunset').props.onPress());
-  assert.equal(alerts[0].message, require('../src/locales/uk.js').default.settings.app_icon_screen.error);
-  check('classic', 'classic.png');
-  await act(async () => tree.unmount());
-  assert.equal(events.size, 0);
+  assert.equal(service.supportsAppIcons, false);
+  assert.equal(service.setAppIcon, undefined);
+  assert.equal(service.getAppIconId, undefined);
+  assert.equal(service.subscribeAppIcon, undefined);
 });
 
 test('Expo links one app icon module per platform and keeps the Android launcher library', () => {
@@ -1023,7 +954,7 @@ test('the icon catalog batches previews and attaches decoration only to visible 
   assert.equal(list.maxToRenderPerBatch, 1);
   const has = testID => tree.root.findAll(node => typeof node.type === 'string' && node.props.testID === testID).length > 0;
   const show = (...ids) => act(async () => list.onViewableItemsChanged({
-    viewableItems: list.data.filter(row => row.some(pack => ids.includes(pack.id))).map(item => ({ item })),
+    viewableItems: list.data.filter(pack => ids.includes(pack.id)).map(item => ({ item })),
   }));
   assert.equal(reads, 1);
   assert.ok(has('hero-winter-landscape'));
@@ -1295,36 +1226,41 @@ test('gemstone reflections travel across each row on a shared clock and reset ou
   await act(async () => tree.unmount());
 });
 
-test('Orbit grids and reflections follow the available web width when resized', async t => {
-  const service = { getAppIconId: () => 'classic', subscribeAppIcon: () => () => {} };
-  const Screen = loadScreen({ os: 'web', service, access: { isPremium: true } });
-  let tree;
-  await act(async () => { tree = create(React.createElement(Screen)); });
-  t.after(() => act(async () => tree.unmount()));
-  const hero = tree.root.findByProps({ testID: 'app-icon-hero-card' });
-  const reflection = id => {
-    const tile = tree.root.findByProps({ testID: 'app-icon-' + id });
-    return Object.assign({}, ...tile.findByType('AnimatedView').props.style);
-  };
-  for (const width of [390, 999, 1000, 1320, 1319, 640]) {
-    await act(async () => hero.props.onLayout({ nativeEvent: { layout: { width, height: 150 } } }));
-    const wide = width >= 800;
-    const { data } = tree.root.findByType('Layout').props.listProps;
-    assert.deepEqual(data.flat(), APP_ICON_PACKS);
-    assert.deepEqual(data.map(row => row.length), width >= 1320
-      ? [2, 2, 2, 2] : width >= 1000 ? [2, 2, 1, 1, 1, 1] : [1, 1, 1, 1, 1, 1, 1, 1]);
-    const grids = tree.root.findAllByProps({ accessibilityRole: 'radiogroup' });
-    assert.equal(grids.length, APP_ICON_PACKS.length);
-    for (const grid of grids) {
-      assert.equal(Object.assign({}, ...grid.props.style).flexWrap, wide ? 'nowrap' : 'wrap');
+for (const os of ['ios', 'android']) {
+  test(`${os} keeps one pack per card and four Orbit columns at phone and tablet widths`, async t => {
+    const { service } = setup(os);
+    const Screen = loadScreen({ os, service, access: { isPremium: true } });
+    let tree;
+    await act(async () => { tree = create(React.createElement(Screen)); });
+    t.after(() => act(async () => tree.unmount()));
+    const hero = tree.root.findByProps({ testID: 'app-icon-hero-card' });
+    const reflection = id => {
+      const tile = tree.root.findByProps({ testID: 'app-icon-' + id });
+      return Object.assign({}, ...tile.findByType('AnimatedView').props.style);
+    };
+    for (const width of [390, 1024, 1366]) {
+      await act(async () => hero.props.onLayout({ nativeEvent: { layout: { width, height: 150 } } }));
+      const { data, keyExtractor } = tree.root.findByType('Layout').props.listProps;
+      assert.deepEqual(data.map(keyExtractor), APP_ICON_PACKS.map(pack => pack.id));
+      const grids = tree.root.findAllByProps({ accessibilityRole: 'radiogroup' });
+      assert.equal(grids.length, APP_ICON_PACKS.length);
+      grids.forEach((grid, index) => {
+        const style = Object.assign({}, ...grid.props.style);
+        assert.equal(style.flexWrap, 'wrap');
+        const tiles = grid.findAllByType('SelectionButton');
+        assert.equal(tiles.length, APP_ICON_PACKS[index].icons.length);
+        if (APP_ICON_PACKS[index].premium) {
+          assert.equal(style.maxWidth, 472);
+          assert.equal(Object.assign({}, ...tiles[0].props.style({ pressed: false })).width, '25%');
+        }
+      });
+      // The fifth icon starts a fresh row of reflections.
+      assert.equal(reflection('amethyst').opacity.inputRange[1], 0.06 + 0.5);
+      assert.equal(reflection('lights').transform[0].translateX.outputRange[0], 3 * Math.sin(2.4));
+      assert.equal(reflection('dew').transform[0].rotate.outputRange[0], (105 * Math.sin(-1.2)) + 'deg');
     }
-    // The fifth icon continues the wave on desktop and starts a new row on smaller screens.
-    assert.equal(reflection('amethyst').opacity.inputRange[1], wide ? 0.06 + 4 * 0.038 : 0.06 + 0.5);
-    assert.equal(reflection('lights').transform[0].translateX.outputRange[0], 3 * Math.sin(wide ? 4 * 0.88 : 2.4));
-    const phase = wide ? 4 * 0.66 : 1.2;
-    assert.equal(reflection('dew').transform[0].rotate.outputRange[0], (105 * Math.sin(-phase)) + 'deg');
-  }
-});
+  });
+}
 
 test('web decorations share browser time across scroll and pause, then cancel on unmount', async t => {
   const timeline = { currentTime: 100 };
@@ -1614,7 +1550,7 @@ test('Orbit previews are free, switching requires Premium and all 32 existing ic
   const { data, onViewableItemsChanged } = tree.root.findByType('Layout').props.listProps;
   await act(async () => onViewableItemsChanged({ viewableItems: [{ item: data[0] }] }));
   assert.equal(tree.root.findAllByProps({ testID: 'scenery-glass' }).length, 0);
-  const viewableItems = data.filter(row => row.some(pack => pack.premium)).map(item => ({ item }));
+  const viewableItems = data.filter(pack => pack.premium).map(item => ({ item }));
   await act(async () => onViewableItemsChanged({ viewableItems }));
   assert.equal(gemTint('scenery-orbit-gems'), tints.get('tourmaline'));
   assert.equal(glassTint('scenery-glass'), tints.get('duet'));
@@ -1809,7 +1745,7 @@ test('Orbit checks limits once for all previews without sending a command and of
   assert.equal(requests.length, 1);
   assert.ok(labels().includes('До 40 відповідей ШІ на добу · 18+'));
   await act(async () => tree.unmount());
-  assert.equal(requests[0][1].aborted, true);
+  assert.equal(requests[0][1].aborted, false, 'closing a preview leaves the shared quota check intact');
 });
 
 test('a delayed quota response leaves the open Orbit offer unchanged and applies to the next preview', async () => {

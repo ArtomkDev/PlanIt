@@ -76,14 +76,25 @@ const dragLayer = {
   LessonDragArea: function LessonDragArea({ children }) { return React.createElement('DragArea', null, children); },
   DraggableLesson: function DraggableLesson({ children, style }) { return React.createElement('Draggable', { style }, children); },
 };
+const clock = load('src/hooks/useNowTick.js', {
+  react: React,
+  '../utils/plannerClock': require('../src/utils/plannerClock.js'),
+  'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
+});
 const WeekGridModule = load('src/pages/Schedule/components/WeekGrid.jsx', {
   react: React,
   'react-native': reactNative,
   'phosphor-react-native': { Plus: 'Plus', Prohibit: 'Prohibit' },
   '../../../context/TimeFormatContext': timeContext,
   '../../../context/SnowEdgeContext': require('../src/context/SnowEdgeContext.js'),
-  './LessonCard': 'LessonCard',
+  './LessonCard': {
+    __esModule: true, default: 'LessonCard',
+    getLessonCardRadius: (compact, style, radius) => radius ?? (style === 'plain' ? 6 : compact ? 14 : 18),
+  },
+  '../../../utils/timeLayout': loadPure('src/utils/timeLayout.js'),
   '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
+  '../../../hooks/useNowTick': clock,
+  '../../../utils/plannerClock': require('../src/utils/plannerClock.js'),
   '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => reducedMotion },
   '../../../config/motion': load('src/config/motion.js', {}),
   '../../../utils/scheduleTime': loadPure('src/utils/scheduleTime.js'),
@@ -144,6 +155,22 @@ async function renderGrid(t, props = {}) {
 test('day columns keep their share of the width left after the time column and gaps', () => {
   assert.equal(WeekGridModule.getWeekGridDayWidth(0, 0), 0);
   assert.equal(WeekGridModule.getWeekGridDayWidth(828, 6), (828 - 24 - 84 - 36) / 6);
+});
+
+test('changing the clock separates AM and PM on short rows without moving the week', async t => {
+  const slots = [...grid.rows, slotRow(2, '11:50', '12:10'), slotRow(3, '12:30', '13:50')];
+  const week = React.createElement(WeekGrid, { grid: { ...grid, rows: slots }, themeColors, lang: 'uk' });
+  const render = is24Hour => React.createElement(timeContext.TimeFormatContext.Provider, { value: getTimeFormat(is24Hour) }, week);
+  let tree;
+  await act(async () => { tree = create(render(true)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const labels = () => tree.root.findAllByType('Text').map(node => node.props.children);
+  const heights = gridRowsOf(tree).map(heightOf);
+  assert.ok(labels().includes('11:50–12:10'));
+  await act(async () => tree.update(render(false)));
+  assert.ok(labels().includes('11:50 AM'));
+  assert.ok(labels().includes('12:10 PM'));
+  assert.deepEqual(gridRowsOf(tree).map(heightOf), heights);
 });
 
 test('the first click opens the class at once and the second click of the same burst opens the editor', async t => {
@@ -376,6 +403,120 @@ test('a free cell under another class of that day cannot take a new one', async 
   assert.deepEqual(rendered.calls, []);
   await pressN(cells[3]);
   assert.deepEqual(rendered.calls.map(([name, date, slot]) => [name, date.getDate(), slot]), [['add', 10, 2]]);
+});
+
+test('only the current week follows the class clock, through the start and end of a custom class', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: +new Date(2026, 10, 9, 11, 59) });
+  const render = (props = {}) => React.createElement(clock.NowTickProvider, { activeDate: monday },
+    React.createElement(WeekGrid, { grid: timedGrid, themeColors, lang: 'uk', ...props }));
+  let tree;
+  await act(async () => { tree = create(render()); });
+  t.after(async () => act(async () => tree.unmount()));
+  const progress = () => tree.root.findAll(node => node.type === 'View' && node.props.accessibilityRole === 'progressbar')[0];
+  assert.equal(progress(), undefined);
+  await act(async () => t.mock.timers.tick(60000));
+  assert.equal(progress().props['aria-valuemin'], 0);
+  assert.equal(progress().props['aria-valuemax'], 90);
+  assert.equal(progress().props['aria-valuenow'], 0);
+  assert.equal(progress().props['aria-valuetext'], '0 min');
+  await act(async () => t.mock.timers.tick(15 * 60000));
+  assert.equal(progress().props['aria-valuenow'], 15);
+  assert.equal(progress().props['aria-valuetext'], '15 min');
+  await act(async () => tree.update(render({ embedded: true })));
+  assert.equal(progress(), undefined, 'previews do not show live progress');
+  await act(async () => tree.update(render({ grid: { ...timedGrid, days: timedGrid.days.map(day => ({
+    ...day, date: new Date(+day.date + 7 * 86400000),
+  })) } })));
+  assert.equal(progress(), undefined, 'the same timetable in another week');
+  await act(async () => tree.update(render()));
+  assert.equal(progress().props['aria-valuenow'], 15);
+  await act(async () => t.mock.timers.tick(75 * 60000));
+  assert.equal(progress(), undefined);
+});
+
+test('a free slot highlights its whole interval on hover and keyboard focus, then restores the open class', async t => {
+  const rendered = await renderGrid(t, { grid: timedGrid, selectedLesson: { date: monday, index: timed.index } });
+  const cells = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onKeyDown);
+  const slot = cells[3];
+  const times = () => rendered.tree.root.findByProps({ testID: 'week-time-guide' }).findAllByType('Text').map(text => text.props.children);
+  const band = () => placeOf(rendered.tree.root.findByProps({ testID: 'week-time-band' }));
+  const custom = band();
+  await act(async () => slot.props.onMouseEnter());
+  assert.deepEqual(times(), ['12:00', '13:20']);
+  assert.equal(band().top, custom.top);
+  assert.ok(band().height < custom.height);
+  assert.ok(band().left <= 0 && band().right === 0, 'the band reaches both sides of the grid');
+  await act(async () => slot.props.onMouseLeave());
+  assert.deepEqual(times(), ['12:00', '13:30']);
+  await act(async () => slot.props.onFocus({ currentTarget: { querySelectorAll: () => [] }, target: null }));
+  assert.deepEqual(times(), ['12:00', '13:20']);
+  await act(async () => slot.props.onBlur());
+  assert.deepEqual(times(), ['12:00', '13:30']);
+  await act(async () => {
+    slot.props.onFocus({ currentTarget: { querySelectorAll: () => [] }, target: null });
+    cells[0].props.onMouseEnter();
+    slot.props.onBlur();
+  });
+  assert.deepEqual(times(), ['08:30', '09:50'], 'blurring the old cell leaves the new hover alone');
+});
+
+test('both layers of the time band follow the right edge of the card, including a theme radius', async t => {
+  const rendered = await renderGrid(t, { selectedLesson: { date: tuesday, index: lesson.index } });
+  const checkCorners = radius => {
+    const band = placeOf(rendered.tree.root.findByProps({ testID: 'week-time-band' }));
+    const outline = rendered.tree.root.findAll(node => node.type === 'View' && Array.isArray(node.props.style)
+      && placeOf(node).borderColor === themeColors.accentColor && placeOf(node).borderTopWidth === 1 && placeOf(node).right === 0);
+    assert.equal(outline.length, 1);
+    for (const layer of [band, placeOf(outline[0])]) {
+      assert.equal(layer.borderTopRightRadius, radius);
+      assert.equal(layer.borderBottomRightRadius, radius);
+      assert.equal(layer.height, heightOf(gridRowsOf(rendered.tree)[0]));
+    }
+    assert.equal(placeOf(rendered.slot()).borderRadius, radius);
+  };
+  checkCorners(14);
+  await rendered.update({ cardStyle: 'plain' });
+  checkCorners(6);
+  await rendered.update({ themeColors: { ...themeColors, radius: 20 }, zoom: 140 });
+  checkCorners(20);
+});
+
+test('only Alt and a vertical wheel over the grid change its row height', async t => {
+  const changes = [];
+  let handleWheel;
+  const frame = {
+    addEventListener(type, listener, options) {
+      assert.equal(type, 'wheel');
+      assert.equal(options.passive, false);
+      handleWheel = listener;
+    },
+    removeEventListener(type, listener) { if (handleWheel === listener) handleWheel = undefined; },
+  };
+  const element = extra => React.createElement(WeekGrid, {
+    grid, themeColors, lang: 'uk', onZoom: step => changes.push(step), ...extra,
+  });
+  let tree;
+  await act(async () => { tree = create(element(), { createNodeMock: () => frame }); });
+  t.after(async () => act(async () => tree.unmount()));
+  const wheel = extra => {
+    let prevented = false;
+    handleWheel({ altKey: true, deltaY: -100, timeStamp: 100, preventDefault() { prevented = true; }, ...extra });
+    return prevented;
+  };
+  for (const keys of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { metaKey: true }, { deltaY: 0 }]) {
+    assert.equal(wheel(keys), false);
+  }
+  assert.equal(wheel({}), true);
+  wheel({ deltaY: 3, deltaMode: 1 });
+  wheel({ deltaY: -20 });
+  assert.deepEqual(changes, [1, -1]);
+  wheel({ deltaY: -20 });
+  assert.deepEqual(changes, [1, -1, 1]);
+  const originalHeight = heightOf(gridRowsOf(tree)[0]);
+  await act(async () => tree.update(element({ zoom: 150 })));
+  assert.equal(heightOf(gridRowsOf(tree)[0]), originalHeight * 1.5);
+  await act(async () => tree.update(element({ embedded: true })));
+  assert.equal(handleWheel, undefined);
 });
 
 test('the class under the pointer shows its times on the scale, and the open one does while no other is pointed at', async t => {
@@ -733,6 +874,16 @@ test('editing opens the week up for adding a class anywhere, the extras a step q
   await act(async () => new Promise(resolve => setTimeout(resolve, 500)));
   assert.equal(gridRows().length, 1, 'the week closes again');
   assert.equal(visibleEnds.at(-1), tuesday, 'the reported range returns to the original final column');
+});
+
+test('editing reveals configured slots even when the viewport is too short for them', async t => {
+  const spareRows = Array.from({ length: 10 }, (_, index) => spareRow(index + 2, `${10 + index}:00`, `${10 + index}:45`));
+  const rendered = await renderGrid(t, { grid: { ...grid, spareRows, configuredSpareCount: 9 } });
+  await act(async () => rendered.tree.root.findByType('ScrollView').props.onLayout({ nativeEvent: { layout: { height: 480 } } }));
+  assert.equal(gridRowsOf(rendered.tree).length, 1);
+  await rendered.update({ editing: true });
+  assert.equal(gridRowsOf(rendered.tree).length, 11, 'custom time and ten configured slots');
+  assert.equal(gridRowsOf(rendered.tree).at(-1).key, 'slot:10');
 });
 
 test('editing a single slot fills the measured viewport and keeps the added rows until closing finishes', async t => {
@@ -1141,6 +1292,23 @@ test('the grid reports the class or the free cell under the mouse, so it can be 
   const copied = { date: tuesday, lesson, copy: { lesson: { subjectId: 'math' } } };
   points.at(-1).place(copied);
   assert.deepEqual(added, [[copied, monday, { slotNumber: 1 }]]);
+});
+
+test('a custom class below the last slot receives pasted classes at its own time', async t => {
+  const points = [], added = [];
+  const rendered = await renderGrid(t, {
+    grid: { ...timedGrid, rows: [{ ...grid.rows[0], own: [[timed], []] }] },
+    onPoint: point => points.push(point), onLessonAdd: (...args) => added.push(args),
+  });
+  const [cell] = rendered.tree.root.findAll(node => node.type === 'View' && node.props.onKeyDown);
+  const target = { closest: () => ({}) };
+  const event = { currentTarget: { querySelectorAll: () => [target] }, target };
+  await act(async () => cell.props.onFocus(event));
+  const copied = { date: tuesday, lesson, copy: { lesson: { subjectId: 'math' } } };
+  points.at(-1).place(copied);
+  assert.deepEqual(added, [[copied, monday, { startTime: '12:00', endTime: '13:20' }]]);
+  await act(async () => cell.props.onKeyDown({ ...event, key: 'n', nativeEvent: { code: 'KeyN' }, preventDefault() {} }));
+  assert.deepEqual(rendered.calls, [], 'the free slot above the card is not focused');
 });
 
 test('a class stretched by its edge takes a time of its own, or the slot whose time it now has', async t => {

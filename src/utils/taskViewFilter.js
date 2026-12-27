@@ -168,7 +168,8 @@ const getEntryMeta = (entry, entryIndex, sortBy) => {
   const lessonDate = lessonRef?.date || entry?.task?.lessonRef?.date;
   const date = parseTaskDayDate(lessonDate || createdAt);
   const completed = entry?.task?.completed === true;
-  const subjectKey = getTaskSubjectFilterKey(entry?.scheduleId, entry?.subject?.id);
+  // A subject group names one schedule, even when its tasks have no subject.
+  const subjectKey = getTaskSubjectFilterKey(entry?.scheduleId, entry?.subject?.id || NO_SUBJECT_FILTER_KEY);
 
   return {
     entry,
@@ -183,6 +184,24 @@ const getEntryMeta = (entry, entryIndex, sortBy) => {
     subjectKey,
     subjectName: entry?.subject?.name || "",
   };
+};
+
+const normalizeSearchText = text => text.toLowerCase().replace(/[’ʼ]/g, "'");
+
+export const searchTaskEntries = (entries, query) => {
+  const search = normalizeSearchText(query.trim());
+  if (!search) return entries;
+  const terms = search.split(/\s+/);
+  return entries.filter(({ task, subject, scheduleName, attachments, links }) => {
+    const text = normalizeSearchText([
+      task?.text, subject?.name, scheduleName, task?.category,
+      Array.isArray(task?.tags) ? task.tags.map(tag => `#${tag}`).join(" ") : "",
+      Array.isArray(task?.subtasks) ? task.subtasks.map(step => step?.title).join(" ") : "",
+      attachments?.map(file => file?.name).join(" "),
+      links?.map(link => link?.name).join(" "),
+    ].join(" "));
+    return terms.every(term => text.includes(term));
+  });
 };
 
 export const filterTaskEntries = (
@@ -309,7 +328,7 @@ const buildDateGroupedRows = (items, prefs, { lang, activeScheduleId, todaySortT
     if (!group) {
       let dateLabel = date ? dateLabelsByTime.get(item.dayTime) : unknownDate;
       if (dateLabel === undefined) {
-        dateLabel = formatOccurrenceDayLabel(date, lang) || formatTaskCardDate(date, lang);
+        dateLabel = formatOccurrenceDayLabel(date, lang, todaySortTime) || formatTaskCardDate(date, lang);
         dateLabelsByTime.set(item.dayTime, dateLabel);
       }
       group = {

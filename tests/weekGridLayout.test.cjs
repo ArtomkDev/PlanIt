@@ -51,6 +51,40 @@ test('rows are as tall as they are long, and the breaks between them too', () =>
   assert.deepEqual(rowGaps.map(gap => gap > 0), [false, true, false]);
 });
 
+test('zoom scales the fitted week while keeping short slots and classes readable', () => {
+  const rows = slotRows(4);
+  const fitted = layout.getWeekGridLayout(900, rows);
+  assert.deepEqual(layout.getWeekGridLayout(900, rows, [], { zoom: 100 }), fitted);
+  const large = layout.getWeekGridLayout(900, rows, [], { zoom: 200 });
+  assert.equal(large.rowHeights[0], fitted.rowHeights[0] * 2, 'manual zoom can exceed the automatic cap');
+  assert.equal(large.axisTop, fitted.axisTop);
+  assert.ok(bottomOf(large, 3) > 900);
+  const short = lesson('19:10', '19:15');
+  const small = layout.getWeekGridLayout(500, slotRows(7), [short], { zoom: 60 });
+  assert.equal(Math.min(...small.rowHeights), 40);
+  assert.equal(layout.getWeekGridDayPlaces(small.axis, [short])[0].height, 32);
+});
+
+test('zoom keeps drag targets and elapsed time aligned through a folded break', () => {
+  const rows = slotRows(4);
+  const evening = lesson('19:10', '20:10');
+  const fitted = layout.getWeekGridLayout(720, rows, [evening]);
+  for (const zoom of [60, 200]) {
+    const grid = layout.getWeekGridLayout(720, rows, [evening], { zoom });
+    const { axis, axisTop, rowHeights, rowGaps, tail } = grid;
+    assert.equal(axis.scale, fitted.axis.scale * zoom / 100);
+    assert.equal(axis.folds[0].height, fitted.axis.folds[0].height);
+    const geometry = layout.getWeekGridGeometry(1000, rowHeights, 6, rowGaps, tail);
+    assert.deepEqual(geometry.rowTops, grid.rowTops);
+    const [card] = layout.getWeekGridDayPlaces(axis, [evening]);
+    assert.equal(geometry.contentHeight, axisTop + card.top + card.height + layout.GRID_PADDING);
+    assert.equal(layout.snapWeekGridStart(axis, grid.edges, card.top, 60), 19 * 60 + 10);
+    assert.deepEqual(layout.getWeekGridProgress(axis, [evening], 19 * 60 + 40), {
+      top: card.top, height: card.height, filled: card.height / 2, elapsed: 30, duration: 60,
+    });
+  }
+});
+
 test('a class of four hours covers the slots it lasts, and equal classes are equally tall on every day', () => {
   const rows = slotRows(4);
   const classes = [lesson('09:00', '13:00'), lesson('08:30', '09:50'), lesson('13:00', '14:20')];
@@ -86,12 +120,40 @@ test('a short class makes the time it takes taller, and hours without classes fo
 });
 
 test('the times of a pointed class stay clear of the slot numbers and the other times', () => {
-  const grid = { rowTops: [100, 220], rowHeights: [110, 110] };
-  const tops = (start, end) => layout.getWeekGridGuideTops(grid, { times: [], folds: [] }, start, end);
+  const grid = { axisTop: 100, axis: { height: 400 }, rowTops: [100, 220], rowHeights: [110, 110] };
+  const tops = (start, end) => layout.getWeekGridGuide(grid, { times: [], folds: [] }, start, end).tops;
   assert.deepEqual(tops(100, 210), [100, 194], 'over the same times of its own slot');
   assert.deepEqual(tops(125, 330), [125, 314], 'within its stretch where nothing is in the way');
   assert.deepEqual(tops(145, 283), [129, 283], 'outside it when a slot number is');
-  assert.deepEqual(layout.getWeekGridGuideTops(grid, { times: [{ top: 412 }], folds: [] }, 100, 430), [100, 430]);
+  assert.deepEqual(layout.getWeekGridGuide(grid, { times: [{ top: 412 }], folds: [] }, 100, 430).tops, [100, 430]);
+});
+
+test('a compact slot keeps its own times, a custom boundary replaces the whole label it would cut through', () => {
+  const grid = { axisTop: 100, axis: { height: 136 }, rowTops: [100, 156], rowHeights: [40, 80] };
+  const marks = { times: [], folds: [] };
+  assert.deepEqual(layout.getWeekGridGuide(grid, marks, 100, 140), { tops: [], covered: [] });
+  const guide = layout.getWeekGridGuide(grid, marks, 126, 236);
+  assert.deepEqual(guide.tops, [126, 220]);
+  assert.deepEqual(guide.covered, [{ top: 100, height: 40 }]);
+  const first = layout.getWeekGridGuide(grid, marks, 100, 236);
+  assert.equal(first.tops[0], grid.axisTop, 'the sticky header must not hide the start');
+  assert.deepEqual(first.covered, [{ top: 100, height: 40 }]);
+});
+
+test('progress follows local minutes on the stretched axis, including a class outside the usual slots', () => {
+  const classes = [lesson('08:30', '09:50'), lesson('19:10', '20:10')];
+  const { axis, rowHeights } = layout.getWeekGridLayout(500, slotRows(2), [...classes, lesson('08:30', '08:40')]);
+  const progress = minute => layout.getWeekGridProgress(axis, classes, minute);
+  assert.equal(progress(509), null);
+  assert.deepEqual(progress(510), { top: 0, height: rowHeights[0], filled: 0, elapsed: 0, duration: 80 });
+  assert.equal(progress(520).filled, layout.getWeekGridDayPlaces(axis, [lesson('08:30', '08:40')])[0].height);
+  assert.equal(progress(590), null, 'the end belongs to the break');
+  assert.equal(progress(610), null, 'a slot by itself is not a class today');
+  const evening = layout.getWeekGridDayPlaces(axis, classes)[1];
+  assert.deepEqual(progress(19 * 60 + 25), {
+    top: evening.top, height: evening.height, filled: evening.height / 4, elapsed: 15, duration: 60,
+  });
+  assert.equal(progress(20 * 60 + 10), null);
 });
 
 test('a dragged class snaps to slot edges with either end, and to five minutes elsewhere', () => {

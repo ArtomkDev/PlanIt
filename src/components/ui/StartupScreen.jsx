@@ -54,7 +54,7 @@ export default function StartupScreen({ lang, dark, hasFirstFrame, ready, onVisi
       return;
     }
     const transition = Animated.timing(opacity, {
-      toValue: 0, duration: DURATION.slow, useNativeDriver, isInteraction: false,
+      toValue: 0, duration: Platform.OS === 'web' ? DURATION.fast : DURATION.slow, useNativeDriver, isInteraction: false,
     });
     transition.start(({ finished }) => {
       if (finished) onVisibilityChange(false);

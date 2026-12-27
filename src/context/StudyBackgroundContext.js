@@ -1,4 +1,4 @@
 import { createContext } from 'react';
 
-// True inside a tab drawn over a background photo, so its edge fades let the photo through.
+// Tabs and their edge fades let the shared photo or theme landscape show through.
 export const StudyBackgroundContext = createContext(false);

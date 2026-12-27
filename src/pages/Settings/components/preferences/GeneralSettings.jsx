@@ -7,23 +7,28 @@ import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { useScheduleData } from '../../../../context/ScheduleProvider';
 import { t } from '../../../../utils/i18n';
 import { useGeneralSettingsRows } from '../../useSettingsSections';
-import { LanguageOptions } from './LanguageSettings';
+import { LanguageAndTimeOptions } from './LanguageSettings';
 import { SidebarOptions } from './NavigationSettings';
 
 // Beside the settings menu the language and sidebar choices are a few rows each, so they share this page.
 export default function GeneralSettings() {
   const { embedded } = useSettingsPresentation();
   const { lang } = useScheduleData();
-  const { rows, themeColors } = useGeneralSettingsRows();
+  const { timeFormat, behaviour, themeColors } = useGeneralSettingsRows();
+  const renderRow = ({ action, ...row }) => (
+    <SettingsRow key={row.label} {...row} themeColors={themeColors} onPress={action} />
+  );
   return (
     <SettingsScreenLayout contentContainerStyle={styles.content}>
-      {embedded && <LanguageOptions />}
+      {embedded && <LanguageAndTimeOptions timeFormatRow={renderRow(timeFormat)} />}
       {embedded && <SidebarOptions />}
       <SettingsGroup title={embedded ? t('settings.layer.behaviour', lang) : undefined} themeColors={themeColors}>
-        {rows.map(({ action, ...row }) => (
-          <SettingsRow key={row.label} {...row} themeColors={themeColors} onPress={action} />
-        ))}
+        {!embedded && renderRow(timeFormat)}
+        {behaviour.map(renderRow)}
       </SettingsGroup>
+      {typeof __DEV__ !== 'undefined' && __DEV__ && embedded && React.createElement(
+        require('../../../../components/development/DevScreenshotToggles').default, { themeColors },
+      )}
     </SettingsScreenLayout>
   );
 }

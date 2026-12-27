@@ -15,11 +15,13 @@ test('settings sections share one title key for their header and the browser tab
   assert.equal(getSettingsRouteTitleKey('AccountSettings'), 'settings.menu.account_settings.title');
 });
 
-test('the settings layer uses its own names for the schedule list, the appearance page and the sidebar options', () => {
+test('the settings layer uses its own names and groups language and navigation under General', () => {
   assert.equal(getSettingsRouteTitleKey('ScheduleSwitcher'), 'settings.menu.global_schedule.title');
   assert.equal(getSettingsRouteTitleKey('ScheduleSwitcher', true), 'settings.layer.schedules');
   assert.equal(getSettingsRouteTitleKey('Navigation'), 'settings.menu.navigation.title');
-  assert.equal(getSettingsRouteTitleKey('Navigation', true), 'settings.layer.sidebar');
+  assert.equal(getSettingsRouteTitleKey('Language'), 'settings.menu.language.title');
+  assert.equal(getSettingsRouteTitleKey('Navigation', true), 'settings.layer.general');
+  assert.equal(getSettingsRouteTitleKey('Language', true), 'settings.layer.general');
   assert.equal(getSettingsRouteTitleKey('Theme', true), 'settings.layer.appearance');
 });
 
@@ -68,6 +70,7 @@ test('Root builds NavigationContainer documentTitle from live ScheduleProvider l
   const { t: translate } = i18nMod.exports;
 
   let providerLang = 'en';
+  let placement = 'sidebar';
   const listeners = new Set();
   const capturedTitleProps = [];
   const NavigationContainer = React.forwardRef((props, _ref) => {
@@ -106,6 +109,7 @@ test('Root builds NavigationContainer documentTitle from live ScheduleProvider l
     './hooks/useAppLanguage': { __esModule: true, default: () => ({ lang: 'en', isLangLoading: false }) },
     './context/AdsContext': { AdsProvider: ({ children }) => children },
     './hooks/useNetworkStatus': () => true,
+    './hooks/useNavigationPlacement': () => placement,
     './pages/Settings/AccountAccessContext': { AccountAccessProvider: ({ children }) => children },
     './components/privacy/CookieConsentBanner': 'CookieBanner',
     './components/ui/WebThemeStyles': 'WebThemeStyles',
@@ -145,6 +149,7 @@ test('Root builds NavigationContainer documentTitle from live ScheduleProvider l
   assert.equal(format('ScheduleTab'), 'Schedule · PlanIt');
   assert.equal(format('TasksTab'), 'Tasks · PlanIt');
   assert.equal(format('Theme'), 'Appearance · PlanIt');
+  assert.equal(format('Language'), 'General · PlanIt');
 
   await act(async () => {
     providerLang = 'uk';
@@ -154,4 +159,7 @@ test('Root builds NavigationContainer documentTitle from live ScheduleProvider l
   assert.equal(format('ScheduleTab'), `${translate('common.schedule', 'uk')} · PlanIt`);
   assert.equal(format('TasksTab'), `${translate('common.tasks', 'uk')} · PlanIt`);
   assert.equal(format('Theme'), `${translate('settings.layer.appearance', 'uk')} · PlanIt`);
+  placement = 'bottom';
+  await act(async () => tree.update(React.createElement(RootApp)));
+  assert.equal(format('Language'), `${translate('settings.menu.language.title', 'uk')} · PlanIt`);
 });

@@ -48,6 +48,7 @@ import SubjectMark from "../../../components/SubjectMark";
 import UnsavedChangesBar from "../../Settings/components/UnsavedChangesBar";
 
 import { t } from "../../../utils/i18n";
+import { resolveStudyBackground } from "../../../utils/studyBackground";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import useWindowClass from "../../../hooks/useWindowClass";
@@ -72,7 +73,7 @@ import {
   parseTimeToMinutes,
 } from "../../../utils/scheduleTime";
 import { removeScheduleEntity } from "../../../utils/scheduleDeletion";
-import { getNextSubjectColor } from "../../../utils/scheduleColors";
+import { getNextSubjectColor, getSubjectColorPatch } from "../../../utils/scheduleColors";
 import { hasScheduleDataChanged } from "../../../utils/scheduleDataFingerprint";
 import {
   applyLessonEdit,
@@ -92,6 +93,17 @@ const normalizeTeacherIds = (source) => (
     : (source?.teacher ? [source.teacher] : undefined)
 );
 
+const SCOPE_FIELDS = {
+  people: ['teachers', 'teacher'], type: ['type'], location: ['building', 'room'],
+  materials: ['links'], attachments: ['attachments'],
+};
+
+const getInitialScopes = (data, existingSubject) => Object.fromEntries(
+  Object.entries(SCOPE_FIELDS).map(([group, fields]) => [
+    group, existingSubject || fields.some(field => data[field] !== undefined) ? 'local' : 'global',
+  ])
+);
+
 const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
   const requestedTeacherId = initialEditTarget?.type === "teacher"
     ? initialEditTarget.teacherId
@@ -103,7 +115,6 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
     return {
       currentScreen: "teacherEditor",
       pickerType: null,
-      inputType: null,
       editingItemData: requestedTeacherId,
     };
   }
@@ -113,7 +124,6 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
     return {
       currentScreen: hasSubjects ? "picker" : "input",
       pickerType: "subject",
-      inputType: hasSubjects ? null : "subject_rename",
       editingItemData: hasSubjects ? null : generateLocalId(),
     };
   }
@@ -121,7 +131,6 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
   return {
     currentScreen: "main",
     pickerType: null,
-    inputType: null,
     editingItemData: null,
   };
 };
@@ -137,6 +146,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = useMemo(() => themes.getColors(mode, accent), [mode, accent]);
+  const background = resolveStudyBackground(global?.appearance, 'schedule', themeColors.landscape);
+  const Background = background ? require('../../../components/StudyBackground').default : null;
   const reduceMotion = useReducedMotionPreference();
   const { height: windowHeight, windowClass, isShort, supportsWideLayout } = useWindowClass();
   const dialogLayout = supportsWideLayout && !isShort && windowClass !== 'compact';
@@ -195,7 +206,16 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     return available ? { timeMode: "slot", slotNumber: available.number } : { timeMode: "slot" };
   };
   const [swapTiming] = useState(initialTimingData);
-  const [instanceData, setInstanceData] = useState(swapTiming);
+  const [instanceDraft, setInstanceData] = useState(swapTiming);
+  const [scopes, setScopes] = useState(() => getInitialScopes(swapTiming, isEditing || lesson?.subjectId));
+  // Keep local edits when switching scope, but compare and save only the active overrides.
+  const instanceData = useMemo(() => {
+    const data = { ...instanceDraft };
+    for (const [group, fields] of Object.entries(SCOPE_FIELDS)) {
+      if (scopes[group] === 'global') fields.forEach(field => { delete data[field]; });
+    }
+    return data;
+  }, [instanceDraft, scopes]);
   const [selectedSlotNumbers, setSelectedSlotNumbers] = useState(() => (
     swapTiming.timeMode === 'slot' && Number.isInteger(swapTiming.slotNumber) ? [swapTiming.slotNumber] : []
   ));
@@ -385,14 +405,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     placeNewLesson(currentDate, false);
   }, [currentDate]);
 
-  const [scopes, setScopes] = useState({
-    people: 'global',
-    type: 'global',
-    location: 'global',
-    materials: 'global',
-    attachments: 'global'
-  });
-
   const initialEditorRouteRef = useRef(null);
   if (!initialEditorRouteRef.current) {
     initialEditorRouteRef.current = getInitialEditorRoute(initialEditTarget, dataSource, lesson?.subjectId);
@@ -415,7 +427,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   }, [currentScreen, reduceMotion, screenOpacity]);
 
   const [pickerType, setPickerType] = useState(initialEditorRouteRef.current.pickerType);
-  const [inputType, setInputType] = useState(initialEditorRouteRef.current.inputType);
   const [editingItemData, setEditingItemData] = useState(initialEditorRouteRef.current.editingItemData);
   const [editingSlotIndex, setEditingSlotIndex] = useState(null);
   const [attachAfterEdit, setAttachAfterEdit] = useState(false);
@@ -435,9 +446,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const [formDirty, setFormDirty] = useState(false);
   const [changesAlerts, setChangesAlerts] = useState(0);
   const hasDraftChanges = useMemo(() => [
-    selectedSubjectId, instanceData, scopes, recurrenceSelection, localData, timingDraft, selectedSlotNumbers,
-  ].some((value, index) => initialDraft.current && hasScheduleDataChanged(initialDraft.current[index], value)),
-  [selectedSubjectId, instanceData, scopes, recurrenceSelection, localData, timingDraft, selectedSlotNumbers]);
+    [0, selectedSubjectId], [1, instanceData], [3, recurrenceSelection], [4, localData],
+    [5, timingDraft], [6, selectedSlotNumbers],
+  ].some(([index, value]) => initialDraft.current && hasScheduleDataChanged(initialDraft.current[index], value)),
+  [selectedSubjectId, instanceData, recurrenceSelection, localData, timingDraft, selectedSlotNumbers]);
   const hasUnsavedChanges = hasDraftChanges || formDirty || attachmentUploadState.uploading;
   const warnUnsavedChanges = useCallback(() => setChangesAlerts(count => count + 1), []);
   usePreventRemove(hasUnsavedChanges, ({ data }) => requestClose(data.action));
@@ -475,31 +487,17 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     setCurrentScreen(route.currentScreen);
     setEditingItemData(route.editingItemData);
     setPickerType(route.pickerType);
-    setInputType(route.inputType);
     setEditingSlotIndex(null);
     setAttachAfterEdit(false);
     setRelatedEditReturnScreen("main");
   };
 
   useEffect(() => {
-    const initialInstanceData = didSyncInitialRouteRef.current ? initialTimingData() : { ...swapTiming };
-    if (isEditing) {
-      const subject = dataSource?.subjects?.find(item => item.id === lesson?.subjectId) || {};
-      for (const field of ['teachers', 'type', 'building', 'room', 'links', 'attachments']) {
-        const value = field === 'teachers' ? normalizeTeacherIds(subject) : subject[field];
-        if (initialInstanceData[field] === undefined && value !== undefined) initialInstanceData[field] = JSON.parse(JSON.stringify(value));
-      }
-    }
+    const initialInstanceData = didSyncInitialRouteRef.current ? initialTimingData() : swapTiming;
     const nextRecurrence = resolveInitialRecurrence();
     setInitialRecurrenceSelection(nextRecurrence);
 
-    const nextScopes = {
-      people: isEditing || initialInstanceData.teachers !== undefined ? 'local' : 'global',
-      type: isEditing || initialInstanceData.type !== undefined ? 'local' : 'global',
-      location: isEditing || initialInstanceData.building !== undefined || initialInstanceData.room !== undefined ? 'local' : 'global',
-      materials: isEditing || initialInstanceData.links !== undefined ? 'local' : 'global',
-      attachments: isEditing || initialInstanceData.attachments !== undefined ? 'local' : 'global'
-    };
+    const nextScopes = getInitialScopes(initialInstanceData, isEditing || lesson?.subjectId);
 
     const nextLocalData = {
         subjects: deepClone(dataSource?.subjects),
@@ -577,9 +575,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     () => normalizeAttachmentLibrary(global?.fileLibrary),
     [global?.fileLibrary]
   );
-  const effectiveAttachmentRefs = scopes.attachments === 'global'
-    ? normalizeAttachmentDraftList(currentSubject.attachments)
-    : normalizeAttachmentDraftList(instanceData.attachments);
+  const getScopedValue = (field, scopeGroup) => {
+    const local = field === 'teachers' ? normalizeTeacherIds(instanceData) : instanceData[field];
+    if (scopes[scopeGroup] === 'local' && local !== undefined) return local;
+    return field === 'teachers' ? normalizeTeacherIds(currentSubject) : currentSubject[field];
+  };
+  const effectiveAttachmentRefs = normalizeAttachmentDraftList(getScopedValue('attachments', 'attachments'));
 
   const sanitizeArray = (arr) => {
       if (!Array.isArray(arr)) return [];
@@ -590,29 +591,36 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     Keyboard.dismiss();
     setFormDirty(false);
     if (screenName === "main" && !selectedSubjectId) {
+      if (!localData.subjects.length) return openNewSubjectInput();
       setPickerType("subject");
-      setInputType(null);
       setCurrentScreen("picker");
       return;
     }
     if (data !== null) setEditingItemData(data);
     setCurrentScreen(screenName);
   };
+  const leaveForm = async (action) => {
+    if (formDirty && !await dialog.confirm({
+      title: t('settings.layer.unsaved_changes', lang),
+      message: t('common.discard_desc', lang),
+      confirmLabel: t('common.discard', lang),
+      destructive: true,
+    })) return;
+    action();
+  };
+
   const handleEditSlot = (slotNumber) => {
     goToScreen("slotTime", slotNumber);
   };
 
-  const [newSubjectName, setNewSubjectName] = useState("");
   const [newRelatedItemName, setNewRelatedItemName] = useState("");
   const newRelatedItemFallback = useMemo(
     () => (newRelatedItemName ? { name: newRelatedItemName } : EMPTY_ENTITY),
     [newRelatedItemName],
   );
-  const openNewSubjectInput = (name = "") => {
+  const openNewSubjectInput = () => {
     const newId = generateLocalId();
-    setNewSubjectName(typeof name === "string" ? name : "");
     setPickerType("subject");
-    setInputType("subject_rename");
     setAttachAfterEdit(false);
     goToScreen("input", newId);
   };
@@ -624,7 +632,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const newId = generateLocalId();
     setNewRelatedItemName(typeof initialName === "string" ? initialName : "");
     setPickerType(type);
-    setInputType(null);
     setEditingSlotIndex(index);
     setAttachAfterEdit(true);
     setRelatedEditReturnScreen(returnScreen);
@@ -655,13 +662,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return goToScreen(getRelatedEditReturnScreen("link"));
     }
 
-    if (currentScreen === "input" && inputType === "subject_rename") {
+    if (currentScreen === "input") {
       return goToScreen(localData.subjects.length > 0 ? "picker" : "main");
     }
 
-    if (["picker", "input", "subjectColor"].includes(currentScreen)) {
-        return goToScreen("main");
-    }
     goToScreen("main");
   };
 
@@ -677,15 +681,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             if (pickerType === 'subject') return t('schedule.lesson_editor.subjects', lang);
             if (pickerType === 'icon') return t('schedule.lesson_editor.choose_icon', lang);
             return t('schedule.lesson_editor.selection', lang);
-        case "input":
-            if (inputType === 'building') return t('common.building', lang);
-            if (inputType === 'room') return t('common.room', lang);
-            if (inputType === 'type') return t('common.class_type', lang);
-            if (inputType === 'subject_rename') {
-                const isExistingSubject = localData.subjects.some((subject) => subject.id === editingItemData);
-                return isExistingSubject ? t('schedule.lesson_editor.change_name', lang) : t('schedule.lesson_editor.new_subject', lang);
-            }
-            return t('schedule.lesson_editor.input', lang);
+        case "input": return t(editingSubject ? 'schedule.lesson_editor.change_name' : 'schedule.lesson_editor.new_subject', lang);
         case "teacherEditor": {
             const isExistingTeacher = localData.teachers.some((teacher) => teacher.id === editingItemData);
             return isExistingTeacher ? t('schedule.lesson_editor.edit_teacher', lang) : t('schedule.lesson_editor.new_teacher', lang);
@@ -706,7 +702,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const handleSave = async () => {
     if (slotConflict) return;
     const { slotNumber: _slotNumber, ...ownTimeData } = instanceData;
-    const lessonData = oneClass && slotRun
+    const lessonData = instanceData.timeMode === "slot" && oneClass && slotRun
       ? { ...ownTimeData, timeMode: 'custom', startTime: slotRun.start, endTime: slotRun.end } : instanceData;
     if (timingDraft && !timeSlots.length) {
       dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.invalid', lang) });
@@ -726,7 +722,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       return;
     }
     // Subject changes (name, color, icon, reminders) reach every class, so only changes to this class ask for its weeks.
-    const lessonChanged = isEditing && [[0, selectedSubjectId], [1, lessonData], [2, scopes], [6, selectedSlotNumbers]]
+    const lessonChanged = isEditing && [[0, selectedSubjectId], [1, lessonData], [6, selectedSlotNumbers]]
       .some(([index, value]) => hasScheduleDataChanged(initialDraft.current[index], value));
     let scope = editScope;
     if (lessonChanged && initialRecurrenceSelection.weeks.length > 1) {
@@ -847,20 +843,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         delete lessonObject.subjectId;
         lessonObject.subjectDeleted = true;
       }
-      if (scopes.attachments === 'local') {
+      if (scopes.attachments === 'local' && instanceData.attachments !== undefined) {
         lessonObject.attachments = persistedAttachments;
       } else {
         delete lessonObject.attachments;
       }
-
-      if (scopes.people === 'global') delete lessonObject.teachers;
-      if (scopes.type === 'global') delete lessonObject.type;
-      if (scopes.location === 'global') {
-          delete lessonObject.building;
-          delete lessonObject.room;
-      }
-      if (scopes.materials === 'global') delete lessonObject.links;
-      if (scopes.attachments === 'global') delete lessonObject.attachments;
 
       Object.keys(lessonObject).forEach(key => {
           if (lessonObject[key] === undefined || lessonObject[key] === null) {
@@ -877,10 +864,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         delete lessonObject.slotNumber;
       }
 
-      const fieldGroups = { teachers: 'people', type: 'type', building: 'location', room: 'location', links: 'materials', attachments: 'attachments' };
       const unchangedFields = isEditing && selectedSubjectId === initialDraft.current[0]
-        ? Object.keys(fieldGroups).filter(field => !hasScheduleDataChanged(lessonData[field], initialDraft.current[1][field])
-          && scopes[fieldGroups[field]] === initialDraft.current[2][fieldGroups[field]]) : [];
+        ? Object.values(SCOPE_FIELDS).flat().filter(field => !hasScheduleDataChanged(lessonData[field], initialDraft.current[1][field]))
+        : [];
 
       const withRecurrence = applyLessonEdit(next, {
         dayIndex,
@@ -949,6 +935,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     });
   };
 
+  const pickQuickColor = color => {
+    const apply = () => handleUpdateSubject(getSubjectColorPatch(currentSubject, color));
+    if (currentScreen !== 'subjectColor' || !formDirty) return apply();
+    return leaveForm(() => {
+      apply();
+      goToScreen("main");
+    });
+  };
+
   const handleUpdateSubjectReminder = (nextReminder) => {
     if (!selectedSubjectId) return;
     setLocalData((prev) => {
@@ -973,38 +968,16 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   const handleScopeChange = (group, scope) => {
-    if (scope === 'local' && scopes[group] !== 'local') {
-      const fields = {
-        people: ['teachers'], type: ['type'], location: ['building', 'room'],
-        materials: ['links'], attachments: ['attachments'],
-      }[group];
-      setInstanceData(previous => {
-        const next = { ...previous };
-        for (const field of fields) {
-          if (next[field] !== undefined) continue;
-          const inherited = field === 'teachers'
-            ? normalizeTeacherIds(currentSubject)
-            : currentSubject[field];
-          next[field] = inherited ?? (['teachers', 'links', 'attachments'].includes(field) ? [] : '');
-        }
-        return next;
-      });
-    }
     setScopes(previous => ({ ...previous, [group]: scope }));
   };
 
-  const handleAttachmentsChange = (nextAttachments) => {
-    const cleanAttachments = normalizeAttachmentDraftList(nextAttachments);
-    if (scopes.attachments === 'global') {
-      handleUpdateSubject({ attachments: cleanAttachments });
-      setInstanceData((prev) => {
-        const next = { ...prev };
-        delete next.attachments;
-        return next;
-      });
-    } else {
-      handleUpdateInstance({ attachments: cleanAttachments });
-    }
+  const handleScopedFieldChange = (field, group, value) => {
+    if (scopes[group] === 'global') handleUpdateSubject({ [field]: value });
+    else handleUpdateInstance({ [field]: value });
+  };
+
+  const handleAttachmentsChange = nextAttachments => {
+    handleScopedFieldChange('attachments', 'attachments', normalizeAttachmentDraftList(nextAttachments));
   };
 
   const handleFileLibraryChange = (nextFiles) => {
@@ -1023,21 +996,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     ));
   };
 
-  const handleGenericSave = (field, value, groupName) => {
-      const cleanValue = Array.isArray(value) ? sanitizeArray(value) : value;
-      const scope = scopes[groupName] || 'global';
-
-      if (scope === 'global') {
-          handleUpdateSubject({ [field]: cleanValue });
-          setInstanceData(prev => {
-              const next = { ...prev };
-              delete next[field];
-              return next;
-          });
-      } else {
-          handleUpdateInstance({ [field]: cleanValue });
-      }
-      goToScreen("main");
+  const handleGenericSave = (field, value, group) => {
+    handleScopedFieldChange(field, group, sanitizeArray(value));
+    goToScreen("main");
   };
 
   const handleResetLocal = (field) => {
@@ -1081,38 +1042,32 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     }
   };
 
-  const handleRenameSubject = (name) => {
+  const selectSubject = (id, existing = true) => {
+    if (id !== selectedSubjectId) setScopes(getInitialScopes(instanceData, existing || isEditing));
+    setFormDirty(false);
+    setSelectedSubjectId(id);
+    setCurrentScreen("main");
+  };
+
+  const saveSubjectName = (name, id = editingItemData) => {
     const newName = name.trim();
-    const isNewSubject = !localData.subjects.some((s) => s.id === editingItemData);
-    const sameName = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-    const existing = isNewSubject && localData.subjects.find((s) => !s.isDeleted && sameName(s.name) === sameName(newName));
-    if (existing) {
-      setFormDirty(false);
-      setSelectedSubjectId(existing.id);
-      setCurrentScreen("main");
+    if (!newName || !id) return;
+    if (localData.subjects.some(subject => subject.id === id)) {
+      setLocalData(prev => ({
+        ...prev,
+        subjects: prev.subjects.map(subject => subject.id === id ? { ...subject, name: newName } : subject),
+      }));
+      goToScreen("picker");
       return;
     }
-    if (editingItemData) {
-       setLocalData((prev) => {
-        const nextSubjects = [...prev.subjects];
-        const idx = nextSubjects.findIndex((s) => s.id === editingItemData);
-        if (idx !== -1) {
-            nextSubjects[idx] = { ...nextSubjects[idx], name: newName };
-        } else {
-            nextSubjects.push({ id: editingItemData, name: newName, color: getNextSubjectColor(nextSubjects), typeColor: "color" });
-        }
-        return { ...prev, subjects: nextSubjects };
-      });
-
-      const isNew = !localData.subjects.some((s) => s.id === editingItemData);
-      if (isNew) {
-          setFormDirty(false);
-          setSelectedSubjectId(editingItemData);
-          setCurrentScreen("main");
-      } else {
-          goToScreen("picker");
-      }
-    }
+    const normalizeName = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const existing = localData.subjects.find(subject => !subject.isDeleted && normalizeName(subject.name) === normalizeName(newName));
+    if (existing) return selectSubject(existing.id);
+    setLocalData(prev => ({
+      ...prev,
+      subjects: [...prev.subjects, { id, name: newName, color: getNextSubjectColor(prev.subjects), typeColor: "color" }],
+    }));
+    selectSubject(id, false);
   };
 
   const handleSaveGradient = (newGradient) => {
@@ -1183,15 +1138,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   const handleOpenPicker = (type, index = null) => {
-    if (["building", "room", "type"].includes(type)) {
-        setInputType(type);
-        setPickerType(null);
-        setAttachAfterEdit(false);
-        setRelatedEditReturnScreen("main");
-        goToScreen("input");
-        return;
-    }
-
     if (type === "subject" && localData.subjects.length === 0) {
         setEditingSlotIndex(null);
         openNewSubjectInput();
@@ -1208,7 +1154,6 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     }
 
     setPickerType(type);
-    setInputType(null);
     setEditingSlotIndex(index);
     setAttachAfterEdit(false);
     setRelatedEditReturnScreen("picker");
@@ -1233,15 +1178,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     setShowAdvancedPicker(true);
   };
 
-  const getScopedValue = (field, scopeGroup) => {
-    const source = scopes[scopeGroup] === 'global' ? currentSubject : instanceData;
-    return field === 'teachers' ? normalizeTeacherIds(source) : source[field];
-  };
-  const handleScopedFieldChange = (field, scopeGroup, value) => {
-    if (scopes[scopeGroup] === 'global') handleUpdateSubject({ [field]: value });
-    else handleUpdateInstance({ [field]: value });
-  };
-  const getArrayData = (field, scopeGroup) => ({ array: sanitizeArray(getScopedValue(field, scopeGroup)), isInherited: false });
+  const getArrayData = (field, scopeGroup) => ({ array: sanitizeArray(getScopedValue(field, scopeGroup)) });
 
   const bindItemToCurrentSlot = (type, id) => {
       const field = type === "teacher" ? "teachers" : "links";
@@ -1361,9 +1298,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             options: localData.subjects.map((s) => ({ key: s.id, label: s.name, leading: <SubjectMark subject={s} schedule={localData} /> })),
             selected: selectedSubjectId ? [selectedSubjectId] : [],
             multi: false,
-            onAdd: openNewSubjectInput,
-            onEdit: (id) => { setPickerType("subject"); setInputType("subject_rename"); goToScreen("input", id); },
-            onSave: (key) => { setSelectedSubjectId(key); setCurrentScreen("main"); }
+            onAdd: name => name?.trim() ? saveSubjectName(name, generateLocalId()) : openNewSubjectInput(),
+            onEdit: (id) => { setPickerType("subject"); goToScreen("input", id); },
+            onSave: selectSubject,
         };
     }
 
@@ -1381,7 +1318,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             onSave: (key) => {
                 const valueToSave = key === 'none' ? null : key;
                 handleUpdateSubject({ icon: valueToSave });
-                goToScreen("main");
+                if (!splitEditor) goToScreen("main");
             }
         };
     }
@@ -1390,59 +1327,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const pickerData = currentScreen === "picker" ? getPickerData() : null;
 
-  const getInputData = () => {
-      if (inputType === "building") {
-          const scope = scopes.location;
-          const hasLocal = instanceData.building !== undefined;
-          const currentBuilding = scope === 'local' ? (hasLocal ? instanceData.building : "") : currentSubject.building;
-
-          return {
-            val: currentBuilding || "",
-            ph: t('schedule.lesson_editor.placeholder_building', lang),
-            onSave: (val) => handleGenericSave("building", val, 'location'),
-            onReset: scope === 'local' && hasLocal ? () => handleResetLocal("building") : null
-          };
-      }
-      if (inputType === "room") {
-          const scope = scopes.location;
-          const hasLocal = instanceData.room !== undefined;
-          const currentRoom = scope === 'local' ? (hasLocal ? instanceData.room : "") : currentSubject.room;
-
-          return {
-            val: currentRoom || "",
-            ph: t('schedule.lesson_editor.placeholder_room', lang),
-            onSave: (val) => handleGenericSave("room", val, 'location'),
-            onReset: scope === 'local' && hasLocal ? () => handleResetLocal("room") : null
-          };
-      }
-      if (inputType === "type") {
-          const scope = scopes.type;
-          const hasLocal = instanceData.type !== undefined;
-          const currentType = scope === 'local' ? (hasLocal ? instanceData.type : "") : currentSubject.type;
-
-          return {
-            val: currentType || "",
-            ph: t('common.class_type', lang),
-            onSave: (val) => handleGenericSave("type", val, 'type'),
-            onReset: scope === 'local' && hasLocal ? () => handleResetLocal("type") : null
-          };
-      }
-      if (inputType === "subject_rename") {
-          const subj = localData.subjects.find(s => s.id === editingItemData);
-          return {
-              val: subj?.name || newSubjectName,
-              ph: t('common.subject_name', lang),
-              inputPlaceholder: t('schedule.lesson_editor.placeholder_subject_name', lang),
-              requiredMessage: t('schedule.lesson_editor.subject_name_required', lang),
-              onSave: handleRenameSubject,
-              onDelete: subj
-                ? () => handleDeleteEntity("subjects", subj.id, subj.name)
-                : null,
-          };
-      }
-      return { val: "", ph: "", onSave: () => {} };
-  };
-  const inputData = currentScreen === "input" ? getInputData() : null;
+  const editingSubject = currentScreen === "input" && localData.subjects.find(subject => subject.id === editingItemData);
 
   const getLabel = (type, value) => {
     if (value === "" || value === null || value === undefined) return null;
@@ -1470,15 +1355,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   const canSave = (selectedSubjectId !== null || Number.isInteger(lesson?.index)) && !attachmentUploadState.uploading;
-  const choosingSubject = currentScreen === 'picker' && !selectedSubjectId;
+  const choosingSubject = !selectedSubjectId && currentScreen !== 'main';
+  const showClassActions = !choosingSubject && !formDirty && (currentScreen === 'main'
+    || (splitEditor && ['picker', 'subjectColor'].includes(currentScreen)));
   const saveDraft = () => {
     if (attachmentUploadState.uploading) return warnUnsavedChanges();
-    if (canSave && !formDirty && !choosingSubject) return handleSave();
-    dialog.alert({
-      title: editorTitle,
-      message: t(choosingSubject
-        ? 'schedule.lesson_editor.start_with_subject_hint' : 'schedule.lesson_editor.finish_field_before_saving', lang),
-    });
+    if (canSave && showClassActions) return handleSave();
   };
   const deleteClass = isEditing && onDelete ? () => {
     if (hasUnsavedChanges) return warnUnsavedChanges();
@@ -1486,18 +1368,36 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   } : undefined;
   // A class started from an empty subject would only reset back to the subject list, so it offers no reset.
   const changes = hasUnsavedChanges ? { save: saveDraft, reset: lesson?.subjectId ? resetDraft : undefined } : null;
-  const savedSubject = initialDraft.current?.[4]?.subjects?.find(subject => subject.id === selectedSubjectId) || {};
+  const savedSubjects = initialDraft.current?.[4]?.subjects;
+  const savedSubject = savedSubjects?.find(subject => subject.id === selectedSubjectId);
+  const changedSubjects = useMemo(() => {
+    if (!savedSubjects || savedSubjects === localData.subjects) return [];
+    const originals = new Map(savedSubjects.map(subject => [subject.id, subject]));
+    return localData.subjects.filter(subject => originals.has(subject.id)
+      && hasScheduleDataChanged(originals.get(subject.id), subject));
+  }, [savedSubjects, localData.subjects]);
   const sharedFields = [
-    { fields: ['name', 'fullName', 'color', 'typeColor', 'colorGradient', 'picture', 'pattern', 'icon', 'reminder'], label: 'common.subject' },
+    { fields: ['name', 'fullName'], label: 'common.subject_name' },
+    { fields: ['color', 'typeColor', 'colorGradient', 'picture', 'pattern', 'icon'], label: 'settings.sections.appearance' },
+    { fields: ['reminder'], label: 'schedule.reminders.title' },
     { fields: ['type'], label: 'common.class_type' },
     { fields: ['room', 'building'], label: 'schedule.main_screen.location' },
     { fields: ['teachers', 'teacher'], label: 'schedule.main_screen.people' },
     { fields: ['links', 'link'], label: 'schedule.main_screen.materials' },
     { fields: ['attachments'], label: 'attachments.title' },
-  ].filter(group => group.fields.some(field => hasScheduleDataChanged(currentSubject[field], savedSubject[field])))
+  ].filter(group => savedSubject && group.fields.some(field => hasScheduleDataChanged(currentSubject[field], savedSubject[field])))
     .map(group => t(group.label, lang));
-  const changesSummary = [recurrenceSummary, sharedFields.length
-    ? t('schedule.lesson_editor.shared_changes_summary', lang, { fields: sharedFields.join(', ') }) : null].filter(Boolean).join(' · ');
+  const changesSummary = changedSubjects.some(subject => subject.id !== selectedSubjectId)
+    ? t('schedule.lesson_editor.shared_subjects_summary', lang, { subjects: changedSubjects.map(subject => subject.name).join(', ') })
+    : sharedFields.length
+    ? t('schedule.lesson_editor.shared_changes_summary', lang, { fields: sharedFields.join(', ') })
+    : isEditing ? '' : recurrenceSummary;
+  const headerTime = instanceData.timeMode === 'custom'
+    ? clock.range(instanceData.startTime, instanceData.endTime)
+    : oneClass && slotRun ? clock.range(slotRun.start, slotRun.end)
+    : selectedSlotNumbers.length > 1
+      ? t('schedule.lesson_editor.selected_slots', lang, { count: selectedSlotNumbers.length })
+      : clock.range(storedDefaultTime.start, storedDefaultTime.end);
   const scrollBehindChanges = iosSheet && currentScreen === 'main';
 
   const renderHeader = () => {
@@ -1506,7 +1406,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       <View style={[styles.header, dialogLayout ? styles.dialogHeader : styles.sheetHeader, { borderBottomColor: themeColors.borderColor }]}>
         {!closesEditor && (
           <IconButton icon={CaretLeft} iconSize={22} variant={iosSheet ? 'glass' : 'plain'} themeColors={themeColors}
-            onPress={handleBack} accessibilityLabel={t('common.back', lang)} />
+            onPress={() => leaveForm(handleBack)} accessibilityLabel={t('common.back', lang)} />
         )}
         <View style={styles.headerText}>
           <Text accessibilityRole="header" style={[styles.headerTitle, { color: themeColors.textColor }]}>
@@ -1514,7 +1414,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           </Text>
           {closesEditor && (
             <Text numberOfLines={3} style={[styles.headerSubtitle, { color: themeColors.textColor2 }]}>
-              {[currentSubject.name, placementLabel, recurrenceSummary].filter(Boolean).join(' · ')}
+              {[currentScreen !== 'main' && currentSubject.name, placementLabel, headerTime].filter(Boolean).join(' · ')}
             </Text>
           )}
         </View>
@@ -1525,6 +1425,79 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       </View>
     );
   };
+
+  const handleEditorKeyDown = event => {
+    if (event.defaultPrevented || event.key !== 'Enter' || !event.ctrlKey
+      || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing
+      || !hasDraftChanges || !canSave || !showClassActions) return;
+    event.preventDefault();
+    if (!event.repeat) handleSave();
+  };
+
+  const subjectFirst = splitEditor && !selectedSubjectId;
+  const mainPane = (splitEditor || currentScreen === "main") && (
+    <View key="main" style={styles.editorPane}>
+      <LessonEditorMainScreen
+        scrollOffsetRef={mainScrollOffset}
+        split={splitEditor && currentScreen === 'main'}
+        onDelete={deleteClass}
+        onKeyPress={Platform.OS === "web" ? handleEditorKeyDown : undefined}
+        changesBarHeight={scrollBehindChanges ? changesBarHeight : 0}
+        themeColors={themeColors}
+        selectedSubjectId={selectedSubjectId}
+        currentSubject={currentSubject}
+        gradients={localData.gradients}
+        sharedSubject={!!savedSubject || !!lesson?.subjectId}
+        setActivePicker={(...args) => leaveForm(() => handleOpenPicker(...args))}
+        onDirectEdit={(...args) => leaveForm(() => handleDirectEdit(...args))}
+        onEditSubjectColor={() => { if (currentScreen !== "subjectColor") leaveForm(() => goToScreen("subjectColor")); }}
+        onPickColor={pickQuickColor}
+        getLabel={getLabel}
+        scopes={scopes}
+        onScopeChange={handleScopeChange}
+        getScopedValue={getScopedValue}
+        onScopedFieldChange={handleScopedFieldChange}
+        getArrayData={getArrayData}
+        instanceData={instanceData}
+        isEditing={isEditing}
+        selectedSlotNumbers={selectedSlotNumbers}
+        defaultTime={storedDefaultTime}
+        onTimeChange={handleTimeChange}
+        timeSlots={timeSlots}
+        nextSlot={nextSlot}
+        onAddSlot={handleAddSlot}
+        onEditSlot={number => leaveForm(() => handleEditSlot(number))}
+        onSlotChange={handleSlotChange}
+        slotConflict={slotConflict}
+        onConflictResolution={handleConflictResolution}
+        onTimeModeChange={handleTimeModeChange}
+        multipleSlots={multipleSlots}
+        onMultipleSlotsChange={handleMultipleSlotsChange}
+        slotRun={slotRun}
+        oneClass={oneClass}
+        onOneClassChange={setOneClass}
+        placementDate={placementDate}
+        onDayChange={isEditing ? undefined : date => placeNewLesson(date, true)}
+        recurrenceSelection={recurrenceSelection}
+        onRecurrenceChange={setRecurrenceSelection}
+        scheduleRepeat={normalizeScheduleRepeat(schedule?.repeat)}
+        currentWeekNumber={currentWeekNumber}
+        scheduleReminder={schedule?.reminder}
+        onSubjectReminderChange={handleUpdateSubjectReminder}
+        attachments={effectiveAttachmentRefs}
+        onAttachmentsChange={handleAttachmentsChange}
+        onRemoveStoredAttachment={handleRemoveStoredAttachment}
+        onUploadedAttachments={null}
+        onAttachmentUploadStateChange={setAttachmentUploadState}
+        attachmentUploadState={attachmentUploadState}
+        attachmentUserId={user?.uid}
+        fileLibrary={fileLibrary}
+        getItemVisual={getItemVisual}
+        onFileLibraryChange={handleFileLibraryChange}
+        enableFileDrop={splitEditor}
+      />
+    </View>
+  );
 
   return (
     <>
@@ -1545,7 +1518,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
       {(() => {
         const compactPhoneInput = !dialogLayout && currentScreen === "input";
-        const inputExtraHeight = (inputData?.onDelete ? 60 : 0) + (inputData?.onReset ? 60 : 0);
+        const inputExtraHeight = editingSubject ? 60 : 0;
         const inputSheetSizing = compactPhoneInput
           ? getFittedSheetSnapPoints({
             contentHeight: SHEET_HANDLE_HEIGHT + 286 + inputExtraHeight + getSafeBottomPadding(insets.bottom, 16, 10),
@@ -1557,7 +1530,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           })
           : null;
         const editorSnapPoints = dialogLayout ? ['86%']
-          : inputSheetSizing?.snapPoints ?? (['gradientEdit', 'subjectColor'].includes(currentScreen) ? ['100%'] : ['62%', '100%']);
+          : inputSheetSizing?.snapPoints ?? ['100%'];
         return <BottomSheet
         ref={sheetRef}
         visible={!isMinimized}
@@ -1571,13 +1544,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         initialSnapIndex={inputSheetSizing?.initialSnapIndex}
         maxWidth={SURFACE.dialogWidth.md}
         wideDialog={splitEditor}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented || event.key !== 'Enter' || !event.ctrlKey
-            || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing
-            || !hasDraftChanges || !canSave || formDirty || choosingSubject) return;
-          event.preventDefault();
-          if (!event.repeat) handleSave();
-        }}
+        onKeyDown={handleEditorKeyDown}
         backgroundColor={themeColors.backgroundColor}
         handleColor={themeColors.borderColor || "#ccc"}
         header={renderHeader()}
@@ -1588,77 +1555,16 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         testID="lesson-editor-sheet"
       >
           <View style={styles.editorBody}>
-          {(splitEditor || currentScreen === "main") && (
-            <View style={styles.editorPane}>
-              <LessonEditorMainScreen
-                scrollOffsetRef={mainScrollOffset}
-                split={splitEditor && currentScreen === 'main'}
-                onDelete={deleteClass}
-                changesBarHeight={scrollBehindChanges ? changesBarHeight : 0}
-                themeColors={themeColors}
-                selectedSubjectId={selectedSubjectId}
-                currentSubject={currentSubject}
-                gradients={localData.gradients}
-                setActivePicker={handleOpenPicker}
-                onDirectEdit={handleDirectEdit}
-                onEditSubjectColor={() => goToScreen("subjectColor")}
-                getLabel={getLabel}
-                scopes={scopes}
-                onScopeChange={handleScopeChange}
-                getScopedValue={getScopedValue}
-                onScopedFieldChange={handleScopedFieldChange}
-                getArrayData={getArrayData}
-                instanceData={instanceData}
-                isEditing={isEditing}
-                selectedSlotNumbers={selectedSlotNumbers}
-                defaultTime={storedDefaultTime}
-                onTimeChange={handleTimeChange}
-                timeSlots={timeSlots}
-                nextSlot={nextSlot}
-                onAddSlot={handleAddSlot}
-                onEditSlot={handleEditSlot}
-                onSlotChange={handleSlotChange}
-                slotConflict={slotConflict}
-                onConflictResolution={handleConflictResolution}
-                onTimeModeChange={handleTimeModeChange}
-                multipleSlots={multipleSlots}
-                onMultipleSlotsChange={handleMultipleSlotsChange}
-                slotRun={slotRun}
-                oneClass={oneClass}
-                onOneClassChange={setOneClass}
-                placementDate={placementDate}
-                onDayChange={isEditing ? undefined : date => placeNewLesson(date, true)}
-                recurrenceSelection={recurrenceSelection}
-                recurrenceSummary={recurrenceSummary}
-                onRecurrenceChange={setRecurrenceSelection}
-                scheduleRepeat={normalizeScheduleRepeat(schedule?.repeat)}
-                currentWeekNumber={currentWeekNumber}
-                onClearSubject={() => { setSelectedSubjectId(null); setPickerType("subject"); goToScreen("picker"); }}
-                scheduleReminder={schedule?.reminder}
-                onSubjectReminderChange={handleUpdateSubjectReminder}
-                attachments={effectiveAttachmentRefs}
-                onAttachmentsChange={handleAttachmentsChange}
-                onRemoveStoredAttachment={handleRemoveStoredAttachment}
-                onUploadedAttachments={null}
-                onAttachmentUploadStateChange={setAttachmentUploadState}
-                attachmentUploadState={attachmentUploadState}
-                attachmentUserId={user?.uid}
-                fileLibrary={fileLibrary}
-                getItemVisual={getItemVisual}
-                onFileLibraryChange={handleFileLibraryChange}
-                enableFileDrop={splitEditor}
-              />
-            </View>
-            )}
-
+          {Background && <Background {...background} />}
+          {!subjectFirst && mainPane}
           {currentScreen !== "main" && (
           <Animated.View
-            style={[styles.editorPane, { opacity: screenOpacity }, splitEditor && { borderLeftWidth: StyleSheet.hairlineWidth, borderColor: themeColors.borderColor }]}
+            style={[styles.editorPane, { opacity: screenOpacity }, splitEditor && { [subjectFirst ? 'borderRightWidth' : 'borderLeftWidth']: StyleSheet.hairlineWidth, borderColor: themeColors.borderColor }]}
           >
             {splitEditor && (
               <View style={[styles.header, styles.dialogHeader, { borderBottomColor: themeColors.borderColor }]}>
                 {!choosingFirstSubject && (
-                  <IconButton icon={CaretLeft} iconSize={22} themeColors={themeColors} onPress={handleBack} accessibilityLabel={t('common.back', lang)} />
+                  <IconButton icon={CaretLeft} iconSize={22} themeColors={themeColors} onPress={() => leaveForm(handleBack)} accessibilityLabel={t('common.back', lang)} />
                 )}
                 <Text accessibilityRole="header" style={[styles.headerText, styles.headerTitle, { color: themeColors.textColor }]}>{getHeaderTitle()}</Text>
               </View>
@@ -1679,6 +1585,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             {currentScreen === "subjectColor" && (
               <LessonEditorSubjectColorScreen
                   key={selectedSubjectId}
+                  onLeavePattern={leaveForm}
+                  onDirtyChange={setFormDirty}
                   onToggleSavedPattern={pattern => setGlobalDraft(prev => ({
                       savedPatterns: toggleSavedPattern(prev.savedPatterns, pattern),
                   }))}
@@ -1729,24 +1637,24 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 onAdd={pickerData.onAdd}
                 themeColors={themeColors}
                 layout={pickerType === 'icon' ? 'grid' : 'list'}
+                subjectPicker={pickerType === 'subject'}
                 groupedSubjects={iosSheet && pickerType === 'subject'}
               />
             )}
 
             {currentScreen === "input" && (
               <LessonEditorInputScreen
-                  key={`${inputType}:${editingItemData}`}
+                  key={editingItemData}
                   title={getHeaderTitle()}
-                  initialValue={inputData.val}
-                  placeholder={inputData.ph}
-                  inputPlaceholder={inputData.inputPlaceholder}
-                  onSave={inputData.onSave}
-                  requiredMessage={inputData.requiredMessage}
+                  initialValue={editingSubject?.name || ""}
+                  placeholder={t('common.subject_name', lang)}
+                  inputPlaceholder={t('schedule.lesson_editor.placeholder_subject_name', lang)}
+                  onSave={saveSubjectName}
+                  requiredMessage={t('schedule.lesson_editor.subject_name_required', lang)}
                   onDirtyChange={setFormDirty}
-                  onReset={inputData.onReset}
-                  onDelete={inputData.onDelete}
+                  onDelete={editingSubject ? () => handleDeleteEntity("subjects", editingSubject.id, editingSubject.name) : null}
                   themeColors={themeColors}
-                  saveLabel={t(inputType === "subject_rename" && !localData.subjects.some((subject) => subject.id === editingItemData) ? "schedule.lesson_editor.create_subject" : "common.done", lang)}
+                  saveLabel={t(editingSubject ? "common.done" : "schedule.lesson_editor.create_subject", lang)}
                   autoFocusDelayMs={choosingFirstSubject ? 280 : 0}
               />
             )}
@@ -1788,11 +1696,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   onDelete={localData.teachers.some(t => t.id === editingItemData)
                     ? () => handleDeleteEntity("teachers", editingItemData, localData.teachers.find(t => t.id === editingItemData)?.name)
                     : null}
-                  onBack={() => {
-                    triggerHaptic("navigateBack");
-                    setAttachAfterEdit(false);
-                    goToScreen(pickerType === "teacher" ? getRelatedEditReturnScreen("teacher") : "main");
-                  }}
+                  onBack={() => leaveForm(handleBack)}
                   saveLabel={localData.teachers.some(t => t.id === editingItemData) ? undefined : t("common.create", lang)}
                   onOpenColorPicker={openAdvancedColorPicker}
                   themeColors={themeColors}
@@ -1826,11 +1730,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   onDelete={localData.links.some(l => l.id === editingItemData)
                     ? () => handleDeleteEntity("links", editingItemData, localData.links.find(l => l.id === editingItemData)?.name)
                     : null}
-                  onBack={() => {
-                    triggerHaptic("navigateBack");
-                    setAttachAfterEdit(false);
-                    goToScreen(pickerType === "link" ? getRelatedEditReturnScreen("link") : "main");
-                  }}
+                  onBack={() => leaveForm(handleBack)}
                   saveLabel={localData.links.some(l => l.id === editingItemData) ? undefined : t("common.create", lang)}
                   onOpenColorPicker={openAdvancedColorPicker}
                   themeColors={themeColors}
@@ -1838,11 +1738,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             )}
           </Animated.View>
           )}
+          {subjectFirst && mainPane}
           </View>
           <View pointerEvents="box-none" onLayout={iosSheet ? event => setChangesBarHeight(event.nativeEvent.layout.height) : undefined}>
-            <UnsavedChangesBar changes={['input', 'teacherEditor', 'linkEditor', 'gradientEdit'].includes(currentScreen) ? null : changes} alertCount={changesAlerts} themeColors={themeColors}
+            <UnsavedChangesBar changes={showClassActions ? changes : null} alertCount={changesAlerts} themeColors={themeColors}
               reduceMotion={reduceMotion} inline pinned scrollBehind={scrollBehindChanges} compact={isShort}
-              summary={isEditing ? changesSummary : placementDay}
+              summary={changesSummary}
               saveLabel={isEditing ? undefined : t('schedule.lesson_editor.add_class', lang)}
               saveShortcut={Platform.OS === 'web' ? 'Ctrl+Enter' : undefined}
               bottomOffset={dialogLayout ? 0 : insets.bottom} />

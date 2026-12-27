@@ -1,12 +1,14 @@
 import { MAX_ATTACHMENTS_PER_ENTITY } from '../../functions/src/attachmentLimits.cjs';
-import { isClassChange, isSubjectChange, MAX_SUBJECT_LENGTH, MAX_SUBJECTS } from '../../functions/src/taskAssistantContract.cjs';
+import {
+  isClassChange, isSubjectChange, MAX_CLASS_SHIFT_MINUTES, MAX_SUBJECT_LENGTH, MAX_SUBJECTS,
+} from '../../functions/src/taskAssistantContract.cjs';
 import { hasPatternDetails, isPatternCommand, mentionsMotif, patternPalette, patternWishes } from '../../functions/src/classPatternContract.cjs';
 import { assistantPattern } from './assistantPatterns';
 import { CLASS_PICTURES, getClassPicture } from '../config/classPictures';
 import { fileReference } from './assistantFiles';
 import { generateId } from './idGenerator';
 import { applyLessonEdit } from './lessonRecurrence';
-import { planOneTimeClass } from './oneTimeClasses';
+import { hasOneTimeDay, planOneTimeClass, setOneTimeDay } from './oneTimeClasses';
 import { recognizedSubjectStyle } from './recognizedSubjectStyle';
 import { moveScheduleLesson } from './scheduleLessonMove';
 import { getLessonColors, getNextSubjectColor } from './scheduleColors';
@@ -39,12 +41,34 @@ export function needsStyleChoice(text) {
 
 const classTimes = text => text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g)?.map(item => item.padStart(5, '0')) || [];
 
-function demoClass(text, today) {
-  const verb = /^(?:please\s+)?(add|schedule|додай|добав|додати|постав|change|move|reschedule|зміни|поміняй|перенеси)\s+/iu.exec(text);
+function demoClass(text, today, schedule, aliases) {
+  const fromNow = /^(?:відтепер|from now on),?\s+/iu.test(text);
+  const verb = /^(?:please\s+)?(add|schedule|додай|добав|додати|постав|change|move|shift|reschedule|зміни|поміняй|перенеси|зсунь|посунь|пересунь)\s+/iu.exec(text);
   const moved = /(?:переноситься|перенесли|перенесено|moved|rescheduled)\s/iu.test(text);
-  if ((!verb && !moved) || /(?:^|\s)(?:task|homework|завдання|домашн\p{L}*)(?=\s|$)/iu.test(text)
-    || !/(?:^|\s)(?:class|пара|пару|заняття|пари|час|лекцію|семінар|time)(?=\s|$)/iu.test(text)) return null;
+  if ((!verb && !moved && !fromNow) || /(?:^|\s)(?:task|homework|завдання|домашн\p{L}*|дз)(?=\s|$)/iu.test(text)) return null;
   const add = /^(?:add|schedule|додай|добав|додати|постав)$/iu.test(verb?.[1]);
+  const times = classTimes(text);
+  const regular = (fromNow || /(?:^|\s)(?:щотижня|кожного тижня|назавжди|weekly|every week|permanently)(?=\s|[.!?]?$)/iu.test(text))
+    && !/(?:^|\s)(?:не|not|тільки|лише|only)\s/iu.test(text);
+  const scope = regular ? 'regular' : 'once';
+  if (!add && times.length <= 1) {
+    const shift = /(?:^|\s)(\d{1,3})\s*(?:minutes?|mins?|хв(?:илин[иу]?)?)\.?\s+(earlier|later|раніше|пізніше)(?!\p{L})/iu.exec(text);
+    const room = /\s(?:to|into|на|в|у)\s+(?:room|аудиторію|ауд\.?|кабінет|каб\.?)\s+№?\s*([\p{L}-]*\d+[\p{L}\d-]*)(?=\s|[.!?]?$)/iu.exec(text)
+      || (/(?:^|\s)(?:room|аудиторі[юяї]|ауд\.?|кабінет[уі]?|каб\.?)\s/iu.test(text)
+        && /\s(?:to|на)\s+№?\s*([\p{L}-]*\d+[\p{L}\d-]*)[.!?]?$/iu.exec(text));
+    if (shift || room) {
+      const source = { text, scope, date: getTaskDraftDate(text, today) ?? null, previousStart: times[0] ?? null };
+      if (shift) {
+        const sign = /^(?:earlier|раніше)$/iu.test(shift[2]) ? -1 : 1;
+        const minutes = sign * Number(shift[1]);
+        return { ...source, operation: 'shiftClass', shiftMinutes: minutes && Math.abs(minutes) <= MAX_CLASS_SHIFT_MINUTES ? minutes : '' };
+      }
+      return { ...source, operation: 'changeRoom', room: room[1].length <= 80 ? room[1] : '' };
+    }
+  }
+  const explicit = /(?:^|\s)(?:class|lecture|пара|пару|заняття|пари|час|лекцію|семінар|time)(?=\s|$)/iu.test(text);
+  if (!explicit && (/[«“"]|(?:^|\s)(?:report|exercise|essay|chapter|звіт|вправ\p{L}*|розділ|есе)(?!\p{L})/iu.test(text)
+    || createScheduleSubjectMatcher(schedule, aliases)({ text }).length !== 1)) return null;
   if (!add) {
     const parts = text.split(/\s+(?:на|to)\s+/iu);
     const fromDate = getTaskDraftDate(parts[0], today);
@@ -52,14 +76,14 @@ function demoClass(text, today) {
     const date = getTaskDraftDate(destination, today);
     if (parts.length > 1 && fromDate && date && fromDate !== date) {
       const [start = null, end = null] = classTimes(destination);
-      return { operation: 'moveClass', text, fromDate, date, start, end, previousStart: classTimes(parts[0])[0] ?? null };
+      return { operation: 'moveClass', text, scope, fromDate, date, start, end, previousStart: classTimes(parts[0])[0] ?? null };
     }
   }
-  const times = classTimes(text);
+  if (!explicit && (!times.length || !getTaskDraftDate(text, today))) return null;
   const oldTime = !add && /(?:^|\s)(?:from|з)\s+\d{1,2}:[0-5]\d\s+(?:to|на)\s/iu.test(text);
   const previousStart = oldTime ? times.shift() : null;
   return {
-    operation: add ? 'addClass' : 'changeTime', text, date: getTaskDraftDate(text, today) ?? null,
+    operation: add ? 'addClass' : 'changeTime', text, scope, date: getTaskDraftDate(text, today) ?? null,
     start: times[0] || null, end: times[1] || null, previousStart,
     room: add ? text.match(/(?:^|\s)(?:room|аудиторі[їя]|ауд\.?|кабінет[і]?)\s+([\p{L}\d-]+)/iu)?.[1] : null,
   };
@@ -88,7 +112,7 @@ export function createScheduleSubjectMatcher(schedule, aliases) {
 }
 
 export function prepareClassDraft(input, schedule, aliases) {
-  const change = isClassChange(input) ? input : !input.operation && demoClass(input.text, input.date);
+  const change = isClassChange(input) ? input : !input.operation && demoClass(input.text, input.date, schedule, aliases);
   if (!change) return null;
   const matches = createScheduleSubjectMatcher(schedule, aliases)(change);
   const subjectId = matches.length === 1 ? matches[0].subjectId : null;
@@ -182,13 +206,18 @@ function reviewClass(schedule, draft) {
   const validDate = !!draft.date && formatLocalDateKey(normalizeScheduleDate(draft.date)) === draft.date;
   const week = validDate && calculateScheduleWeek(schedule, draft.date);
   const moving = draft.operation === 'moveClass';
+  const changingRoom = draft.operation === 'changeRoom';
+  const shifting = draft.operation === 'shiftClass';
   const originalDate = moving ? draft.fromDate : draft.date;
   const validSource = originalDate && formatLocalDateKey(normalizeScheduleDate(originalDate)) === originalDate;
   const options = !adding && validSource && subject ? occurrences(schedule, originalDate, subject.id) : [];
   const target = options.find(item => classKey(item) === draft.targetKey);
   const duration = target ? getDurationMinutes(target.timeInfo.start, target.timeInfo.end) : Number(schedule.duration) || 45;
-  const start = draft.start ?? (moving ? target?.timeInfo.start : null);
-  const end = draft.end ?? (start ? addMinutes(start, duration) : null);
+  const shift = shifting && /^[+-]?\d{1,3}$/.test(draft.shiftMinutes) ? Number(draft.shiftMinutes) : 0;
+  const start = shifting || changingRoom ? addMinutes(target?.timeInfo.start, shift)
+    : draft.start ?? (moving ? target?.timeInfo.start : null);
+  const end = shifting || changingRoom ? addMinutes(target?.timeInfo.end, shift)
+    : draft.end ?? (start ? addMinutes(start, duration) : null);
   const scope = draft.scope === 'regular' ? 'regular' : 'once';
   const row = { ...draft, subject, options, target, start, end, week, scope };
   const blocked = hint => ({ ...row, hint, blocked: true });
@@ -196,6 +225,26 @@ function reviewClass(schedule, draft) {
   if (create && subjects.some(item => item.name?.trim().toLowerCase() === name.toLowerCase())) return blocked('existing_subject');
   if (!validDate || !validSource) return blocked('check_date');
   if (!adding && !target) return blocked(draft.targetKey ? 'class_changed' : options.length ? 'choose_time' : 'no_class');
+  if (scope === 'regular' && (hasOneTimeDay(schedule, originalDate) || (moving && hasOneTimeDay(schedule, draft.date)))) {
+    return blocked('regular_override');
+  }
+  if (changingRoom) {
+    const room = draft.room?.trim();
+    if (!room || room.length > 80) return blocked('class_room');
+    if (room === (target.lessonData.room ?? subject.room)) return blocked('same_room');
+    // A room edit leaves time slots, series IDs and linked tasks in place.
+    const lessons = [...getScheduleDayLessons(schedule, draft.date)];
+    lessons[target.lessonIndex] = { ...target.lessonData, subjectId: subject.id, room };
+    if (scope === 'once') return { ...row, next: setOneTimeDay(schedule, draft.date, lessons) };
+    const grid = [...schedule.schedule];
+    grid[target.dayIndex] = { ...grid[target.dayIndex], [target.weekKey]: lessons };
+    return { ...row, next: { ...schedule, schedule: grid } };
+  }
+  if (shifting) {
+    if (!shift || Math.abs(shift) > MAX_CLASS_SHIFT_MINUTES) return blocked('invalid_shift');
+    const shiftedStart = parseTimeToMinutes(target.timeInfo.start) + shift;
+    if (shiftedStart < 0 || shiftedStart + duration >= 24 * 60) return blocked('class_time');
+  }
   if (parseTimeToMinutes(start) === null || parseTimeToMinutes(end) === null || end <= start) return blocked('class_time');
   if (scope === 'once') {
     if (moving && formatLocalDateKey(target.date) === draft.date) return blocked('same_date');
@@ -211,9 +260,9 @@ function reviewClass(schedule, draft) {
     if (create) next.subjects = [...subjects, { id: draft.id, name, color: getNextSubjectColor(subjects), typeColor: 'color' }];
     return { ...row, next };
   }
-  if (moving) {
-    if (week === target.weekNumber && getScheduleDayIndex(draft.date) === target.dayIndex) return blocked('same_day');
-    if (getScheduleDayLessons(schedule, draft.date).length >= 40) return blocked('class_limit');
+  if (moving || shifting) {
+    if (moving && week === target.weekNumber && getScheduleDayIndex(draft.date) === target.dayIndex) return blocked('same_day');
+    if (moving && getScheduleDayLessons(schedule, draft.date).length >= 40) return blocked('class_limit');
     const source = { date: target.date, lesson: { index: target.lessonIndex, subjectId: target.subjectId, data: target.lessonData } };
     const slot = target.lessonData.timeMode === 'slot' && start === target.timeInfo.start && end === target.timeInfo.end;
     const next = moveScheduleLesson(schedule, source, normalizeScheduleDate(draft.date),
@@ -422,7 +471,10 @@ function reviewStyles(schedule, draft, { premiumAppearance = false, patternPromp
 export function reviewClassDrafts(schedule, drafts, options) {
   let next = schedule;
   const rows = [];
-  for (const item of drafts) {
+  // Apply room edits while the original occurrence still has its old start time.
+  const rooms = drafts.filter(item => item.operation === 'changeRoom');
+  const ordered = rooms.length ? [...rooms, ...drafts.filter(item => item.operation !== 'changeRoom')] : drafts;
+  for (const item of ordered) {
     if (item.operation === 'attachToClass') {
       const { next: updated, ...row } = reviewAttachment(next, item);
       rows.push(row);

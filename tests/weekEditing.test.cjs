@@ -121,7 +121,7 @@ const barMocks = {
     Animated: { View: 'AnimatedView', Value: AnimatedValue }, Platform: { OS: 'web' }, Pressable: 'Pressable', ScrollView: 'ScrollView',
     StyleSheet: { create: value => value, hairlineWidth: 1 }, Text: 'Text', View: 'View',
   },
-  'phosphor-react-native': { ArrowClockwise: 'Redo', ArrowCounterClockwise: 'Undo', Copy: 'Copy' },
+  'phosphor-react-native': { ArrowClockwise: 'Redo', ArrowCounterClockwise: 'Undo', Copy: 'Copy', Plus: 'Plus', Minus: 'Minus' },
   '../../../components/ui/IconButton': 'IconButton',
   '../../../components/ui/AppButton': 'AppButton',
   '../../../components/ui/TabSwitcher': 'TabSwitcher',
@@ -134,10 +134,11 @@ const textOf = node => node.findAllByType('Text').map(text => text.props.childre
 
 test('the edit bar offers the subjects with the number of their classes, to pick or to drag into the week', async t => {
   const WeekEditBar = load('src/pages/Schedule/components/WeekEditBar.jsx', barMocks).default;
-  const picked = [], carried = [], nodes = [];
+  const picked = [], carried = [], nodes = [], zoom = [];
   let tree;
   const element = extra => React.createElement(WeekEditBar, {
     shown: true, palette: true, schedule: makeSchedule(), counts: new Map([['math', 3]]), onPick: id => picked.push(id), onCarry: id => carried.push(id),
+    zoom: 60, onZoom: step => zoom.push(step), canZoomIn: true, canZoomOut: false, keyBindings: { weekZoomReset: 'Alt+0' },
     canUndo: true, canRedo: false, themeColors, lang: 'en', ...extra,
   });
   await act(async () => { tree = create(element(), { createNodeMock: () => {
@@ -149,7 +150,16 @@ test('the edit bar offers the subjects with the number of their classes, to pick
   t.after(async () => act(async () => tree.unmount()));
   const chips = () => tree.root.findAllByType('Pressable');
   assert.deepEqual(chips().map(chip => chip.props.accessibilityLabel), ['Math, classes 3', 'Art'], 'a subject without a name cannot be placed');
-  assert.deepEqual(tree.root.findAllByType('IconButton').map(button => button.props.disabled), [false, true]);
+  const controls = tree.root.findAllByType('IconButton');
+  assert.deepEqual(controls.map(button => [button.props.icon, button.props.disabled]), [
+    ['Minus', true], ['Plus', false], ['Undo', false], ['Redo', true],
+  ]);
+  const reset = tree.root.findByType('AppButton');
+  assert.equal(reset.props.label, 'zoom_percent 60');
+  assert.equal(reset.props.shortcut, 'Alt+0');
+  controls[1].props.onPress();
+  reset.props.onPress();
+  assert.deepEqual(zoom, [1, 0]);
   assert.equal(textOf(tree.root)[0], 'palette_hint');
 
   await act(async () => chips()[0].props.onPress());

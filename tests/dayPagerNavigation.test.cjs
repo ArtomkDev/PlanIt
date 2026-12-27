@@ -1499,6 +1499,44 @@ test('leaving and returning to today rerenders only the consumers of those days'
   } finally { await act(async () => renderer.unmount()); }
 });
 
+test('the class clock follows the chosen date and time without ticking until the device clock is restored', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: +new Date(2027, 0, 20, 12) });
+  const intervals = new Set();
+  t.mock.method(global, 'setInterval', callback => { intervals.add(callback); return callback; });
+  t.mock.method(global, 'clearInterval', callback => intervals.delete(callback));
+  const today = new Date();
+  const monday = new Date(2026, 9, 26, 9, 22, 9);
+  let fixedTime = +monday;
+  const { NowTickProvider, useNowTick } = compile('src/hooks/useNowTick.js', {
+    'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
+    '../utils/plannerClock': { usePlannerClock: () => fixedTime },
+  });
+  let seconds, minutes;
+  const Consumer = React.memo(({ date }) => {
+    seconds = useNowTick(date);
+    minutes = useNowTick(date, true, 60000);
+    return null;
+  });
+  const render = date => React.createElement(NowTickProvider, { activeDate: date }, React.createElement(Consumer, { date }));
+  let tree;
+  await act(async () => { tree = create(render(monday)); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.equal(+seconds, fixedTime);
+  assert.equal(+minutes, +monday - 9000);
+  assert.equal(intervals.size, 0);
+  fixedTime += 33 * 60000;
+  await act(async () => tree.update(render(monday)));
+  assert.equal(+seconds, fixedTime);
+  assert.equal(+minutes, fixedTime - 9000);
+  await act(async () => tree.update(render(new Date(2026, 9, 27))));
+  assert.equal(seconds, null);
+  assert.equal(intervals.size, 0);
+  fixedTime = null;
+  await act(async () => tree.update(render(today)));
+  assert.equal(intervals.size, 1);
+  assert.equal(+seconds, Date.now());
+});
+
 test('the lesson clock stops on hidden tabs and in background, then resumes immediately', async t => {
   const intervals = new Set();
   let appState, now;

@@ -22,11 +22,13 @@ export default function PremiumBadge({ lang, themeColors, color, scrollRef }) {
   </Text>;
   const checking = isPremium && !account;
   if (!checking && until !== 'lifetime' && !(Number.isSafeInteger(until) && until > Date.now())) return null;
-  const term = checking ? t('premium.checking_access', lang) : until === 'lifetime'
-    ? t('settings.account_settings.premium_lifetime', lang)
-    : t('settings.account_settings.premium_until', lang, {
-      time: new Date(until).toLocaleString(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }),
-    });
+  const term = checking ? t('premium.checking_access', lang)
+    : until === 'lifetime' ? t('settings.account_settings.premium_lifetime', lang)
+    : account.savedOrbitDays > 0 && account.subscriptionUntil > Date.now()
+      ? t('premium.saved_days', lang, { count: account.savedOrbitDays })
+      : t('settings.account_settings.premium_until', lang, {
+        time: new Date(until).toLocaleString(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }),
+      });
   return <ActiveBadge term={term} lang={lang} color={color} scrollRef={scrollRef} />;
 }
 

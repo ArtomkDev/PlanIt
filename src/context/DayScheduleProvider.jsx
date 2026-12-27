@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useMemo } from "react";
 import { useScheduleActions, useScheduleData } from "./ScheduleProvider";
+import { usePlannerClock } from "../utils/plannerClock";
 import {
   calculateScheduleWeek,
   getScheduleDayIndex,
@@ -16,7 +17,7 @@ export const DayScheduleProvider = ({ children, date }) => {
   const calculateCurrentWeek = (targetDate) => calculateScheduleWeek(schedule, targetDate);
   const getDaySchedule = (targetDate) => getScheduleDayLessons(schedule, targetDate);
 
-  const isToday = date.toDateString() === new Date().toDateString();
+  const isToday = date.toDateString() === new Date(usePlannerClock() ?? Date.now()).toDateString();
 
   const value = useMemo(
     () => ({

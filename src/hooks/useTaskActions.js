@@ -28,6 +28,26 @@ function updateSchedule(schedule, global, update) {
   return withLiveOwnFields(schedule, next);
 }
 
+function setCompletion(task, completed, schedule, global, now, isPremium, additions) {
+  if (completed === (task.completed === true)) return task;
+  const next = { ...task, completed, updatedAt: now };
+  if (!completed) {
+    delete next.completedAt;
+    delete next.completedDeadline;
+    return next;
+  }
+  next.completedAt = now;
+  const timetable = withStartingWeekFallback(schedule, global);
+  const source = refreshTaskLessonRef(timetable, task);
+  const deadline = getTaskDeadline(source);
+  if (Number.isFinite(deadline)) next.completedDeadline = deadline;
+  if (isPremium && task.repeatDays && REPEAT_DAYS.includes(task.repeatDays) && !task.nextTaskId) {
+    next.nextTaskId = require('../utils/idGenerator').generateId();
+    additions.push(repeatTask(timetable, source, now, next.nextTaskId));
+  }
+  return next;
+}
+
 export default function useTaskActions({ isPremium = false } = {}) {
   const { setData } = useScheduleActions();
   const updateSchedules = useCallback((update) => {
@@ -106,13 +126,24 @@ export default function useTaskActions({ isPremium = false } = {}) {
       // A restored draft must not overwrite a newer change or recreate a deleted task.
       if (edits.some(edit => {
         const current = existing.find(task => task?.id === edit.id);
-        return !current || current.updatedAt !== edit.previousUpdatedAt || !edit.text?.trim();
+        return !current || current.isDeleted || current.updatedAt !== edit.previousUpdatedAt || !edit.text?.trim()
+          || (edit.changes?.difficulty != null && !isPremium);
       })) return schedule;
+      const repeated = [];
       const updated = existing.map(task => {
         const edit = changes.get(task?.id);
         if (!edit) return task;
         const entry = { ...task, text: edit.text, updatedAt: edit.updatedAt };
         if (edit.attachments) entry.attachments = edit.attachments;
+        if (edit.changes) {
+          const { priority, difficulty, estimatedMinutes, completed } = edit.changes;
+          if (priority != null) entry.priority = priority;
+          if (difficulty != null) entry.difficulty = difficulty;
+          if (estimatedMinutes != null) entry.estimatedMinutes = estimatedMinutes;
+          if (typeof completed === 'boolean') {
+            return setCompletion(entry, completed, destination, global, edit.updatedAt, isPremium, repeated);
+          }
+        }
         if (edit.fields) {
           entry.lessonRef = normalizeLessonRef(edit.fields.lessonRef, scheduleId);
           entry.links = uniqueIds(edit.fields.links);
@@ -123,7 +154,7 @@ export default function useTaskActions({ isPremium = false } = {}) {
       });
       const entries = tasks.map(task => taskEntry(scheduleId, task));
       added = true;
-      return { ...destination, tasks: [...updated, ...entries] };
+      return { ...destination, tasks: [...updated, ...entries, ...repeated] };
     };
     setData((previous) => {
       if (!previous) return previous;
@@ -134,7 +165,7 @@ export default function useTaskActions({ isPremium = false } = {}) {
         fileLibrary: upsertAttachmentLibraryFiles(previous.global?.fileLibrary, files), lastModified: Date.now() } }) };
     });
     return added;
-  }, [setData]);
+  }, [setData, isPremium]);
 
   const undoTaskBatch = useCallback((scheduleId, batch) => {
     if (!scheduleId || !batch?.length || batch.some(item => !item?.id || !Number.isFinite(item.updatedAt))) return false;
@@ -160,15 +191,13 @@ export default function useTaskActions({ isPremium = false } = {}) {
       const schedules = previous.schedules.map(schedule => {
         if (schedule.id !== scheduleId || !schedule.liveCode || schedule.isDeleted) return schedule;
         const view = getLiveScheduleView(schedule);
-        const ownerTasks = view.tasks.filter(item => isLiveOwnerTask(view, item));
-        const current = ownerTasks.find(item => item?.id === taskId);
+        const current = view.tasks.find(item => item?.id === taskId && isLiveOwnerTask(view, item));
         if (!current) return schedule;
         changed = true;
         const completed = current.completed !== true;
         const deadline = completed
           ? getTaskDeadline(refreshTaskLessonRef(withStartingWeekFallback(view, previous.global), current)) : null;
-        return setLiveOwnerTaskCompleted(schedule, new Set(ownerTasks.map(item => item?.id)),
-          { id: taskId, completed, completedAt: now, completedDeadline: deadline });
+        return setLiveOwnerTaskCompleted(schedule, current, { completed, completedAt: now, completedDeadline: deadline });
       });
       return changed ? { ...previous, schedules } : previous;
     });
@@ -187,23 +216,7 @@ export default function useTaskActions({ isPremium = false } = {}) {
       if (index < 0) return schedule;
       const tasks = [...schedule.tasks];
       const current = tasks[index];
-      const next = { ...current, completed: current.completed !== true, updatedAt: now };
-      if (next.completed) {
-        next.completedAt = now;
-        const timetable = withStartingWeekFallback(schedule, global);
-        const source = refreshTaskLessonRef(timetable, current);
-        const deadline = getTaskDeadline(source);
-        if (Number.isFinite(deadline)) next.completedDeadline = deadline;
-        if (isPremium && current.repeatDays && REPEAT_DAYS.includes(current.repeatDays)
-          && !current.nextTaskId) {
-          next.nextTaskId = require('../utils/idGenerator').generateId();
-          tasks.push(repeatTask(timetable, source, now, next.nextTaskId));
-        }
-      } else {
-        delete next.completedAt;
-        delete next.completedDeadline;
-      }
-      tasks[index] = next;
+      tasks[index] = setCompletion(current, current.completed !== true, schedule, global, now, isPremium, tasks);
       return { ...schedule, tasks };
     });
   }, [updateSchedules, isPremium, toggleOwnerTask]);

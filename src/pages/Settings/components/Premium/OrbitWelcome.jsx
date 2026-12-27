@@ -65,7 +65,8 @@ function useWelcomeReceipt(uid, id, ready) {
 }
 
 function accessSummary(account, lang) {
-  const end = account.premiumUntil;
+  const end = account.savedOrbitDays > 0 && account.subscriptionUntil > Date.now()
+    ? account.subscriptionUntil : account.premiumUntil;
   if (end === 'lifetime') return t('premium.lifetime', lang);
   const date = new Date(end).toLocaleDateString(getLocale(lang), { year: 'numeric', month: 'long', day: 'numeric' });
   if (account.subscriptionUntil === end) {

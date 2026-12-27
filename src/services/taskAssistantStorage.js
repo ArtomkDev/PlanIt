@@ -2,7 +2,8 @@ import Constants from 'expo-constants';
 import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  isClassChange, isSubjectChange, MAX_COMMAND_LENGTH, MAX_SUBJECTS, MAX_TASKS, TASK_ASSISTANT_CONSENT, validStyleMix,
+  isClassChange, isSubjectChange, MAX_CLASS_SHIFT_MINUTES, MAX_COMMAND_LENGTH, MAX_SUBJECTS, MAX_TASKS,
+  TASK_ASSISTANT_CONSENT, validStyleMix, validTaskUpdate,
 } from '../../functions/src/taskAssistantContract.cjs';
 import { validPatternRequest } from '../../functions/src/classPatternContract.cjs';
 import { MAX_ASSISTANT_FILES, validAssistantFile, validMessageFiles } from '../utils/assistantFiles';
@@ -62,10 +63,14 @@ function validDraft(draft) {
         && typeof style.tone === 'string' && (style.picture == null || typeof style.picture === 'string'));
   }
   if (isClassChange(draft)) {
+    if (draft.operation === 'shiftClass' && !(typeof draft.shiftMinutes === 'string'
+      ? draft.shiftMinutes.length <= 4
+      : Number.isInteger(draft.shiftMinutes) && draft.shiftMinutes !== 0 && Math.abs(draft.shiftMinutes) <= MAX_CLASS_SHIFT_MINUTES)) return false;
     return [draft.start, draft.end, draft.date, draft.fromDate, draft.room, draft.newName].every(value => value == null || typeof value === 'string')
       && (draft.date == null || /^\d{4}-\d{2}-\d{2}$/.test(draft.date))
       && (draft.newName?.length || 0) <= 80 && (draft.room?.length || 0) <= 80;
   }
+  if (draft.operation === 'updateTask') return typeof draft.target === 'string' && !!draft.changes && validTaskUpdate(draft.changes);
   if (!['create', 'edit', 'move'].includes(draft.operation)) return false;
   if (draft.operation !== 'create') return typeof draft.target === 'string';
   if (draft.classDraft && (draft.classDraft.operation !== 'addClass' || !validDraft(draft.classDraft))) return false;
@@ -78,7 +83,8 @@ function validResult(result) {
   return typeof result?.name === 'string' && typeof result.scheduleId === 'string'
     && Array.isArray(result.changes) && result.changes.every(change => typeof change?.text === 'string'
       && (change.files == null || (Array.isArray(change.files) && change.files.every(name => typeof name === 'string')))
-      && (isClassChange(change) || isSubjectChange(change) || ['create', 'edit', 'move', 'attachToClass'].includes(change.operation)));
+      && (isClassChange(change) || isSubjectChange(change) || ['create', 'edit', 'move', 'attachToClass'].includes(change.operation)
+        || (change.operation === 'updateTask' && change.changes && validTaskUpdate(change.changes))));
 }
 
 function readTurns(turns) {

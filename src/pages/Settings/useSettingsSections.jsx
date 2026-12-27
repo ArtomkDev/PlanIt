@@ -102,7 +102,7 @@ export function useGeneralSettingsRows() {
   const { global, lang } = useScheduleData();
   const themeColors = themes.getColors(...(global?.theme || ['light', 'blue']));
   const { autoLessonDay, haptics, timeFormat } = useGeneralPreferences(global, lang, themeColors);
-  return { rows: Platform.OS === 'web' ? [timeFormat, autoLessonDay] : [timeFormat, autoLessonDay, haptics], themeColors };
+  return { timeFormat, behaviour: Platform.OS === 'web' ? [autoLessonDay] : [autoLessonDay, haptics], themeColors };
 }
 
 export default function useSettingsSections({ guest, onExitGuest, embedded = false } = {}) {
@@ -192,11 +192,14 @@ export default function useSettingsSections({ guest, onExitGuest, embedded = fal
       onValueChange={toggleSnow} themeColors={themeColors} interactive={false} />,
   }] : [];
   const appIcon = { label: t('settings.menu.app_icon.title', lang), screen: 'AppIcon', icon: AppWindow,
-    desc: t(Platform.OS === 'web' ? 'settings.menu.app_icon.web_desc' : 'settings.menu.app_icon.desc', lang) };
+    desc: t('settings.menu.app_icon.desc', lang) };
   const signOut = { label: t('settings.menu.logout.title', lang), action: handleSignOut, icon: SignOut,
     desc: t('settings.menu.logout.desc', lang), danger: true, leavesSettings: true };
+  const paid = isPremium && account?.subscriptionUntil > Date.now();
+  const premiumHint = notice || (paid && account.savedOrbitDays > 0 ? 'saved_days'
+    : paid && account.premiumUntil === 'lifetime' ? 'lifetime' : isPremium ? 'manage_features' : 'menu');
   const premium = { label: t('premium.title', lang), screen: 'Premium', icon: OrbitMenuIcon, iconColor: themeColors.accentTextColor,
-    desc: t(notice ? 'premium.' + notice : isPremium ? 'premium.manage_features' : 'premium.menu', lang) };
+    desc: t('premium.' + premiumHint, lang, { count: account?.savedOrbitDays }) };
   const sections = [
     {
       title: t('settings.sections.schedule', lang),

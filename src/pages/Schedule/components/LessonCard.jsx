@@ -37,6 +37,8 @@ const PAST_SURFACE_BLEND = 0.42;
 const PAST_PATTERN_OPACITY_SCALE = 0.65;
 const CARD_BORDER_RADIUS = 18;
 const COMPACT_BORDER_RADIUS = 14;
+export const getLessonCardRadius = (compact, cardStyle, cardRadius) =>
+  cardRadius ?? (cardStyle === 'plain' ? 6 : compact ? COMPACT_BORDER_RADIUS : CARD_BORDER_RADIUS);
 const CARD_PRESS_SLOP = 12;
 const COMPACT_TITLE_LINE_HEIGHT = 18;
 const COMPACT_PADDING = 7;
@@ -53,6 +55,7 @@ const NARROW_TITLE_LINE_HEIGHT = 16;
 // Below this width the times of a narrow card do not fit on one line, so it says only when the class starts.
 const NARROW_RANGE_WIDTH = 82;
 const CHIP_HEIGHT = 20;
+const ACTIVE_TIME_ROW_HEIGHT = 2 * (COMPACT_PADDING + CHIP_HEIGHT + COMPACT_GAP) + COMPACT_TITLE_LINE_HEIGHT;
 // A week card larger than this base grows its text and chips in proportion, up to the cap.
 const SCALE_BASE_WIDTH = 230;
 const SCALE_BASE_HEIGHT = 90;
@@ -320,13 +323,15 @@ export const LessonCardPure = React.memo(({
   const shortDay = !compact && dayHeight < DAY_CARD_HEIGHT;
   const longDay = !compact && dayHeight > DAY_CARD_HEIGHT;
   const timeRange = clock.range(lesson?.timeInfo?.start, lesson?.timeInfo?.end, compact ? '–' : undefined);
-  const timeBelowTitle = compact && showTime && cardSize.height >= COMPACT_TIME_ROW_HEIGHT;
-  const timeInHeader = compact && showTime && !timeBelowTitle && !(narrow && isActive);
+  // The countdown needs the header to itself on a short card with custom hours.
+  const timeBelowTitle = compact && showTime && cardSize.height >= (isActive ? ACTIVE_TIME_ROW_HEIGHT : COMPACT_TIME_ROW_HEIGHT);
+  const timeInHeader = compact && showTime && !timeBelowTitle && !isActive;
+  const singleLine = low || (compact && showTime && isActive && !timeBelowTitle);
   // The top row of a narrow card holds one of the two: the time or the countdown, else the type and the tasks.
   const topRowTaken = narrow && (timeInHeader || isActive);
   const showsType = !!displayType && !topRowTaken;
-  const showsTasks = taskCount > 0 && !topRowTaken;
-  const hasHeader = !low && (showsType || showsTasks || countdownMounted || timeInHeader);
+  const taskLabel = taskCount > 0 && !topRowTaken ? t('tasks.count', lang, { count: taskCount }) : null;
+  const hasHeader = !low && (showsType || !!taskLabel || countdownMounted || timeInHeader);
   // Give the title two lines whenever they fit, before using the remaining height for the teacher and place.
   const scale = compact ? contentScale : 1;
   const titleLineHeight = narrow ? NARROW_TITLE_LINE_HEIGHT : Math.round(COMPACT_TITLE_LINE_HEIGHT * scale);
@@ -446,7 +451,7 @@ export const LessonCardPure = React.memo(({
   // An Android day card's pattern fills the card by itself, so mounting a day costs no measure-and-render-again pass.
   const measuresCard = compact || Platform.OS !== 'android';
   const patternOpacity = isSubdued ? PATTERN_ICON_OPACITY * PAST_PATTERN_OPACITY_SCALE : PATTERN_ICON_OPACITY;
-  const radius = cardRadius ?? (cardStyle === 'plain' ? 6 : compact ? COMPACT_BORDER_RADIUS : CARD_BORDER_RADIUS);
+  const radius = getLessonCardRadius(compact, cardStyle, cardRadius);
   const patterned = !picture && decorationsReady && cardStyle !== 'plain';
   const androidPattern = patterned && Platform.OS === 'android' && <SubjectPattern
     icon={subject.icon}
@@ -493,7 +498,7 @@ export const LessonCardPure = React.memo(({
       {picture && (
         <View pointerEvents="none" accessible={false} onLayout={measuresCard ? undefined : handleCardLayout}
           style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
-          <ClassPicture picture={picture} ratio={cardSize.height ? cardSize.width / cardSize.height : undefined}
+          <ClassPicture picture={picture} size={cardSize}
             hasTimeBadge={!compact || countdownMounted} subdued={isSubdued} />
         </View>
       )}
@@ -528,13 +533,14 @@ export const LessonCardPure = React.memo(({
               <Text style={[styles.typeText, typeTextStyle, { color: contentColor }]} numberOfLines={1}>{displayType}</Text>
             </View>
           )}
-          {showsTasks && (
-            <View style={[styles.timeContainer, chipMinHeight, { backgroundColor: chipBackground }]}>
+          {!!taskLabel && (
+            <View style={[styles.timeContainer, !compact && styles.typeBadge, chipMinHeight, { backgroundColor: chipBackground }]}>
               <Text
-                accessibilityLabel={t('tasks.count', lang, { count: taskCount })}
+                accessibilityLabel={taskLabel}
+                numberOfLines={1}
                 style={[styles.timeText, chipTextStyle, { color: contentColor }]}
               >
-                {taskCount}
+                {compact ? taskCount : taskLabel}
               </Text>
             </View>
           )}
@@ -557,14 +563,14 @@ export const LessonCardPure = React.memo(({
           </View>}
         </View>}
 
-        <View style={compact ? low && [styles.lowRow, styles.lowCompactRow, { height: titleLineHeight }] : [styles.mainInfo, shortDay && styles.lowRow]}>
+        <View style={compact ? singleLine && [styles.lowRow, styles.lowCompactRow, { height: titleLineHeight }] : [styles.mainInfo, shortDay && styles.lowRow]}>
           <Text
-            style={[styles.subjectTitle, compact && styles.compactTitle, compactTitleStyle, (low || shortDay) && styles.lowTitle, { color: contentColor }, titleShadowStyle]}
+            style={[styles.subjectTitle, compact && styles.compactTitle, compactTitleStyle, (singleLine || shortDay) && styles.lowTitle, { color: contentColor }, titleShadowStyle]}
             numberOfLines={titleLines}
           >
             {subject?.name || t('schedule.lesson_editor.subject_not_selected', lang)}
           </Text>
-          {low && showTime && !narrow && <Text testID="lesson-own-time" style={[styles.timeText, { color: mutedContentColor }]} numberOfLines={1}>
+          {singleLine && showTime && !narrow && <Text testID="lesson-own-time" style={[styles.timeText, { color: mutedContentColor }]} numberOfLines={1}>
             {clock.time(lesson?.timeInfo?.start)}
           </Text>}
           {shortDay && place}
@@ -592,10 +598,10 @@ export const LessonCardPure = React.memo(({
 export default function LessonCard(props) {
   const { schedule, lang, global, premiumAppearance } = useScheduleData();
   const { currentDate } = useDaySchedule();
-  const isDark = useAppTheme().colorScheme === "dark";
+  const { colorScheme, colors } = useAppTheme();
 
-  return <LessonCardPure {...props} premiumAppearance={premiumAppearance} cardStyle={global?.appearance?.lesson} cardRadius={global?.theme?.[1]?.radius}
-    schedule={schedule} lang={lang} targetDate={currentDate} isDark={isDark} />;
+  return <LessonCardPure {...props} premiumAppearance={premiumAppearance} cardStyle={global?.appearance?.lesson} cardRadius={colors?.radius}
+    schedule={schedule} lang={lang} targetDate={currentDate} isDark={colorScheme === "dark"} />;
 }
 
 const styles = StyleSheet.create({

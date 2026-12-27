@@ -1,3 +1,5 @@
 /functions/src/website.generated.cjs text eol=lf
 /src/config/legalDocuments.generated.js text eol=lf
+/src/config/legalMetadata.generated.json text eol=lf
+/src/config/orbitBackdrops.js text eol=lf
 /src/pages/Settings/components/Premium/orbitArtImages.js text eol=lf

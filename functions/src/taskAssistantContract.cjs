@@ -1,7 +1,8 @@
 const TASK_ASSISTANT_CONSENT = 'task-drafts-v1';
 const MAX_COMMAND_LENGTH = 1000;
 const CLASS_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const isClassChange = item => item?.operation === 'addClass' || item?.operation === 'changeTime' || item?.operation === 'moveClass';
+const MAX_CLASS_SHIFT_MINUTES = 720;
+const isClassChange = item => ['addClass', 'changeTime', 'moveClass', 'changeRoom', 'shiftClass'].includes(item?.operation);
 const isSubjectChange = item => item?.operation === 'renameClass' || item?.operation === 'styleClasses';
 const CLASS_SCOPES = ['once', 'regular'];
 const MAX_SUBJECTS = 40;
@@ -91,6 +92,14 @@ const SCHEDULE_FILE_KINDS = ['image', 'pdf', 'document'];
 const isFileChange = item => item?.operation === 'attachToClass' || item?.operation === 'importSchedule';
 const COMMAND_LIMITS = Object.freeze({ free: 3, premium: 25 });
 
+function validTaskUpdate({ estimatedMinutes, priority, difficulty, completed } = {}) {
+  return [estimatedMinutes, priority, difficulty, completed].some(value => value != null)
+    && (estimatedMinutes == null || (Number.isInteger(estimatedMinutes) && estimatedMinutes >= 5 && estimatedMinutes <= 240))
+    && (priority == null || ['low', 'normal', 'high'].includes(priority))
+    && (difficulty == null || ['easy', 'normal', 'hard'].includes(difficulty))
+    && (completed == null || typeof completed === 'boolean');
+}
+
 const containsContact = text => /@|https?:\/\/|www\.|(?:\+?\d[ ()-]*){9,}/i.test(text);
 // Text read from a file can hold contact details the user never typed. They never leave the device.
 const redactContacts = text => text
@@ -106,6 +115,7 @@ const assignment = /^(?:lab|report|essay|homework|exercise|presentation|test|л�
 function startsTask(clause, comma) {
   if (/^(?:як|щоб|що|де|коли|який|яка|яке|які|how|which|that|where|when|what)\s/iu.test(clause)) return false;
   if (/^(?:\d+\s*(?:дз|hw)|(?:дз|лаб|hw|lab)\.?\s*№?\d+)(?!\p{L})/iu.test(clause)) return true;
+  if (/^(?:mark|reopen|shift|познач|відміть|поверни|зсунь|посунь|пересунь)\s/iu.test(clause)) return true;
   if (demoCommand.test(clause) || action.test(clause) || (comma && subjectHeading.test(clause))) return true;
   // A subject or deadline can come before the verb, as in “з БД здати звіт”.
   const words = clause.split(/\s+/, 10);
@@ -115,11 +125,40 @@ function startsTask(clause, comma) {
 
 const unquote = value => value.trim().replace(/^[«“"]|[»”"]\.?$/gu, '');
 
+function demoTaskUpdate(text) {
+  const done = /^(?:mark|познач|відміть)\s+(?:(?:the )?task |завдання )?(.+?)\s+(?:as |як )?(done|complete|completed|виконан(?:е|им|ою)|готов(?:е|им|ою)|incomplete|not done|невиконан(?:е|им|ою))[.!]?$/iu.exec(text);
+  const reopen = /^(?:reopen\s+(?:(?:the )?task )?(.+?)|поверни\s+(?:завдання )?(.+?)\s+(?:у|в) роботу)[.!]?$/iu.exec(text);
+  if (done || reopen) {
+    const target = unquote(done?.[1] ?? reopen[1] ?? reopen[2]);
+    const completed = !!done && !/^(?:incomplete|not done|невиконан)/iu.test(done[2]);
+    return { operation: 'updateTask', target, text: target, changes: { completed } };
+  }
+  const details = /^(?:set|for|для|встанови|постав|зміни)\s+(?:(?:the )?task |завданн[яю] )?[«“"]([^»”"]+)[»”"]\s*(?::|–|—|-|to\s+|на\s+)?\s*(.+)$/iu.exec(text);
+  if (!details) return null;
+  const changes = {};
+  const fields = details[2].replace(/[.!]$/, '').toLowerCase().split(/\s*,\s*|\s+(?:і|та|and)\s+/u);
+  for (const field of fields) {
+    const minutes = /^(\d{1,3})\s*(?:хв(?:илин[аи]?)?|min(?:ute)?s?)$/u.exec(field);
+    if (minutes) changes.estimatedMinutes = Number(minutes[1]);
+    else if (/^(?:high priority|високий пріоритет)$/u.test(field)) changes.priority = 'high';
+    else if (/^(?:low priority|низький пріоритет)$/u.test(field)) changes.priority = 'low';
+    else if (/^(?:normal priority|звичайний пріоритет)$/u.test(field)) changes.priority = 'normal';
+    else if (/^(?:hard|складне)$/u.test(field)) changes.difficulty = 'hard';
+    else if (/^(?:easy|легке)$/u.test(field)) changes.difficulty = 'easy';
+    else if (/^(?:medium|середня складність)$/u.test(field)) changes.difficulty = 'normal';
+    else return null;
+  }
+  return validTaskUpdate(changes) ? { operation: 'updateTask', target: details[1], text: details[1], changes } : null;
+}
+
 function parseDemoOperation(text) {
+  const update = demoTaskUpdate(text);
+  if (update) return update;
   const command = demoCommand.exec(text);
   if (!command) return { operation: 'create', text };
   const move = /^(move|reschedule|перенес)/iu.test(command[1]);
-  const fields = /^([«“"][^»”"]+[»”"]|.+?)\s+(?:на|до|to|for|→)\s+(.+)$/iu.exec(command[2]);
+  const relative = move && /^([«“"][^»”"]+[»”"]|.+?)\s+((?:через|in)\s+(?:(?:\d+|[\p{L}'’ʼ]+)\s+)?(?:days?|weeks?|день|дні|днів|тиждень|тижні|тижнів)[.!]?)$/iu.exec(command[2]);
+  const fields = relative || /^([«“"][^»”"]+[»”"]|.+?)\s+(?:на|до|to|for|→)\s+(.+)$/iu.exec(command[2]);
   return {
     operation: move ? 'move' : 'edit', target: unquote(fields?.[1] || command[2]),
     text: fields ? unquote(fields[2]) : '',
@@ -162,6 +201,7 @@ function parseDemoLines(text) {
 }
 
 module.exports = {
+  MAX_CLASS_SHIFT_MINUTES, validTaskUpdate,
   validStyleMix, PREMIUM_PICTURE_HINTS, LEGACY_PICTURE_HINTS, CHARACTER_PICTURE_HINTS, PICTURE_CATALOG_VERSION,
   CLASS_TIME, CLASS_SCOPES, CLASS_PICTURE_HINTS, MAX_SUBJECTS, MAX_SUBJECT_LENGTH, isClassChange, isSubjectChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_TASKS, MAX_TASK_LENGTH, COMMAND_LIMITS, containsContact, parseDemoLines, parseDemoOperation,
   MAX_ASSISTANT_FILES, MAX_FILE_NAME, MAX_FILE_EXCERPT, MAX_FILE_SUMMARY, FILE_KINDS, SCHEDULE_FILE_KINDS, isFileChange, redactContacts,

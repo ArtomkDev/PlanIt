@@ -4,11 +4,11 @@ import React, {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
+import { usePlannerClock } from "../utils/plannerClock";
 
 const NowTickContext = createContext(null);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,8 +32,8 @@ export const isTimerRelevantDate = (targetDate, nowValue = new Date()) => {
 
 const MINUTE_MS = 60 * 1000;
 
-const createNowTickStore = () => {
-  let nowMs = Date.now();
+const createNowTickStore = (initialTime) => {
+  let nowMs = initialTime ?? Date.now();
   let activeDay = 0;
   let intervalId = null;
   let alignTimeoutId = null;
@@ -123,7 +123,8 @@ const createNowTickStore = () => {
 };
 
 export function NowTickProvider({ activeDate, enabled = true, children }) {
-  const storeRef = useRef(null);
+  const fixedTime = usePlannerClock();
+  const store = useMemo(() => createNowTickStore(fixedTime), [fixedTime]);
   const [appActive, setAppActive] = useState(() => (
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive'
   ));
@@ -133,32 +134,19 @@ export function NowTickProvider({ activeDate, enabled = true, children }) {
     return () => subscription.remove();
   }, []);
 
-  if (!storeRef.current) {
-    storeRef.current = createNowTickStore();
-  }
-
-  const activeDay = isTimerRelevantDate(activeDate) ? startOfDay(activeDate)?.getTime() : 0;
-  const shouldRun = enabled && appActive && activeDay !== 0;
+  const activeDay = isTimerRelevantDate(activeDate, fixedTime ?? Date.now()) ? startOfDay(activeDate)?.getTime() : 0;
+  const shouldRun = fixedTime == null && enabled && appActive && activeDay !== 0;
 
   useLayoutEffect(() => {
-    storeRef.current.setActiveDay(activeDay);
-  }, [activeDay]);
+    store.setActiveDay(activeDay);
+  }, [activeDay, store]);
 
   useEffect(() => {
-    const store = storeRef.current;
+    if (shouldRun) store.start();
+    return store.stop;
+  }, [shouldRun, store]);
 
-    if (shouldRun) {
-      store.start();
-    } else {
-      store.stop();
-    }
-
-    return () => {
-      store.stop();
-    };
-  }, [shouldRun]);
-
-  const contextValue = useMemo(() => ({ store: storeRef.current }), []);
+  const contextValue = useMemo(() => ({ store }), [store]);
 
   return (
     <NowTickContext.Provider value={contextValue}>

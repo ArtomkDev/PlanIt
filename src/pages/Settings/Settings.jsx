@@ -15,7 +15,7 @@ import SettingsRow from '../../components/ui/SettingsKit/SettingsRow';
 import { getSettingsHeaderHeight, getTabBarHeight, READING_MAX_WIDTH } from '../../config/layoutMetrics';
 import { useSettingsPresentation } from '../../layouts/SettingsPresentationContext';
 import { usesFloatingBottomNavigation } from '../../navigation/navigationMetrics';
-import { resolveStudyBackground } from '../../utils/studyBackground';
+import { StudyBackgroundContext } from '../../context/StudyBackgroundContext';
 import useSettingsSections from './useSettingsSections';
 
 export default function Settings(props) {
@@ -48,17 +48,17 @@ function CompactSettings({ guest, onExitGuest }) {
   const enterStyle = useSettingsScreenEnter();
 
   const infoString = [APP_NAME, APP_VERSION_LABEL, PLATFORM_NAME].filter(Boolean).join(' • ');
-  // The tab navigator draws the photo behind the see-through overview.
-  const photo = !!resolveStudyBackground(globalSettings?.appearance, 'settings');
+  const hasBackground = React.useContext(StudyBackgroundContext);
 
   const [activeSectionIndex, setActiveSectionIndex] = useState(0);
   const sectionPositions = useRef([]);
+  const sectionCount = sections.length + (__DEV__ ? 1 : 0);
 
   useEffect(() => {
     const listenerId = scrollY.addListener(({ value }) => {
       const checkPoint = value + headerHeight + 20;
       let newActiveIndex = 0;
-      for (let i = 0; i < sections.length; i++) {
+      for (let i = 0; i < sectionCount; i++) {
         const sectionY = sectionPositions.current[i];
         if (typeof sectionY === 'number' && checkPoint >= sectionY) {
           newActiveIndex = i;
@@ -69,10 +69,10 @@ function CompactSettings({ guest, onExitGuest }) {
       setActiveSectionIndex(prev => (prev !== newActiveIndex ? newActiveIndex : prev));
     });
     return () => scrollY.removeListener(listenerId);
-  }, [headerHeight, sections.length]);
+  }, [headerHeight, sectionCount]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: photo ? undefined : themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }}>
+    <View style={{ flex: 1, backgroundColor: hasBackground ? undefined : themeColors.backgroundColor, paddingLeft: insets.left, paddingRight: insets.right }}>
       <Animated.View style={[{ flex: 1 }, enterStyle]}>
       {isLoggingOut && (
         <View style={[StyleSheet.absoluteFill, styles.loadingOverlay]}>
@@ -149,7 +149,14 @@ function CompactSettings({ guest, onExitGuest }) {
           </View>
         ))}
 
-        {__DEV__ && Platform.OS !== 'web' && React.createElement(require('../../components/development/DevScreenshotToggles').default, { themeColors })}
+        {__DEV__ && (
+          <View onLayout={event => {
+            // The last group can stop just below the header at the end of the scroll.
+            sectionPositions.current[sections.length] = event.nativeEvent.layout.y - headerHeight;
+          }}>
+            {React.createElement(require('../../components/development/DevScreenshotToggles').default, { themeColors })}
+          </View>
+        )}
 
         <View style={styles.appInfoFooter}>
           <Text style={[styles.appInfoText, { color: themeColors.textColor2 }]}>
