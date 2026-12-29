@@ -48,7 +48,9 @@ try {
     $env:EXPO_PUBLIC_FORCE_TEST_ADS = "false"
     if ($AdsMode -eq "test") { $env:EXPO_PUBLIC_FORCE_TEST_ADS = "true" }
     $env:PLANIT_BUILD_PLATFORM = "android"
-    $env:EXPO_PUBLIC_TASK_ASSISTANT = (Get-Content -Raw eas.json | ConvertFrom-Json).build.production.android.env.EXPO_PUBLIC_TASK_ASSISTANT
+    $androidEnv = (Get-Content -Raw eas.json | ConvertFrom-Json).build.production.android.env
+    $env:EXPO_PUBLIC_SCHEDULE_RECOGNITION = $androidEnv.EXPO_PUBLIC_SCHEDULE_RECOGNITION
+    $env:EXPO_PUBLIC_TASK_ASSISTANT = $androidEnv.EXPO_PUBLIC_TASK_ASSISTANT
     $env:CI = "1"
     $env:NODE_ENV = "production"
 

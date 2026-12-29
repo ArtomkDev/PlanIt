@@ -3,14 +3,18 @@ import { t, getLocale } from './i18n';
 import {
   buildLessonOccurrences,
   buildLessonTimes,
+  buildScheduleSlots,
   calculateScheduleWeek,
   formatLocalDateKey as getLocalISODate,
   getLessonData,
   getLessonSubjectId,
+  getScheduleDateLessons,
   getScheduleDayIndex,
   getScheduleDayLessons,
   getScheduleWeekNumbers,
   normalizeScheduleDate,
+  parseCalendarDateInput,
+  scheduleDayAtOffset,
 } from "./scheduleTime";
 
 export const TASK_AUTO_LINK_MODES = {
@@ -45,15 +49,7 @@ export { getLocalISODate };
 
 const parseLocalDate = (value) => {
   if (!value) return null;
-  let date;
-  if (value instanceof Date) {
-    date = new Date(value);
-  } else if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
-    const [y, m, d] = value.trim().split("-").map(Number);
-    date = new Date(y, m - 1, d);
-  } else {
-    date = new Date(value);
-  }
+  const date = parseCalendarDateInput(value);
   if (Number.isNaN(date.getTime())) return null;
   date.setHours(0, 0, 0, 0);
   return date;
@@ -106,7 +102,21 @@ export const normalizeLessonRef = (value, fallbackScheduleId = null) => {
   return next.scheduleId && hasLessonDetails ? next : null;
 };
 
-export const areLessonRefsSame = (left, right) => {
+const matchesSeriesPosition = (schedule, ref, other, candidates) => {
+  if (ref.seriesId !== other.seriesId) return false;
+  if (ref.lessonIndex != null && ref.lessonIndex === other.lessonIndex) return true;
+  // A one-time move can put two classes from the same series on one date.
+  const lessons = getScheduleDayLessons(schedule, ref.date);
+  if ((lessons[ref.lessonIndex] === null || lessons[other.lessonIndex] === null)
+    && getScheduleDateLessons(schedule, ref.date)) return false;
+  if (lessons.filter(lesson => lesson?.recurrence?.id === ref.seriesId).length <= 1) return true;
+  if (ref.lessonIndex != null && other.lessonIndex != null) return false;
+  if (!ref.start || ref.start !== (other.start || other.timeInfo?.start)) return false;
+  const occurrences = candidates || buildDayOccurrences(schedule, ref.date);
+  return occurrences.filter(item => item.seriesId === ref.seriesId && item.timeInfo.start === ref.start).length === 1;
+};
+
+export const areLessonRefsSame = (left, right, schedule) => {
   const leftRef = normalizeLessonRef(left);
   const rightRef = normalizeLessonRef(right);
   if (!leftRef || !rightRef) return false;
@@ -116,7 +126,7 @@ export const areLessonRefsSame = (left, right) => {
     && leftRef.date === rightRef.date
     && leftRef.weekKey === rightRef.weekKey
     && (leftRef.seriesId && rightRef.seriesId
-      ? leftRef.seriesId === rightRef.seriesId
+      ? matchesSeriesPosition(schedule, leftRef, rightRef)
       : Number(leftRef.lessonIndex) === Number(rightRef.lessonIndex))
   );
 };
@@ -247,52 +257,6 @@ export const createTaskDraftFromOccurrence = (schedule, occurrence) => {
   };
 };
 
-function* iterateTaskLessonOptions(schedule, options) {
-  if (!schedule?.id || !Array.isArray(schedule.schedule)) return;
-
-  const {
-    from = new Date(),
-    horizonDays = 28,
-    pastDays = 0,
-    includePast = true,
-    subjectId: onlySubjectId,
-  } = options;
-
-  const fromDate = new Date(from);
-  const safeFrom = Number.isNaN(fromDate.getTime()) ? new Date() : fromDate;
-  const startDate = normalizeScheduleDate(safeFrom);
-  if (includePast && pastDays > 0) {
-    startDate.setDate(startDate.getDate() - pastDays);
-  }
-
-  const subjectById = new Map();
-  for (const subject of Array.isArray(schedule.subjects) ? schedule.subjects : []) {
-    if (subject && !subjectById.has(subject.id)) subjectById.set(subject.id, subject);
-  }
-
-  const daySchedule = { ...schedule, subjects: [] };
-  const days = Math.max(1, Number(horizonDays) + (includePast ? Number(pastDays) || 0 : 0));
-  for (let offset = 0; offset < days; offset += 1) {
-    const date = new Date(startDate);
-    date.setDate(startDate.getDate() + offset);
-    const lessons = getScheduleDayLessons(schedule, date);
-    if (!lessons.length || (onlySubjectId != null && !lessons.some(lesson => getLessonSubjectId(lesson) === onlySubjectId))) continue;
-
-    // Keep the full day's timing inputs, since earlier classes can set the start of a later class.
-    const occurrences = buildLessonOccurrences(daySchedule, {
-      from: date,
-      horizonDays: 1,
-      includePast: true,
-      subjectId: onlySubjectId,
-    });
-    for (const occurrence of occurrences) {
-      if (!includePast && occurrence.startAt.getTime() <= safeFrom.getTime()) continue;
-      occurrence.subject = subjectById.get(occurrence.subjectId) || occurrence.subject;
-      yield occurrence;
-    }
-  }
-}
-
 export const buildTaskLessonOptions = (schedule, options = {}) => {
   if (!schedule?.id || !Array.isArray(schedule.schedule)) return [];
 
@@ -308,15 +272,12 @@ export const buildTaskLessonOptions = (schedule, options = {}) => {
   const limit = Number.isFinite(maxOccurrences) ? Math.trunc(maxOccurrences) : Number.POSITIVE_INFINITY;
   if (limit <= 0) return [];
 
-  const fromDate = new Date(from);
-  const safeFrom = Number.isNaN(fromDate.getTime()) ? new Date() : fromDate;
-  const startDate = normalizeScheduleDate(safeFrom);
-  if (includePast && pastDays > 0) {
-    startDate.setDate(startDate.getDate() - pastDays);
-  }
+  const startDate = includePast && pastDays > 0
+    ? scheduleDayAtOffset(normalizeScheduleDate(from), -pastDays)
+    : from;
   const days = Math.max(1, Number(horizonDays) + (includePast ? Number(pastDays) || 0 : 0));
   return buildLessonOccurrences(schedule, {
-    from: includePast ? startDate : safeFrom,
+    from: startDate,
     horizonDays: days,
     maxOccurrences: limit,
     includePast,
@@ -340,10 +301,10 @@ const buildDayOccurrences = (schedule, date) => (
   })
 );
 
-const matchesOccurrencePosition = (ref, occurrence) => {
+const matchesOccurrencePosition = (schedule, ref, occurrence, candidates) => {
   if (ref.dayIndex !== undefined && occurrence.dayIndex !== ref.dayIndex) return false;
   // Moving the cycle start can change the week number for the same series on the same date.
-  if (ref.seriesId) return occurrence.seriesId === ref.seriesId;
+  if (ref.seriesId) return matchesSeriesPosition(schedule, ref, occurrence, candidates);
   return occurrence.lessonIndex === ref.lessonIndex
     && (!ref.weekKey || occurrence.weekKey === ref.weekKey)
     && (!ref.subjectId || occurrence.subjectId === ref.subjectId);
@@ -355,7 +316,8 @@ export const resolveOccurrenceFromLessonRef = (schedule, lessonRef) => {
   const date = parseLocalDate(ref.date);
   if (!date) return null;
 
-  return buildDayOccurrences(schedule, date).find(occurrence => matchesOccurrencePosition(ref, occurrence)) || null;
+  const day = buildDayOccurrences(schedule, date);
+  return day.find(item => matchesOccurrencePosition(schedule, ref, item, day)) || null;
 };
 
 export const createLessonRefResolver = (schedule) => {
@@ -371,8 +333,9 @@ export const createLessonRefResolver = (schedule) => {
       const bySeriesId = new Map();
       const byLessonIndex = new Map();
       for (const occurrence of buildDayOccurrences(schedule, date)) {
-        if (occurrence.seriesId && !bySeriesId.has(occurrence.seriesId)) {
-          bySeriesId.set(occurrence.seriesId, occurrence);
+        if (occurrence.seriesId) {
+          if (!bySeriesId.has(occurrence.seriesId)) bySeriesId.set(occurrence.seriesId, []);
+          bySeriesId.get(occurrence.seriesId).push(occurrence);
         }
         byLessonIndex.set(occurrence.lessonIndex, occurrence);
       }
@@ -380,9 +343,68 @@ export const createLessonRefResolver = (schedule) => {
     }
 
     const { bySeriesId, byLessonIndex } = occurrencesByDate.get(dateKey);
-    const occurrence = ref.seriesId ? bySeriesId.get(ref.seriesId) : byLessonIndex.get(ref.lessonIndex);
-    return occurrence && matchesOccurrencePosition(ref, occurrence) ? occurrence : null;
+    const indexed = byLessonIndex.get(ref.lessonIndex);
+    if (ref.seriesId && indexed?.seriesId !== ref.seriesId) {
+      const series = bySeriesId.get(ref.seriesId);
+      return series?.find(item => matchesOccurrencePosition(schedule, ref, item, series)) || null;
+    }
+    return indexed && matchesOccurrencePosition(schedule, ref, indexed) ? indexed : null;
   };
+};
+
+export const replaceTaskLessonRef = (task, previous, lessonRef) => {
+  const updated = { ...task };
+  if (lessonRef) updated.lessonRef = { ...task.lessonRef, ...lessonRef };
+  else delete updated.lessonRef;
+  if (task.completed && !Number.isFinite(task.completedDeadline)) {
+    updated.completedDeadline = previous.startAt.getTime();
+  }
+  return updated;
+};
+
+export const detachRemovedDateLessons = (before, after, dates, expiredDates) => {
+  if (before === after || !Array.isArray(after.tasks) || !after.tasks.length) return after;
+  const affected = new Map();
+  for (const date of dates) {
+    const remaining = getScheduleDateLessons(after, date);
+    if (!remaining || getScheduleDayLessons(before, date).some((lesson, index) => lesson && !remaining[index])) {
+      affected.set(date, remaining);
+    }
+  }
+  if (!affected.size && !expiredDates?.size) return after;
+
+  const resolveBefore = createLessonRefResolver(before);
+  const resolveAfter = createLessonRefResolver(after);
+  const tasks = after.tasks.map(task => {
+    const ref = task?.lessonRef;
+    const expired = expiredDates?.has(ref?.date);
+    if (!expired && !affected.has(ref?.date)) return task;
+    const previous = resolveBefore(ref);
+    if (!previous) return task;
+    const remaining = affected.get(ref.date);
+    if (remaining) {
+      // One-time deletions leave an empty position. Other positions may have been edited.
+      if (remaining[previous.lessonIndex]) return task;
+    } else {
+      const restored = resolveAfter(ref);
+      if (restored && (!previous.seriesId || matchesSeriesPosition(before, previous, restored))) {
+        const sameStart = previous.startAt.getTime() === restored.startAt.getTime();
+        if (sameStart && (!expired || previous.timeInfo.end === restored.timeInfo.end)) {
+          return updateTaskLessonRef(after, task, restored);
+        }
+        if (!expired) return replaceTaskLessonRef(task, previous, createLessonRefFromOccurrence(after, restored));
+      }
+    }
+    const detached = replaceTaskLessonRef(task, previous, null);
+    // Automatic cleanup must keep the actual deadline even after the exception disappears.
+    if (expired) detached.lessonRef = {
+      ...createTaskDateRef(after.id, previous.date, previous.subjectId),
+      start: previous.timeInfo.start,
+      end: previous.timeInfo.end,
+    };
+    return detached;
+  });
+  return tasks.some((task, index) => task !== after.tasks[index]) ? { ...after, tasks } : after;
 };
 
 const updateTaskLessonRef = (schedule, task, occurrence) => {
@@ -432,48 +454,61 @@ export const buildScheduleLessonGroups = (schedule, onlySubjectId = null) => {
   const activeWeekKeys = getScheduleWeekNumbers(schedule.repeat).map((week) => `week${week}`);
   const subjectKey = onlySubjectId == null ? null : String(onlySubjectId);
 
-  schedule.schedule.forEach((day, dayIndex) => {
-    if (!day || typeof day !== "object") return;
+  let slots;
+  const addDay = (lessons, dayIndex, weekKey, date, recurringSubjects) => {
+    if (!Array.isArray(lessons)) return;
+    let lessonTimes;
+    lessons.forEach((lesson, lessonIndex) => {
+      const subjectId = getLessonSubjectId(lesson);
+      if (!subjectId) return;
+      const key = String(subjectId);
+      if ((subjectKey !== null && key !== subjectKey) || recurringSubjects?.has(key)) return;
 
-    activeWeekKeys.forEach((weekKey) => {
-      const lessons = Array.isArray(day[weekKey]) ? day[weekKey] : [];
-      if (subjectKey !== null && !lessons.some(lesson => String(getLessonSubjectId(lesson)) === subjectKey)) return;
-      const lessonTimes = buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations);
+      slots ??= buildScheduleSlots(startTime, duration, breaks, schedule.slotDurations);
+      lessonTimes ??= buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations, slots);
+      const subject = subjectById.get(subjectId) || {};
+      const lessonData = getLessonData(lesson);
 
-      lessons.forEach((lesson, lessonIndex) => {
-        const subjectId = getLessonSubjectId(lesson);
-        if (!subjectId || (subjectKey !== null && String(subjectId) !== subjectKey)) return;
-
-        const subject = subjectById.get(subjectId) || {};
-        const lessonData = getLessonData(lesson);
-        const key = String(subjectId);
-
-        if (!groupsBySubject.has(key)) {
-          groupsBySubject.set(key, {
-            key: `${schedule.id}:${key}`,
-            scheduleId: schedule.id,
-            subjectId,
-            subject,
-            label: subject.name || subject.fullName || lessonData.name || "",
-            fullName: subject.fullName || "",
-            lessonType: lessonData.type || subject.type || "",
-            occurrenceCount: 0,
-            positions: [],
-          });
-        }
-
-        const group = groupsBySubject.get(key);
-        group.occurrenceCount += 1;
-        group.positions.push({
-          dayIndex,
-          weekKey,
-          lessonIndex,
-          lessonData,
-          timeInfo: lessonTimes[lessonIndex] || {},
+      if (!groupsBySubject.has(key)) {
+        groupsBySubject.set(key, {
+          key: `${schedule.id}:${key}`,
+          scheduleId: schedule.id,
+          subjectId,
+          subject,
+          label: subject.name || subject.fullName || lessonData.name || "",
+          fullName: subject.fullName || "",
+          lessonType: lessonData.type || subject.type || "",
+          occurrenceCount: 0,
+          positions: [],
         });
+      }
+
+      const group = groupsBySubject.get(key);
+      group.occurrenceCount += 1;
+      group.positions.push({
+        dayIndex,
+        weekKey,
+        lessonIndex,
+        ...(date && { date }),
+        lessonData,
+        timeInfo: lessonTimes[lessonIndex] || {},
       });
     });
+  };
+
+  schedule.schedule.forEach((day, dayIndex) => {
+    activeWeekKeys.forEach(weekKey => addDay(day?.[weekKey], dayIndex, weekKey));
   });
+
+  if (Array.isArray(schedule.dateLessons) && schedule.dateLessons.length) {
+    // One-time days can contain copies of every regular class alongside the new subjects.
+    const recurringSubjects = new Set(groupsBySubject.keys());
+    for (const entry of schedule.dateLessons) {
+      const date = parseLocalDate(entry?.date);
+      if (!date) continue;
+      addDay(entry.lessons, getScheduleDayIndex(date), `week${calculateScheduleWeek(schedule, date)}`, entry.date, recurringSubjects);
+    }
+  }
 
   const groups = Array.from(groupsBySubject.values());
   return groups.length < 2 ? groups : groups.sort((left, right) => (
@@ -585,26 +620,19 @@ export const findNextSameLessonOccurrence = (
   const subjectId = sourceOccurrence?.subjectId || getLessonContextSubjectId(sourceLessonOrOccurrence);
   if (!subjectId) return null;
 
-  const now = new Date(nowInput);
+  const now = parseCalendarDateInput(nowInput);
   const safeNow = Number.isNaN(now.getTime()) ? new Date() : now;
   const sourceStart = sourceOccurrence?.startAt;
   const searchFrom = sourceStart?.getTime?.() > safeNow.getTime() ? sourceStart : safeNow;
-  const sourceRef = sourceOccurrence
-    ? createLessonRefFromOccurrence(schedule, sourceOccurrence)
-    : createLessonRefForDate(schedule, sourceLessonOrOccurrence, sourceDateInput);
-
-  let remaining = 500;
-  for (const occurrence of iterateTaskLessonOptions(schedule, {
+  if (sourceOccurrence) return findNextLessonGroupOccurrence(schedule, subjectId, searchFrom);
+  const sourceRef = createLessonRefForDate(schedule, sourceLessonOrOccurrence, sourceDateInput);
+  return buildTaskLessonOptions(schedule, {
     from: searchFrom,
     horizonDays: 180,
     includePast: false,
+    maxOccurrences: 2,
     subjectId,
-  })) {
-    const occurrenceRef = createLessonRefFromOccurrence(schedule, occurrence);
-    if (!sourceRef || !areLessonRefsSame(sourceRef, occurrenceRef)) return occurrence;
-    if (--remaining === 0) break;
-  }
-  return null;
+  }).find(item => !areLessonRefsSame(sourceRef, createLessonRefFromOccurrence(schedule, item), schedule)) || null;
 };
 
 export const createTaskDraftFromLesson = (schedule, lesson, dateInput = new Date()) => {
@@ -628,7 +656,8 @@ export const createTaskDraftFromLessonContext = (
   schedule,
   lesson,
   dateInput = new Date(),
-  mode = getTaskAutoLinkMode(schedule),
+  // Subscriptions have no auto-link setting. Keep private tasks on the class the follower opened.
+  mode = schedule?.liveCode ? TASK_AUTO_LINK_MODES.SELECTED : getTaskAutoLinkMode(schedule),
   nowInput = new Date(),
 ) => {
   if (!schedule?.id || !lesson) return null;

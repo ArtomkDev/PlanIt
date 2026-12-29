@@ -1,5 +1,6 @@
 import {
-  buildLessonTimes, formatLocalDateKey, getLessonSubjectId, getScheduleWeekNumbers, normalizeScheduleDate,
+  buildLessonTimes, buildScheduleSlots, formatLocalDateKey, getLessonSubjectId, getScheduleWeekNumbers,
+  normalizeScheduleDate, parseScheduleCycleStart,
 } from './scheduleTime';
 import { getTaskDeadline } from './taskViewFilter';
 import { createLessonRefResolver, normalizeLessonRef } from './taskLessonLinking';
@@ -7,16 +8,22 @@ import { createLessonRefResolver, normalizeLessonRef } from './taskLessonLinking
 const nameKey = name => name?.trim().replace(/\s+/g, ' ').toLowerCase();
 const position = ({ weekKey, dayIndex, lessonIndex }) => [weekKey, dayIndex, lessonIndex].join('/');
 const sameTime = (a, b) => a.dayIndex === b.dayIndex && a.start === b.start && a.end === b.end;
+const subjectWeek = row => row.week + '/' + row.name;
+const classTime = row => JSON.stringify([row.name, row.week, row.dayIndex, row.start, row.end]);
 
 function collect(schedule) {
   const subjects = new Map(schedule.subjects.map(item => [item.id, item]));
+  const weeks = getScheduleWeekNumbers(schedule.repeat);
+  const startTime = schedule.start_time || '08:30';
+  const duration = schedule.duration || 45;
+  const breaks = schedule.breaks || [];
+  const slots = buildScheduleSlots(startTime, duration, breaks, schedule.slotDurations);
   const rows = [];
   schedule.schedule.forEach((day, dayIndex) => {
-    for (const week of getScheduleWeekNumbers(schedule.repeat)) {
+    for (const week of weeks) {
       const weekKey = 'week' + week;
       const lessons = day?.[weekKey] || [];
-      const times = buildLessonTimes(schedule.start_time || '08:30', schedule.duration || 45,
-        schedule.breaks || [], lessons, schedule.slotDurations);
+      const times = buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations, slots);
       lessons.forEach((lesson, lessonIndex) => {
         if (!lesson) return;
         const subject = subjects.get(getLessonSubjectId(lesson));
@@ -38,8 +45,10 @@ export function reviewScheduleUpdate(current, incoming) {
     || Number(current.repeat || 1) !== Number(incoming.repeat || 1)) return blocked('incompatible');
   if (Number(current.repeat) > 1) {
     const cycle = current.repeat * 7;
-    if (!current.starting_week || !incoming.starting_week
-      || Math.round((normalizeScheduleDate(current.starting_week) - normalizeScheduleDate(incoming.starting_week)) / 86400000) % cycle) {
+    const start = parseScheduleCycleStart(current.starting_week);
+    const incomingStart = parseScheduleCycleStart(incoming.starting_week);
+    if (!start || !incomingStart
+      || Math.round((normalizeScheduleDate(start) - normalizeScheduleDate(incomingStart)) / 86400000) % cycle) {
       return blocked('incompatible');
     }
   }
@@ -51,30 +60,34 @@ export function reviewScheduleUpdate(current, incoming) {
   if (byName.size !== subjects.length || new Set(incoming.subjects.map(item => nameKey(item.name))).size !== incoming.subjects.length) {
     return blocked('ambiguous');
   }
-  const times = new Set(after.map(row => JSON.stringify([row.name, row.week, row.dayIndex, row.start, row.end])));
+  const times = new Map(after.map(row => [classTime(row), row]));
   if (times.size !== after.length) return blocked('ambiguous');
   const remaining = new Set(before);
   const mapping = new Map();
   const matched = new Map();
-  const matches = row => [...remaining].filter(old => old.name === row.name && old.week === row.week);
-  for (const row of after) {
-    const exact = matches(row).filter(old => sameTime(old, row));
-    if (exact.length > 1) return blocked('ambiguous');
-    if (exact.length) {
-      matched.set(row, exact[0]);
-      remaining.delete(exact[0]);
-    }
+  for (const original of before) {
+    const exact = times.get(classTime(original));
+    if (!exact) continue;
+    if (matched.has(exact)) return blocked('ambiguous');
+    matched.set(exact, original);
+    remaining.delete(original);
   }
+  // Only a single unmatched pair in the same week can carry over notes and task links.
+  const moves = new Map();
   for (const row of after) {
     if (matched.has(row)) continue;
-    const candidates = matches(row);
+    const key = subjectWeek(row);
+    if (!moves.has(key)) moves.set(key, { candidates: [], alternatives: [] });
+    moves.get(key).alternatives.push(row);
+  }
+  for (const row of remaining) moves.get(subjectWeek(row))?.candidates.push(row);
+  for (const { candidates, alternatives } of moves.values()) {
     if (!candidates.length) continue;
-    const alternatives = after.filter(other => !matched.has(other) && other.name === row.name && other.week === row.week);
     if (candidates.length !== 1 || alternatives.length !== 1) {
-      changes.push({ kind: 'ambiguous', after: row });
+      changes.push({ kind: 'ambiguous', after: alternatives[0] });
       return blocked('ambiguous');
     }
-    matched.set(row, candidates[0]);
+    matched.set(alternatives[0], candidates[0]);
     remaining.delete(candidates[0]);
   }
   const schedule = incoming.schedule.map(day => Object.fromEntries(getScheduleWeekNumbers(incoming.repeat)

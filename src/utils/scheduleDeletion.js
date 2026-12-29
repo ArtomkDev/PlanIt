@@ -1,5 +1,6 @@
 import { deleteLessonRecurrence } from "./lessonRecurrence";
-import { materializeScheduleLessons } from "./scheduleTime";
+import { getScheduleDateLessons, materializeScheduleLessons } from "./scheduleTime";
+import { detachRemovedDateLessons } from "./taskLessonLinking";
 
 const removeIdFromList = (value, id) => {
   if (!Array.isArray(value)) return value;
@@ -22,18 +23,15 @@ const removeEntityReferencesFromLesson = (lesson, collection, id) => {
     next.subjectDeleted = true;
   }
 
-  if (collection === "teachers") {
-    if (next.teacher === id) delete next.teacher;
-    const teachers = removeIdFromList(next.teachers, id);
-    if (teachers) next.teachers = teachers;
-    else delete next.teachers;
-  }
-
-  if (collection === "links") {
-    if (next.link === id) delete next.link;
-    const links = removeIdFromList(next.links, id);
-    if (links) next.links = links;
-    else delete next.links;
+  if (collection === "teachers" || collection === "links") {
+    const legacyField = collection === "teachers" ? "teacher" : "link";
+    const removedLegacy = next[legacyField] === id;
+    if (removedLegacy) delete next[legacyField];
+    // Only an absent class list inherits the subject's defaults.
+    const ids = removeIdFromList(next[collection], id);
+    if (ids) next[collection] = ids;
+    else if (removedLegacy || Array.isArray(next[collection])) next[collection] = [];
+    else delete next[collection];
   }
 
   if (collection === "gradients" && next.gradient === id) {
@@ -156,14 +154,15 @@ const getTaskLessonDayIndex = (lessonRef) => {
   return (date.getDay() + 6) % 7;
 };
 
-const updateTaskAfterLessonDeletion = (task, scheduleId, dayIndex, weekKey, lessonIndex) => {
+const updateTaskAfterLessonDeletion = (task, schedule, dayIndex, weekKey, lessonIndex) => {
   const lessonRef = task?.lessonRef;
   if (!lessonRef || typeof lessonRef !== "object") return task;
-  if (scheduleId && lessonRef.scheduleId && lessonRef.scheduleId !== scheduleId) return task;
+  if (schedule.id && lessonRef.scheduleId && lessonRef.scheduleId !== schedule.id) return task;
   if (lessonRef.weekKey && lessonRef.weekKey !== weekKey) return task;
 
   const referenceDayIndex = getTaskLessonDayIndex(lessonRef);
   if (referenceDayIndex === null || referenceDayIndex !== dayIndex) return task;
+  if (lessonRef.date && getScheduleDateLessons(schedule, lessonRef.date)) return task;
 
   const referenceIndex = Number(lessonRef.lessonIndex);
   if (!Number.isInteger(referenceIndex)) return task;
@@ -208,10 +207,19 @@ export const deleteLessonsAfterSlot = (schedule, slotCount) => {
   // Restoring an override can bring back a class that was hidden behind the deleted one, so allow a second pass per class.
   for (let remaining = countLessons(schedule) * 2; remaining > 0; remaining -= 1) {
     const target = findLessonAfterSlot(next, slotCount);
-    if (!target) return next;
+    if (!target) break;
     next = deleteScheduleLesson(next, target.dayIndex, target.weekKey, target.lessonIndex, "occurrence");
   }
-  return next;
+  if (!Array.isArray(next.dateLessons)) return next;
+  const removedDates = new Set();
+  const removed = lesson => lesson?.timeMode === "slot" && lesson.slotNumber > slotCount;
+  const dateLessons = next.dateLessons.map(entry => {
+    if (!Array.isArray(entry?.lessons) || !entry.lessons.some(removed)) return entry;
+    removedDates.add(entry.date);
+    // Keep empty positions so tasks on the same date keep their original indexes.
+    return { ...entry, lessons: entry.lessons.map(lesson => removed(lesson) ? null : lesson) };
+  });
+  return removedDates.size ? detachRemovedDateLessons(next, { ...next, dateLessons }, removedDates) : next;
 };
 
 export const deleteScheduleLesson = (schedule, dayIndex, weekKey, lessonIndex, scope = "occurrence") => {
@@ -245,7 +253,7 @@ export const deleteScheduleLesson = (schedule, dayIndex, weekKey, lessonIndex, s
 
   if (Array.isArray(schedule.tasks)) {
     next.tasks = schedule.tasks.map((task) => (
-      updateTaskAfterLessonDeletion(task, schedule.id, dayIndex, weekKey, lessonIndex)
+      updateTaskAfterLessonDeletion(task, schedule, dayIndex, weekKey, lessonIndex)
     ));
   }
 

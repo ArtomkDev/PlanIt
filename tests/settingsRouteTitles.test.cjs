@@ -93,6 +93,7 @@ test('Root builds NavigationContainer documentTitle from live ScheduleProvider l
     './config/firebase': { auth: {} },
     './utils/analytics/analytics': { trackScreenView() {} },
     './utils/analytics/crashlytics': { setCrashlyticsUser() {}, initGlobalErrorHandling() {} },
+    './utils/appLog': { setDiagnosticAccount() {} },
     './context/ScheduleProvider': {
       ScheduleProvider: ({ children }) => children,
       useScheduleData: () => ({

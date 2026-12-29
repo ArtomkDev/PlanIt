@@ -1,31 +1,6 @@
 import SwiftUI
 import WidgetKit
 
-struct WidgetSurface: View {
-    @Environment(\.colorScheme) private var scheme
-    let style: String?
-
-    private var colors: [Color] {
-        switch style {
-        case "ocean":
-            return scheme == .dark
-                ? [Color(red: 0.03, green: 0.23, blue: 0.30), Color(red: 0.02, green: 0.08, blue: 0.18)]
-                : [Color(red: 0.75, green: 0.95, blue: 0.97), Color(red: 0.93, green: 0.97, blue: 1)]
-        case "plum":
-            return scheme == .dark
-                ? [Color(red: 0.32, green: 0.14, blue: 0.27), Color(red: 0.14, green: 0.10, blue: 0.19)]
-                : [Color(red: 1, green: 0.85, blue: 0.93), Color(red: 0.97, green: 0.94, blue: 1)]
-        default:
-            // iOS lightens dark widgets with the same gradient as dark icons, so only pure black matches them.
-            return [scheme == .dark ? .black : .white]
-        }
-    }
-
-    var body: some View {
-        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-}
-
 private struct StudyEntry: TimelineEntry {
     let date: Date
     let block: WidgetSchedule.StudyBlock?

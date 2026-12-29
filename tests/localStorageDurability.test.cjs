@@ -1,66 +1,6 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const Module = require('node:module');
-const path = require('node:path');
 const test = require('node:test');
-const babel = require('@babel/core');
-
-const compileModule = (filePath, mocks = new Map()) => {
-  const source = fs.readFileSync(filePath, 'utf8');
-  const transformed = babel.transformSync(source, {
-    filename: filePath,
-    plugins: ['@babel/plugin-transform-modules-commonjs'],
-  }).code;
-  const testModule = new Module(filePath, module);
-  testModule.filename = filePath;
-  testModule.paths = Module._nodeModulePaths(path.dirname(filePath));
-  const originalRequire = testModule.require.bind(testModule);
-  testModule.require = (request) => (
-    mocks.has(request) ? mocks.get(request) : originalRequire(request)
-  );
-  testModule._compile(transformed, filePath);
-  return testModule.exports;
-};
-
-const makeStorage = () => {
-  const values = new Map();
-  const failNextSet = new Set();
-  return {
-    values,
-    failNextSet,
-    api: {
-      async getItem(key) {
-        return values.has(key) ? values.get(key) : null;
-      },
-      async getAllKeys() { return [...values.keys()]; },
-      async multiGet(keys) { return Promise.all(keys.map(async key => [key, await this.getItem(key)])); },
-      async multiSet(entries) {
-        for (const [key, value] of entries) await this.setItem(key, value);
-      },
-      async setItem(key, value) {
-        if (failNextSet.delete(key)) {
-          const error = new Error(`Injected write failure: ${key}`);
-          error.code = 'test/write-failed';
-          throw error;
-        }
-        values.set(key, value);
-      },
-      async removeItem(key) {
-        values.delete(key);
-      },
-    },
-  };
-};
-
-const loadStorageModule = (storage) => {
-  const storagePath = path.resolve(__dirname, '../src/utils/storage.js');
-  return compileModule(storagePath, new Map([
-    ['@react-native-async-storage/async-storage', {
-      __esModule: true,
-      default: storage.api,
-    }],
-  ]));
-};
+const { loadStorageModule, makeStorage } = require('./localScheduleStorage.cjs');
 
 const makeData = (name, modified = 1) => ({
   global: { lastModified: modified, lastSynced: 0 },
@@ -95,6 +35,19 @@ test('corrupt primary data is recovered from the verified mirror', async () => {
     JSON.parse(fake.values.get('user_schedule_user-2')),
     { ...recovered, _localScopeOwner: 'user:user-2' },
   );
+});
+
+test('malformed schedule entries in the journal and primary fall back to the verified mirror', async () => {
+  const fake = makeStorage();
+  const data = makeData('Intact');
+  await loadStorageModule(fake).saveLocalSchedule(data);
+  const corrupt = JSON.stringify({ ...data, schedules: [null] });
+  fake.values.set('guest_schedule.pending', corrupt);
+  fake.values.set('guest_schedule', corrupt);
+
+  const restarted = loadStorageModule(fake);
+  assert.deepEqual(await restarted.getLocalSchedule(), data);
+  assert.equal(fake.values.get('guest_schedule'), fake.values.get('guest_schedule.mirror'));
 });
 
 test('a failed local write is reported to the caller instead of being swallowed', async () => {
@@ -315,6 +268,38 @@ test('a failed operation does not block later saves or another account', async (
   assert.equal((await storage.getLocalSchedule('other')).schedules[0].name, 'other-account');
 });
 
+test('queued drafts keep their original values and respect reads across delayed web locks', async t => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const gates = [deferred(), deferred()];
+  let requests = 0;
+  const locks = {
+    async request(key, run) {
+      assert.equal(key, 'planit:guest_schedule');
+      await gates[requests++]?.promise;
+      return run();
+    },
+  };
+  t.mock.getter(global, 'navigator', () => ({ locks }));
+  fake.failNextSet.add('guest_schedule.pending');
+  const first = storage.saveLocalSchedule(makeData('fails'));
+  const queued = storage.saveLocalSchedule(makeData('queued'), null, first);
+  const draft = makeData('submitted');
+  const replacement = storage.saveLocalSchedule(draft, null, queued);
+  assert.equal(queued, replacement);
+  draft.schedules[0].name = 'mutated';
+  const reading = storage.getLocalSchedule();
+  const last = storage.saveLocalSchedule(makeData('after read'), null, replacement);
+  assert.notEqual(replacement, last);
+  gates[0].resolve();
+  await assert.rejects(first, { code: 'test/write-failed' });
+  gates[1].resolve();
+  assert.equal((await reading).schedules[0].name, 'submitted');
+  await last;
+  assert.equal((await storage.getLocalSchedule()).schedules[0].name, 'after read');
+  assert.equal(requests, 5);
+});
+
 test('unrecoverable local corruption is reported without creating an empty replacement', async () => {
   const fake = makeStorage();
   const storage = loadStorageModule(fake);
@@ -328,10 +313,28 @@ test('an invalid draft cannot overwrite any slot of a valid local schedule', asy
   const storage = loadStorageModule(fake);
   await storage.saveLocalSchedule(makeData('valid'));
   const before = [...fake.values.entries()];
-  await assert.rejects(storage.saveLocalSchedule({ global: 'invalid', schedules: [] }), {
-    code: 'local-storage/invalid-data',
-  });
-  assert.deepEqual([...fake.values.entries()], before);
+  for (const draft of [
+    { global: 'invalid', schedules: [] },
+    { global: {}, schedules: [null] },
+    { global: {}, schedules: new Array(1) },
+    { global: {}, schedules: [{ toJSON: () => null }] },
+  ]) {
+    await assert.rejects(storage.saveLocalSchedule(draft), { code: 'local-storage/invalid-data' });
+    assert.deepEqual([...fake.values.entries()], before);
+  }
+});
+
+test('device preferences always return an object without rewriting malformed storage', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  for (const raw of ['null', 'false', '[1]', '"invalid"', '{broken']) {
+    fake.values.set('app_device_settings', raw);
+    assert.deepEqual(await storage.getDevicePrefs(), {});
+    assert.equal(fake.values.get('app_device_settings'), raw);
+  }
+  const prefs = { is24Hour: false, theme: ['dark', 'blue'] };
+  await storage.saveDevicePrefs(prefs);
+  assert.deepEqual(await storage.getDevicePrefs(), prefs);
 });
 
 test('account deletion rejects late autosave and unmount backups after clearing private data', async () => {
@@ -347,6 +350,36 @@ test('account deletion rejects late autosave and unmount backups after clearing 
   assert.equal(fake.values.size, 0);
   await storage.saveLocalSchedule(makeData('guest'));
   await storage.saveLocalSchedule(makeData('other'), 'other-account');
+});
+
+test('a failed mirror deletion cannot restore the removed account on a queued or repeated read', async () => {
+  const fake = makeStorage();
+  const storage = loadStorageModule(fake);
+  const primary = 'user_schedule_deleted';
+  const privateData = makeData('private');
+  await storage.saveLocalSchedule(privateData, 'deleted');
+  await storage.saveLocalSchedule(makeData('other'), 'other');
+  await storage.saveLocalSchedule(makeData('guest'));
+  const remove = fake.api.removeItem;
+  fake.api.removeItem = async key => {
+    if (key === primary + '.mirror') throw new Error('Mirror unavailable');
+    await remove(key);
+  };
+
+  const options = { throwOnError: true, preventWrites: true };
+  const clearing = storage.clearLocalSchedule('deleted', options);
+  const queuedRead = storage.getLocalSchedule('deleted');
+  await assert.rejects(clearing, /Mirror unavailable/);
+  assert.equal(await queuedRead, null);
+  assert.deepEqual(await storage.getLocalSchedule('other'), makeData('other'));
+  assert.deepEqual(await storage.getLocalSchedule(), makeData('guest'));
+  assert.equal(await storage.getLocalSchedule('deleted'), null);
+  assert.equal(fake.values.has(primary), false);
+  assert.deepEqual(await storage.getLocalScheduleCopies('deleted'), [privateData]);
+
+  fake.api.removeItem = remove;
+  await storage.clearLocalSchedule('deleted', options);
+  assert.deepEqual(await storage.getLocalScheduleCopies('deleted'), []);
 });
 
 test('large Unicode schedules and recovery history survive restarts without oversized SQLite rows', async () => {

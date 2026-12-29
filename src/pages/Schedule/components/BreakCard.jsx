@@ -9,7 +9,7 @@ import { t } from "../../../utils/i18n";
 import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useNowTick } from "../../../hooks/useNowTick";
 import useReduceTransparencyPreference from "../../../hooks/useReduceTransparencyPreference";
-import { createDateAtTime } from "../../../utils/scheduleTime";
+import { getLessonTimeRange } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import { normalizeGradientStops } from "../../../utils/gradientColors";
 import useActivityTransition from "./useActivityTransition";
@@ -18,8 +18,9 @@ import CardIcon from "./CardIcon";
 export default function BreakCard({ interval, previousLesson, schedule, targetDate, themeColors, lang, blurEnabled = true, onPress, expanded = false }) {
   const reduceTransparency = useReduceTransparencyPreference();
   const clock = useTimeFormat();
-  const start = createDateAtTime(targetDate, interval.start)?.getTime();
-  const end = createDateAtTime(targetDate, interval.end)?.getTime();
+  const bounds = useMemo(() => getLessonTimeRange(targetDate, interval), [targetDate, interval]);
+  const start = bounds.start?.getTime();
+  const end = bounds.end?.getTime();
   const minuteNow = useNowTick(targetDate, !!targetDate, 60000);
   const minuteMs = minuteNow ? minuteNow.getTime() : 0;
   const needsSecondPrecision = !!minuteMs && Number.isFinite(start) && Number.isFinite(end)
@@ -42,7 +43,7 @@ export default function BreakCard({ interval, previousLesson, schedule, targetDa
   const seconds = active ? Math.max(0, Math.ceil((end - now) / 1000)) : 0;
   const elapsed = active ? (now - start) / (end - start) : 1;
   const countdown = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-  const duration = formatDurationLabel(interval.duration, lang);
+  const duration = formatDurationLabel(start != null && end != null ? (end - start) / 60000 : interval.duration, lang);
   const renderContent = (highlighted) => {
     const foreground = highlighted ? '#FFFFFF' : themeColors.textColor;
     const muted = highlighted ? 'rgba(255,255,255,0.78)' : themeColors.textColor2;

@@ -72,7 +72,7 @@ async function setBuildAttributes() {
 }
 
 export const initGlobalErrorHandling = () => {
-  if (!crashlytics || !global.ErrorUtils || hasPatchedGlobalHandler) return;
+  if (!global.ErrorUtils || hasPatchedGlobalHandler) return;
 
   hasPatchedGlobalHandler = true;
   const defaultErrorHandler = global.ErrorUtils.getGlobalHandler();
@@ -80,5 +80,12 @@ export const initGlobalErrorHandling = () => {
     logCrashlyticsError(error, isFatal ? 'fatal_js_error' : 'unhandled_js_error');
     defaultErrorHandler?.(error, isFatal);
   });
-  setBuildAttributes().catch(error => recordLog('warn', 'Crashlytics build attributes', error));
+  // React Native already installs its own Hermes rejection tracker in development.
+  if (typeof __DEV__ !== 'undefined' && !__DEV__ && global.HermesInternal?.hasPromise?.()) {
+    global.HermesInternal.enablePromiseRejectionTracker?.({
+      allRejections: true,
+      onUnhandled: (_id, reason) => recordLog('error', 'unhandled_rejection', reason),
+    });
+  }
+  if (crashlytics) setBuildAttributes().catch(error => recordLog('warn', 'Crashlytics build attributes', error));
 };

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -180,6 +181,20 @@ test('empty schedules fall back to today and refresh uses local calendar midnigh
   assert.equal(+now, +date(6, 18));
 });
 
+test('a shared preview skips empty intervals and resets at the first local minute of the following day', t => {
+  setTestTimeZone(t, 'America/Santiago');
+  const schedule = { ...fixture(), repeat: 1 };
+  schedule.schedule[6].week1 = [
+    { subjectId: 'math', timeMode: 'custom', startTime: '00:10', endTime: '00:45' },
+    { subjectId: 'math', timeMode: 'custom', startTime: '09:00', endTime: '09:00' },
+  ];
+  const now = new Date(2026, 8, 6, 12);
+  assert.equal(model.getSharedSchedulePreviewRefreshAt(schedule, now), +new Date(2026, 8, 7));
+  const { current, next } = model.getSharedSchedulePreviewLiveLessons(schedule, buildScheduleExport(schedule, 'en'), now);
+  assert.equal(current, null);
+  assert.equal(+next.date, +new Date(2026, 8, 8));
+});
+
 test('auto selection respects calendar dates across daylight saving and year boundaries', () => {
   const schedule = fixture();
   schedule.starting_week = new Date(2026, 2, 23).toISOString();
@@ -188,7 +203,7 @@ test('auto selection respects calendar dates across daylight saving and year bou
   assert.equal(+model.getSharedSchedulePreviewSelection(schedule, new Date(2027, 0, 1, 18)).date, +new Date(2027, 0, 4));
 });
 
-async function mountPreview(t, schedule) {
+async function mountPreview(t, schedule, draft = false) {
   const appListeners = new Set();
   class AnimatedValue {
     constructor(value) { this.value = value; }
@@ -208,7 +223,7 @@ async function mountPreview(t, schedule) {
     '../../../context/DayScheduleProvider': { DayScheduleProvider: ({ children }) => children },
   }).default;
   let tree;
-  await act(async () => { tree = create(React.createElement(Component, { schedule, lang: 'en', themeColors: {} })); });
+  await act(async () => { tree = create(React.createElement(Component, { schedule, lang: 'en', themeColors: {}, draft })); });
   t.after(async () => act(async () => tree.unmount()));
   const weekName = node => node.props.accessibilityLabel.split(',')[0];
   return { tree, appListeners,
@@ -216,6 +231,19 @@ async function mountPreview(t, schedule) {
     pickWeek: number => tree.root.findAllByType('WeekButton').find(node => weekName(node) === 'Week ' + number).props.onPress(),
     auto: () => tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Auto select') };
 }
+
+test('a recognized draft opens on the first populated day and shows breaks without live controls', async t => {
+  const screen = await mountPreview(t, fixture(), true);
+  assert.equal(screen.appListeners.size, 0);
+  assert.equal(screen.auto(), undefined);
+  assert.equal(screen.selectedWeek(), 'Week 1');
+  const labels = screen.tree.root.findAllByType('Text').map(node => node.props.children);
+  assert.deepEqual(labels.filter(text => typeof text === 'string' && text.startsWith('Break ·')), [
+    'Break · 10 min', 'Break · 20 min', 'Break · 10 min',
+  ]);
+  await act(async () => screen.pickWeek(2));
+  assert.equal(screen.selectedWeek(), 'Week 2');
+});
 
 test('the desktop preview renders aligned rows with accessible empty Thursday cells and visible lesson numbers', async t => {
   const screen = await mountPreview(t, fixture());
@@ -284,6 +312,56 @@ test('the live model finds the class in progress, the next one today and an over
   const overnight = model.getSharedSchedulePreviewLiveLessons(schedule, buildScheduleExport(schedule, 'en'), date(9, 0, 15));
   assert.deepEqual([overnight.current.week, overnight.current.day, +overnight.current.end], ['1', 6, +date(9, 0, 30)]);
 });
+
+test('the live badge follows one-time classes without highlighting the regular card in the same position', () => {
+  const schedule = fixture();
+  schedule.subjects.push({ id: 'physics', name: 'Physics' });
+  schedule.dateLessons = [
+    { date: '2026-11-03', lessons: [{ ...slot(1), subjectId: 'physics' }] },
+    { date: '2026-11-05', lessons: [] },
+  ];
+  const document = buildScheduleExport(schedule, 'en');
+  const { current, next } = model.getSharedSchedulePreviewLiveLessons(schedule, document, date(3, 9));
+  assert.equal(current.lesson.title, 'Physics');
+  assert.equal(current.lesson, document.oneTimeDays.get('2026-11-03')[0]);
+  assert.notEqual(current.lesson, document.weeks[0].days.find(day => day.index === 1).lessons[0]);
+  assert.equal(+next.date, +date(9));
+  assert.equal(model.getSharedSchedulePreviewLiveLessons(schedule, document, date(5, 14)).current, null);
+});
+
+test('the live badge can reach the next class past a cancelled cycle or on a distant one-time date', () => {
+  const schedule = fixture();
+  schedule.schedule = [{ week1: [slot(1)] }];
+  schedule.dateLessons = [{ date: '2026-11-16', lessons: [] }];
+  assert.equal(+nextOf(schedule, date(2, 10)).date, +date(30));
+  schedule.schedule = [];
+  schedule.dateLessons = [{ date: '2027-01-01', lessons: [slot(2)] }];
+  assert.equal(+nextOf(schedule, date(2, 10)).date, +new Date(2027, 0, 1));
+});
+
+for (const replaced of [false, true]) {
+  test('a live status only links to its matching card on a one-time day, replaced=' + replaced, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: +date(3, 9) });
+    const schedule = fixture();
+    schedule.subjects.push({ id: 'physics', name: 'Physics' });
+    schedule.dateLessons = [{ date: '2026-11-03', lessons: [
+      { ...slot(1), subjectId: replaced ? 'physics' : 'math' },
+    ] }];
+    const screen = await mountPreview(t, schedule);
+    await act(async () => screen.pickWeek(2));
+    const title = replaced ? 'Physics' : 'Math';
+    const status = screen.tree.root.find(node => node.props.accessibilityLabel?.startsWith('Now, ' + title + ','));
+    if (replaced) {
+      assert.equal(status.props.accessibilityRole, undefined);
+      assert.equal(status.props.onPress, undefined);
+    } else {
+      assert.equal(status.props.accessibilityRole, 'button');
+      await act(async () => status.props.onPress());
+      assert.equal(screen.selectedWeek(), 'Week 1');
+      assert.ok(screen.tree.root.findAllByType('Button').some(node => node.props.accessibilityLabel?.startsWith('Now · 50 min left, Slot 1')));
+    }
+  });
+}
 
 test('the preview marks the class in progress, the next class and today', async t => {
   const RealDate = Date;

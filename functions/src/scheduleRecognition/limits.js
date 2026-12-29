@@ -1,5 +1,6 @@
 import { DEFAULT_DAILY_MICROS, RESERVE_MICROS } from './usage.js';
-import { accountRef, activePremiumUntil, recognitionBonus } from '../accountAccess.js';
+import { aiState } from '../aiAvailability.js';
+import { accountRef, activePremiumUntil, aiAllowance } from '../accountAccess.js';
 import contract from './contract.cjs';
 import { createHmac } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -50,10 +51,11 @@ function currentWindow(data, now) {
   return data;
 }
 
-function personalQuota(uid, { unlimited, deviceLimit, restrictedUntil }, actor, device) {
+function personalQuota(uid, { unlimited, deviceLimit, bonusUntil, restrictedUntil }, actor, device) {
   const limit = unlimited ? null : uid ? deviceLimit : GUEST_LIMIT;
   const used = actor.count + (unlimited ? actor.unlimitedCount || 0 : 0);
   const quota = { used, limit, resetAt: actor.resetAt };
+  if (!unlimited && bonusUntil) quota.bonusUntil = bonusUntil;
   if (restrictedUntil) quota.restrictedUntil = restrictedUntil;
   if (!unlimited && (deviceLimit - device.count < limit - used
     || (device.count >= deviceLimit && device.resetAt > actor.resetAt))) {
@@ -80,9 +82,9 @@ function personalLimits([actor, device, profile, security], uid, now) {
   const access = profile?.data()?.entitlements ?? {};
   const restrictedUntil = security?.data()?.restrictedUntil;
   const planLimit = activePremiumUntil(access, now) ? RECOGNITION_LIMITS.premium : RECOGNITION_LIMITS.free;
+  const { unlimited, bonusCount, bonusUntil } = aiAllowance(access, 'recognition', now);
   const rights = {
-    unlimited: access.unlimitedRecognition === true,
-    deviceLimit: planLimit + recognitionBonus(access, now),
+    unlimited, bonusUntil, deviceLimit: planLimit + bonusCount,
     restrictedUntil: restrictedUntil > now ? restrictedUntil : 0,
   };
   const personal = currentWindow(actor.data(), now);
@@ -94,11 +96,17 @@ function personalLimits([actor, device, profile, security], uid, now) {
   };
 }
 
+function requireRecognition(settings, reporting = false) {
+  const state = aiState(settings);
+  if (state === 'disabled') throw new RecognitionError('unavailable', 503);
+  if (state === 'paused' && !reporting) throw new RecognitionError('paused', 503);
+}
+
 export function getRecognitionQuota(db, input, now = Date.now()) {
   const refs = recognitionRefs(db, input);
   return db.runTransaction(async tx => {
     const [settings, ...counters] = await tx.getAll(refs.settings, ...refs.personal);
-    if (settings.data()?.enabled !== true) throw new RecognitionError('unavailable', 503);
+    requireRecognition(settings.data());
     return personalLimits(counters, input.uid, now).quota;
   }, { readOnly: true });
 }
@@ -115,7 +123,7 @@ export async function reserveRecognition(db, input, now = Date.now()) {
   const lease = await db.runTransaction(async tx => {
     const [settings, prior, check] = await tx.getAll(refs.settings, receipt, ...(body.action === 'report' ? [] : [attestation]));
     const config = settings.data();
-    if (config?.enabled !== true) throw new RecognitionError('unavailable', 503);
+    requireRecognition(config, body.action === 'report');
     const previous = prior.data();
     if (body.action === 'report') {
       if (!previous?.completed) throw new RecognitionError('invalid');

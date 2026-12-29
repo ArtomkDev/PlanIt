@@ -1,13 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Cloud, ClockCounterClockwise, Sparkle, UserCircle } from 'phosphor-react-native';
-import { OrbitIcon } from '../../../../components/ui/BrandIcons';
 import AppButton from '../../../../components/ui/AppButton';
 import TextInput from '../../../../components/ui/AppTextInput';
 import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { getLocale, t } from '../../../../utils/i18n';
+import DiagnosticLog from '../DiagnosticLog';
 import { AvatarPreview } from './AvatarReports';
+import { describeTerms } from './PremiumMembers';
 
 function Quantity({ label, value, onChange, presets, busy, themeColors, invalid, format }) {
   return <View style={styles.stack}>
@@ -25,12 +26,44 @@ function Quantity({ label, value, onChange, presets, busy, themeColors, invalid,
   </View>;
 }
 
-export default function AccessControls({ status, ownId, busy, button, copy, lang, themeColors }) {
+function UserDiagnostics({ load, loading, busy, copy, date, lang, themeColors }) {
+  const [report, setReport] = useState();
+  const open = report !== undefined;
+  useEffect(() => {
+    if (!report) return;
+    const timer = setTimeout(() => setReport(null), Math.max(0, report.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [report]);
+
+  const refresh = async () => {
+    setReport(undefined);
+    const result = await load();
+    if (result) setReport(result.diagnostics?.expiresAt > Date.now() ? result.diagnostics : null);
+  };
+  return <SettingsGroup themeColors={themeColors} title={open ? copy('diagnostics') : undefined}>
+    <View style={[styles.actions, styles.options]}>
+      <AppButton themeColors={themeColors} variant="secondary" style={styles.option}
+        label={copy(open ? 'audit_refresh' : 'diagnostics')} loading={loading} disabled={busy} onPress={refresh} />
+      {open && <AppButton themeColors={themeColors} variant="ghost" style={styles.option}
+        label={copy('audit_hide')} onPress={() => setReport(undefined)} />}
+    </View>
+    {report === null && <SettingsRow themeColors={themeColors} showCaret={false}
+      label={copy('diagnostics_empty')} desc={copy('diagnostics_help')} />}
+    {report && <SettingsRow themeColors={themeColors} showCaret={false}
+      label={copy('audit_' + report.platform) + ' · ' + report.version}
+      desc={copy('diagnostics_period', { start: date(report.sharedAt), end: date(report.expiresAt) })} />}
+    {report && <DiagnosticLog entries={report.entries} colors={themeColors} lang={lang} />}
+  </SettingsGroup>;
+}
+
+export default function AccessControls({ status, ownId, busy, button, copy, lang, themeColors, onDiagnostics, loadingDiagnostics }) {
   const [days, setDays] = useState('30');
   const [count, setCount] = useState('5');
+  const services = status.assistantUnlimited == null ? ['recognition'] : ['assistant', 'recognition'];
+  const [service, setService] = useState(services[0]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const date = time => new Date(time).toLocaleString(getLocale(lang), { dateStyle: 'medium', timeStyle: 'short' });
-  const { premiumUntil, restrictedUntil, unlimited, bonusUntil, bonusCount, history } = status;
+  const { premiumUntil, restrictedUntil, terms, history } = status;
   const { avatarPhoto, avatarHidden, avatarBlocked, avatarReports, avatarPreview } = status;
   const avatarState = avatarBlocked ? 'avatar_blocked' : !avatarPhoto ? 'avatar_none' : avatarHidden ? 'avatar_hidden' : 'avatar_visible';
   const timed = !!premiumUntil && premiumUntil !== 'lifetime';
@@ -41,8 +74,11 @@ export default function AccessControls({ status, ownId, busy, button, copy, lang
   const row = { themeColors, showCaret: false };
   return <View accessibilityLiveRegion="polite">
     <SettingsGroup title={copy('reviewed', { id: status.publicId })} themeColors={themeColors}>
-      <SettingsRow {...row} icon={OrbitIcon} iconColor={themeColors.accentTextColor} label={copy('manual_access')}
-        desc={timed ? premiumLabel('_until') : premiumUntil ? premiumLabel('_lifetime') : copy('inactive')} />
+      <SettingsRow {...row}
+        leading={<AvatarPreview uri={avatarPreview} publicId={status.publicId} themeColors={themeColors} />}
+        label={copy(terms?.length ? 'orbit_access' : 'manual_access')}
+        desc={terms?.length ? describeTerms(terms, copy, lang, date)
+          : timed ? premiumLabel('_until') : premiumUntil ? premiumLabel('_lifetime') : copy('inactive')} />
       <View style={styles.actions}>
         <Quantity label={copy('days')} value={days} onChange={setDays} presets={[7, 30, 90, 365]}
           format={count => copy('day_count', { count })} busy={busy} themeColors={themeColors}
@@ -53,20 +89,34 @@ export default function AccessControls({ status, ownId, busy, button, copy, lang
         {!!premiumUntil && button('removePremium', 'dangerSoft')}
       </View>
     </SettingsGroup>
-    <SettingsGroup themeColors={themeColors}>
-      <SettingsRow {...row} icon={Sparkle} label={copy('recognition')}
-        desc={copy(unlimited ? 'unlimited' : bonusUntil ? 'bonus_until' : 'standard',
-          bonusUntil ? { count: bonusCount, time: date(bonusUntil) } : {})} />
-      <View style={styles.actions}>
-        {button(unlimited ? 'revoke' : 'grant')}
-        {!unlimited && !bonusUntil && <>
-          <Quantity label={copy('extra')} value={count} onChange={setCount} presets={[1, 3, 5, 10]}
-            format={count => copy('attempt_count', { count })} busy={busy} themeColors={themeColors}
-            invalid={!validCount && copy('bonus_range')} />
-          {button('bonus', 'tinted', !validCount, { count: Number(count) })}
-        </>}
-        {!!bonusUntil && button('removeBonus', 'dangerSoft')}
-      </View>
+    <UserDiagnostics load={onDiagnostics} loading={loadingDiagnostics} {...{ busy, copy, date, lang, themeColors }} />
+    <SettingsGroup title={copy('ai_limits')} themeColors={themeColors}>
+      {services.map(name => {
+        const assistant = name === 'assistant';
+        const unlimited = assistant ? status.assistantUnlimited : status.unlimited;
+        const bonusUntil = assistant ? status.assistantBonusUntil : status.bonusUntil;
+        const bonusCount = assistant ? status.assistantBonusCount : status.bonusCount;
+        const parameters = assistant ? { service: name } : {};
+        const open = name === service;
+        const label = copy(assistant ? 'ai_assistant' : 'recognition');
+        const desc = copy(unlimited ? 'unlimited' : bonusUntil ? 'bonus_until' : 'standard',
+          bonusUntil ? { count: bonusCount, time: date(bonusUntil) } : {});
+        return <View key={name}>
+          <SettingsRow themeColors={themeColors} icon={Sparkle} label={label} desc={desc}
+            accessibilityLabel={label + ', ' + desc} accessibilityState={{ expanded: open }} disabled={busy}
+            onPress={() => setService(open ? null : name)} />
+          {open && <View style={styles.actions}>
+            {button(unlimited ? 'revoke' : 'grant', 'secondary', false, parameters)}
+            {!unlimited && !bonusUntil && <>
+              <Quantity label={copy('extra')} value={count} onChange={setCount} presets={[1, 3, 5, 10]}
+                format={count => copy('attempt_count', { count })} busy={busy} themeColors={themeColors}
+                invalid={!validCount && copy('bonus_range')} />
+              {button('bonus', 'tinted', !validCount, { ...parameters, count: Number(count) })}
+            </>}
+            {!!bonusUntil && button('removeBonus', 'dangerSoft', false, parameters)}
+          </View>}
+        </View>;
+      })}
     </SettingsGroup>
     {ownId !== status.publicId && <SettingsGroup themeColors={themeColors}>
       <SettingsRow {...row} icon={Cloud} label={copy('cloud')}
@@ -77,7 +127,7 @@ export default function AccessControls({ status, ownId, busy, button, copy, lang
     </SettingsGroup>}
     <SettingsGroup themeColors={themeColors}>
       <SettingsRow {...row} icon={UserCircle} label={copy('avatar')}
-        leading={avatarPhoto ? <AvatarPreview uri={avatarPreview} themeColors={themeColors} /> : undefined}
+        leading={avatarPhoto ? <AvatarPreview uri={avatarPreview} publicId={status.publicId} themeColors={themeColors} /> : undefined}
         desc={copy(avatarState) + (avatarReports ? ' · ' + copy('avatar_report_count', { count: avatarReports }) : '')} />
       <View style={styles.actions}>
         {(!!avatarReports || avatarHidden) && button('dismissAvatarReports', avatarHidden ? 'primary' : 'secondary')}
@@ -88,8 +138,9 @@ export default function AccessControls({ status, ownId, busy, button, copy, lang
     {!!history?.length && <SettingsGroup themeColors={themeColors}>
       <SettingsRow themeColors={themeColors} label={copy('history')} icon={ClockCounterClockwise}
         accessibilityState={{ expanded: historyOpen }} onPress={() => setHistoryOpen(value => !value)} />
-      {historyOpen && history.map(({ at, action, days, count }, index) => <SettingsRow {...row}
-        key={at + '-' + index} label={copy('history_' + action, { count: days ?? count ?? 5 })} desc={date(at)} />)}
+      {historyOpen && history.map(({ at, action, days, count, service }, index) => <SettingsRow {...row}
+        key={at + '-' + index} label={copy('history_' + action, { count: days ?? count ?? 5 })}
+        desc={[service && copy('ai_' + service), date(at)].filter(Boolean).join(' · ')} />)}
     </SettingsGroup>}
   </View>;
 }

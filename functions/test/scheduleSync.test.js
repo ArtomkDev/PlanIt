@@ -100,6 +100,12 @@ test('only relevant changes wake each consumer', () => {
   assert.deepEqual(scheduleChannels(first, { ...first, isDeleted: true }), all);
   assert.deepEqual(scheduleChannels(lesson({}), lesson({ room: 'B' })), ['widget', 'lessons', 'live']);
   assert.deepEqual(scheduleChannels(lesson({}), lesson({ gradient: 'blue' })), ['widget', 'live']);
+  for (const artwork of [{ picture: 'hideAndSeek' }, { pattern: { base: { colors: ['#241D42'] } } }]) {
+    const plain = { subjects: [{ id: 'os', color: 'green' }] };
+    const covered = { subjects: [{ ...plain.subjects[0], ...artwork }] };
+    assert.deepEqual(scheduleChannels(plain, covered), ['widget', 'live']);
+    assert.deepEqual(scheduleChannels(covered, plain), ['widget', 'live']);
+  }
   assert.deepEqual(scheduleChannels({ subjects: [{}] }, { subjects: [{ reminder: { enabled: false } }] }), ['lessons']);
   assert.deepEqual(scheduleChannels({}, { reminder: { minutesBefore: 5 } }), ['lessons']);
   assert.deepEqual(scheduleChannels({}, { name: 'new' }), ['widget', 'label']);

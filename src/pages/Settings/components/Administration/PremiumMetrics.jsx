@@ -64,7 +64,6 @@ export default function PremiumMetrics({ data, copy, button, themeColors, busy, 
     themeColors={themeColors} showCaret={false} />;
   return <>
     <SettingsGroup title={copy('metrics')} themeColors={themeColors}>
-      <View style={{ padding: 12 }}>{button('metrics')}</View>
       {data && ['active', 'trials', 'started', 'conversions', 'recent', 'failures']
         .map(key => data[key] != null && row(key, data[key]))}
       {data?.reconciliation && <>

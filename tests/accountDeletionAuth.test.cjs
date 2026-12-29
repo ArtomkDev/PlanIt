@@ -30,7 +30,7 @@ test('only one account deletion confirmation runs at a time and leaving the scre
   const mountedRef = { current: true };
   const context = {
     busy: false, mountedRef, deleteInFlightRef: { current: false }, verification, lang: 'en',
-    needsManualAppleRevocation: false,
+    needsManualAppleRevocation: false, deletionMessage: 'settings.account_settings.delete_screen.alert_msg',
     auth: { currentUser: { uid: 'account' } }, isAccountDeletionVerificationValid: () => true,
     t: key => key,
     dialog: { confirm: options => {

@@ -1,4 +1,7 @@
 const TASK_ASSISTANT_CONSENT = 'task-drafts-v1';
+const PREVIOUS_CHAT_CONSENT = 'task-chat-v2';
+const CHAT_CONTEXT_CONSENT = 'task-chat-v3';
+const MAX_CHAT_CONTEXT_LENGTH = 8000;
 const MAX_COMMAND_LENGTH = 1000;
 const CLASS_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const MAX_CLASS_SHIFT_MINUTES = 720;
@@ -101,6 +104,31 @@ function validTaskUpdate({ estimatedMinutes, priority, difficulty, completed } =
 }
 
 const containsContact = text => /@|https?:\/\/|www\.|(?:\+?\d[ ()-]*){9,}/i.test(text);
+
+// Charge the fields actually sent, including the comma between entries. Short replies
+// carry a date and state too. One extra character accounts for the array brackets.
+function chatContextEntrySize(entry) {
+  const { text, today, state } = entry ?? {};
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_COMMAND_LENGTH || containsContact(text)
+    || typeof today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(today)
+    || !['draft', 'saved', 'unresolved'].includes(state)) return Infinity;
+  return JSON.stringify({ text, today, state }).length + 1;
+}
+
+function validChatContext(context, messages, consent = CHAT_CONTEXT_CONSENT) {
+  if (!Array.isArray(context) || !context.length || !Array.isArray(messages)) return false;
+  let size = 1;
+  for (const entry of context) {
+    size += chatContextEntrySize(entry);
+    if (size > MAX_CHAT_CONTEXT_LENGTH) return false;
+  }
+  if (consent === PREVIOUS_CHAT_CONSENT) {
+    return context.length + messages.length <= MAX_TASKS
+      && context.map(entry => entry.text).join('\n').length <= MAX_COMMAND_LENGTH;
+  }
+  return consent === CHAT_CONTEXT_CONSENT;
+}
+
 // Text read from a file can hold contact details the user never typed. They never leave the device.
 const redactContacts = text => text
   .replace(/(?:https?:\/\/|www\.)\S*/gi, '…')
@@ -201,6 +229,7 @@ function parseDemoLines(text) {
 }
 
 module.exports = {
+  CHAT_CONTEXT_CONSENT, PREVIOUS_CHAT_CONSENT, MAX_CHAT_CONTEXT_LENGTH, chatContextEntrySize, validChatContext,
   MAX_CLASS_SHIFT_MINUTES, validTaskUpdate,
   validStyleMix, PREMIUM_PICTURE_HINTS, LEGACY_PICTURE_HINTS, CHARACTER_PICTURE_HINTS, PICTURE_CATALOG_VERSION,
   CLASS_TIME, CLASS_SCOPES, CLASS_PICTURE_HINTS, MAX_SUBJECTS, MAX_SUBJECT_LENGTH, isClassChange, isSubjectChange, TASK_ASSISTANT_CONSENT, MAX_COMMAND_LENGTH, MAX_TASKS, MAX_TASK_LENGTH, COMMAND_LIMITS, containsContact, parseDemoLines, parseDemoOperation,

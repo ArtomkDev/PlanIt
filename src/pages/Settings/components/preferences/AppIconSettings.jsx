@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -598,7 +599,7 @@ export default function AppIconSettings({ navigation }) {
   return (
     <>
       {settings}
-      {!isPremium && isFocused && (
+      {orbitEnabled && !isPremium && isFocused && (
         <OrbitIconSheet
           icon={previewIcon}
           icons={previewPack?.icons}

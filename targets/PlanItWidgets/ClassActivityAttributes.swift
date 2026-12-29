@@ -3,6 +3,7 @@ import Foundation
 
 struct ClassActivityAttributes: ActivityAttributes {
     var scope: String? = nil
+    var startedAt: Double? = nil
 
     struct ContentState: Codable, Hashable {
         let lesson: Lesson

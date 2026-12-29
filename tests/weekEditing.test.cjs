@@ -40,9 +40,14 @@ const addClass = subjectId => (schedule, scope) => ({ ...schedule, schedule: sch
 
 async function mountChanges(t) {
   let schedule = makeSchedule(), state, tree;
+  let fileLibrary = [];
+  const getDraftData = () => ({ global: { fileLibrary } });
   const heard = [];
   const setDraft = update => { schedule = update(schedule); };
-  const Probe = () => { state = useLessonChanges(schedule, setDraft, change => heard.push(change.text)); return null; };
+  const Probe = () => {
+    state = useLessonChanges(schedule, setDraft, change => heard.push(change.text), { fileLibrary, getDraftData });
+    return null;
+  };
   const render = () => act(async () => { if (tree) tree.update(React.createElement(Probe)); else tree = create(React.createElement(Probe)); });
   await render();
   t.after(async () => act(async () => tree.unmount()));
@@ -50,6 +55,7 @@ async function mountChanges(t) {
     heard,
     get state() { return state; },
     get schedule() { return schedule; },
+    async setFiles(files) { fileLibrary = files; await render(); },
     subjects: () => schedule.schedule[1].week1.map(({ subjectId }) => subjectId),
     async run(action) {
       let result;
@@ -60,6 +66,49 @@ async function mountChanges(t) {
     async change(update) { schedule = update(schedule); await render(); },
   };
 }
+
+test('undo cannot restore a class whose only file was deleted from the library', async t => {
+  const history = await mountChanges(t);
+  const file = { id: 'local', cacheKey: 'bytes' };
+  await history.setFiles([file, { id: 'other' }]);
+  const before = history.schedule;
+  const after = { ...before, schedule: [] };
+  await history.run(({ record }) => record(before, { after, requiredFiles: [file] }));
+  await history.change(() => after);
+  await history.setFiles([file]);
+  assert.equal(history.state.canUndo, true);
+  const staleUndo = history.state.undo;
+  await history.setFiles([]);
+  assert.equal(history.state.canUndo, false);
+  assert.equal(await history.run(staleUndo), false);
+  assert.equal(history.schedule, after);
+});
+
+test('a synchronized update after deletion cannot become the result stored for undo', async t => {
+  const history = await mountChanges(t);
+  const before = history.schedule;
+  const after = { ...before, schedule: [] };
+  await history.run(({ record }) => record(before, { after }));
+  await history.change(schedule => addClass('synced')(schedule));
+  assert.equal(history.state.canUndo, false);
+});
+
+test('undo restores a removed subject together with every reference and respects later edits to the subject list', async t => {
+  const { removeScheduleEntity } = load('src/utils/scheduleDeletion.js');
+  const history = await mountChanges(t);
+  const before = history.schedule;
+  const after = removeScheduleEntity(before, 'subjects', 'math');
+  await history.run(({ record }) => record(before, { after }));
+  await history.change(() => after);
+  assert.equal(await history.run(({ undo }) => undo()), true);
+  assert.deepEqual(history.schedule.subjects, before.subjects);
+  assert.deepEqual(history.schedule.schedule, before.schedule);
+  assert.equal(await history.run(({ redo }) => redo()), true);
+  assert.deepEqual(history.schedule.subjects, after.subjects);
+  await history.change(schedule => ({ ...schedule, subjects: [...schedule.subjects, { id: 'new', name: 'Music' }] }));
+  assert.equal(await history.run(({ undo }) => undo()), false);
+  assert.equal(history.schedule.subjects.at(-1).id, 'new');
+});
 
 test('changes to classes are undone and made again one by one, and a new one forgets the undone ones', async t => {
   const history = await mountChanges(t);
@@ -98,6 +147,61 @@ test('undoing never takes back what else has changed the classes, while other da
   assert.deepEqual(history.subjects(), ['math', 'synced']);
   await history.change(() => makeSchedule('other'));
   assert.equal(history.state.last, null, 'each schedule has its own history');
+});
+
+test('undo restores a deleted one-time class with its task and never overwrites a newer date', async t => {
+  const history = await mountChanges(t);
+  const date = '2026-11-02';
+  const lesson = { subjectId: 'art', timeMode: 'slot', slotNumber: 2 };
+  const task = { id: 'linked', lessonRef: { date, lessonIndex: 0, subjectId: 'art' } };
+  await history.change(schedule => ({ ...schedule, dateLessons: [{ date, lessons: [lesson] }], tasks: [task] }));
+  const remove = schedule => ({ ...schedule, dateLessons: [{ date, lessons: [null] }], tasks: [{ id: 'linked' }] });
+  await history.run(({ record }) => record(history.schedule));
+  await history.change(remove);
+  assert.equal(await history.run(({ undo }) => undo()), true);
+  assert.deepEqual(history.schedule.dateLessons, [{ date, lessons: [lesson] }]);
+  assert.deepEqual(history.schedule.tasks, [task]);
+  assert.equal(await history.run(({ redo }) => redo()), true);
+  assert.deepEqual(history.schedule.dateLessons, [{ date, lessons: [null] }]);
+  await history.change(schedule => ({ ...schedule, dateLessons: [{ date, lessons: [{ ...lesson, room: '303' }] }] }));
+  assert.equal(await history.run(({ undo }) => undo()), false);
+  assert.equal(history.schedule.dateLessons[0].lessons[0].room, '303');
+  await history.run(({ record }) => record(history.schedule));
+  await history.change(schedule => ({ ...schedule, dateLessons: [] }));
+  assert.equal(history.state.canUndo, true, 'a change to a date alone is recorded');
+});
+
+test('undo restores the first slot and duration together and cannot cross a changed cycle', async t => {
+  const history = await mountChanges(t);
+  await history.run(({ make }) => make(schedule => ({
+    ...schedule, start_time: '09:15', duration: 50, slotDurations: [50, 45, 45],
+  })));
+  assert.equal(await history.run(({ undo }) => undo()), true);
+  assert.deepEqual([history.schedule.start_time, history.schedule.duration], ['08:30', 45]);
+  assert.equal(await history.run(({ redo }) => redo()), true);
+  assert.deepEqual([history.schedule.start_time, history.schedule.duration], ['09:15', 50]);
+  await history.change(schedule => ({ ...schedule, starting_week: '2026-11-09' }));
+  assert.equal(await history.run(({ undo }) => undo()), false);
+  assert.equal(history.schedule.start_time, '09:15');
+});
+
+test('a synchronized change between render and undo does not consume the history entry', async t => {
+  const history = await mountChanges(t);
+  await history.run(({ make }) => make(addClass('art')));
+  const latest = history.schedule;
+  const staleUndo = history.state.undo;
+  await history.change(schedule => addClass('remote')(schedule));
+  assert.equal(await history.run(() => staleUndo()), false);
+  assert.deepEqual(history.subjects(), ['art', 'remote']);
+  await history.change(() => latest);
+  assert.equal(await history.run(({ undo }) => undo()), true);
+  const before = history.schedule;
+  const staleRedo = history.state.redo;
+  await history.change(schedule => addClass('remote')(schedule));
+  assert.equal(await history.run(() => staleRedo()), false);
+  await history.change(() => before);
+  assert.equal(await history.run(({ redo }) => redo()), true);
+  assert.deepEqual(history.subjects(), ['art']);
 });
 
 test('what the class editor and a deletion did is recorded once the schedule shows it', async t => {

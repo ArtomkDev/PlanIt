@@ -24,8 +24,13 @@ const compile = (relative, mocks = {}) => {
 };
 const uk = compile('src/locales/uk.js');
 const en = compile('src/locales/en.js');
-const { t, normalizeLanguage, getLocale, formatText } = compile('src/utils/i18n.js', {
+const { t, normalizeLanguage, getLocale, formatText, SUPPORTED_LANGUAGES } = compile('src/utils/i18n.js', {
   '../locales/uk.js': uk, '../locales/en.js': en,
+});
+
+test('announcement drafts require a translation for each language offered by the app', () => {
+  const { LANGUAGES } = require('../functions/src/announcementContract.cjs');
+  assert.deepEqual(LANGUAGES, SUPPORTED_LANGUAGES.map(({ code }) => code));
 });
 
 test('time formatting respects the device clock, falls back to the browser and preserves every minute', () => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Check, Prohibit, UserMinus, X } from 'phosphor-react-native';
 import { useAppDialog } from '../../context/AppDialogContext';
@@ -24,10 +24,13 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState(null);
   const [working, setWorking] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [chosenTab, setChosenTab] = useState(null);
   const lock = useRef(false);
-  useEffect(() => watchLiveMembers(uid, scheduleId, code, setMembers, () => setFailure('common.action_failed')),
-    [uid, scheduleId, code, attempt]);
+  useLayoutEffect(() => () => { lock.current = false; }, [uid, scheduleId, code]);
+  useEffect(() => watchLiveMembers(uid, scheduleId, code, setMembers, error => {
+    setFailure(error?.message === 'profile_refresh_failed' ? 'share.members_refresh_failed' : 'common.action_failed');
+  }), [uid, scheduleId, code, attempt]);
 
   const busy = !!working;
   const live = !!scheduleId && isLiveCode(code);
@@ -61,17 +64,13 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
       setWorking(null);
     }
   };
-  const decide = (action, member) => changeLiveSchedule(uid, { action, code, scheduleId, memberId: member.uid, revision: member.revision });
+  const decide = (action, member, editPermissions) => changeLiveSchedule(uid, {
+    action, code, scheduleId, memberId: member.uid, revision: member.revision, ...(editPermissions && { editPermissions }),
+  });
   const actionLabel = action => action.endsWith('Edit') ? copy(action)
     : t(action === 'remove' && !scheduleId ? 'share.revoke_access' : 'share.member_' + action, lang);
   const moderate = (action, member) => perform(action + ':' + member.uid, async () => {
-    if (action === 'grantEdit' || action === 'revokeEdit') {
-      const name = [member.displayName, member.publicId].filter(Boolean).join(' · ');
-      if (!await dialog.confirm({
-        title: copy(action + 'Title', { name }), message: copy(action + 'Hint'),
-        confirmLabel: actionLabel(action), destructive: action === 'revokeEdit',
-      })) return;
-    } else if (action === 'remove' || action === 'block') {
+    if (action === 'remove' || action === 'block') {
       const name = member.displayName || member.publicId;
       if (!await dialog.confirm({
         title: t(action === 'block' ? 'share.block_title' : scheduleId ? 'share.remove_title' : 'share.revoke_title', lang, { name }),
@@ -79,7 +78,7 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
         confirmLabel: actionLabel(action), destructive: true,
       })) return;
     }
-    await decide(action, member);
+    if (lock.current) await decide(action, member);
   });
   const approveAll = () => perform('approve:all', async () => {
     for (const member of pending) await decide('approve', member);
@@ -93,13 +92,10 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
     iconColor={danger ? themeColors.dangerColor : themeColors.textColor2} disabled={busy} loading={working === action + ':' + member.uid}
     accessibilityLabel={actionLabel(action) + ' · ' + (member.displayName || member.publicId)} tooltip={actionLabel(action)}
     onPress={() => moderate(action, member)} />;
-  const editButton = member => {
-    const action = member.editAccess === 'editor' ? 'revokeEdit' : 'grantEdit';
-    return <AppButton key={action} variant="secondary" themeColors={themeColors} label={actionLabel(action)}
-      disabled={busy} loading={working === action + ':' + member.uid}
-      accessibilityLabel={actionLabel(action) + ' · ' + (member.displayName || member.publicId)}
-      onPress={() => moderate(action, member)} />;
-  };
+  const editButton = member => <AppButton key="permissions" variant="secondary" themeColors={themeColors}
+    label={copy('permissions_title')} disabled={busy}
+    accessibilityLabel={copy('permissions_title') + ' · ' + (member.displayName || member.publicId)}
+    onPress={() => setEditing(member)} />;
   const memberRow = (member, controls, role) => <SettingsRow key={member.uid} themeColors={themeColors} showCaret={false}
     leading={<AccountAvatar name={member.displayName} photoURL={member.photoURL} size={32} themeColors={themeColors} />}
     label={member.displayName || member.publicId} value={member.displayName ? member.publicId : undefined} valuePosition="below"
@@ -131,6 +127,7 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
   };
   const empty = key => <Text style={[styles.empty, { color: themeColors.textColor2 }]}>{t(key, lang)}</Text>;
   const single = tabs.length === 1;
+  const LiveEditPermissions = live && editing ? require('./LiveEditPermissions').default : null;
 
   return <View style={styles.container}>
     <ScheduleAccessSettings {...policy} lang={lang} themeColors={themeColors} disabled={busy} pending={working} onChange={changePolicy} />
@@ -166,6 +163,9 @@ export default function LiveScheduleMembers({ uid, scheduleId, code, requireSign
         {blocked.map(rows.blocked)}
       </SettingsGroup>}
     </>}
+    {LiveEditPermissions && <LiveEditPermissions member={editing} lang={lang} themeColors={themeColors}
+      stale={!active.some(member => member.uid === editing.uid && member.revision === editing.revision)}
+      onSave={(action, permissions) => decide(action, editing, permissions)} onClose={() => setEditing(null)} />}
   </View>;
 }
 

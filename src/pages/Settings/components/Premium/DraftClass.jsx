@@ -39,7 +39,7 @@ function ClassChoices({ schedule, lessonRef, subjectName, now, lang, themeColors
       leftContent={<AssistantClassIcon appearance={classAppearance(item.subject, schedule)} themeColors={themeColors} />}
       label={(showLater ? [dateLabel, time, type] : [name, time]).filter(Boolean).join(' · ')}
       hint={showLater ? null : [dateLabel, type].filter(Boolean).join(' · ')}
-      isSelected={areLessonRefsSame(lessonRef, ref)} onPress={() => onChoose(ref)} />;
+      isSelected={areLessonRefsSame(lessonRef, ref, schedule)} onPress={() => onChoose(ref)} />;
   };
   return <View style={styles.options}>
     <SettingsSelectionRow themeColors={themeColors} label={t('task_assistant.date_only', lang)}

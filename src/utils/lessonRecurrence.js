@@ -1,6 +1,8 @@
 import {
   buildScheduleSlots,
   buildLessonTimes,
+  getScheduleDateLessons,
+  isLessonTimeFull,
   materializeScheduleLessons,
   getScheduleWeekNumbers,
   normalizeScheduleRepeat,
@@ -311,6 +313,7 @@ const remapTasksForDay = (
     if (!ref || typeof ref !== "object") return task;
     if (ref.scheduleId && schedule.id && ref.scheduleId !== schedule.id) return task;
     if (getTaskDayIndex(ref) !== dayIndex) return task;
+    if (ref.date && getScheduleDateLessons(schedule, ref.date)) return task;
 
     const weekKey = ref.weekKey;
     const before = Array.isArray(beforeDay?.[weekKey]) ? beforeDay[weekKey] : [];
@@ -522,6 +525,16 @@ export const applyLessonRecurrence = (schedule, options) => {
   let nextDay = preparePlacementDay(schedule, beforeDay, repeatWeeks, recurrenceId, isEditedLesson, sourceByLesson);
   const candidateRange = buildLessonRanges(schedule, [lesson])[0];
   const rangesByWeek = new Map(weeks.map((week) => [week, buildLessonRanges(schedule, nextDay[`week${week}`])]));
+  const exceedsLimit = (week, lessons, ranges) => {
+    if (!isLessonTimeFull(candidateRange, ranges.filter((_, index) => lessons[index]))) return false;
+    // Existing schedules can already be over the limit. Editing details at the same time is still safe.
+    const key = `week${week}`;
+    const previous = beforeDay[key] || [];
+    const index = previous.findIndex((item, position) => getLessonSeriesId(item) === recurrenceId || isEditedLesson(key, position));
+    if (index < 0) return true;
+    const original = buildLessonRanges(schedule, previous)[index];
+    return original?.start !== candidateRange.start || original?.end !== candidateRange.end;
+  };
   const swapRange = (options.preview || options.conflictAction === "swap") && options.swapTiming
     ? buildLessonRanges(schedule, [options.swapTiming])[0]
     : null;
@@ -543,12 +556,16 @@ export const applyLessonRecurrence = (schedule, options) => {
           !item || other === index || !rangesOverlap(swapRange, ranges[other])
         ));
       });
-    if (options.preview) return { conflicts, canSwap };
+    if (options.preview) {
+      const timeFull = weeks.some(week => exceedsLimit(week, nextDay[`week${week}`], rangesByWeek.get(week)));
+      return { conflicts, canSwap, timeFull };
+    }
     if (conflicts.length > 0 && !canSwap) return schedule;
   }
 
   const swappedWeekSet = new Set(weeks);
   const splitSwapSeriesIds = new Map();
+  let placedAny = false;
 
   for (const week of weeks) {
     const key = `week${week}`;
@@ -654,7 +671,8 @@ export const applyLessonRecurrence = (schedule, options) => {
     }
 
     if (!suppressCandidate) {
-      options.placedSeriesIds?.add(recurrenceId);
+      if (exceedsLimit(week, weekLessons, ranges)) return schedule;
+      placedAny = true;
       weekLessons = weekLessons.map((item) => removeOverride(item, recurrenceId, schedule));
       const placed = {
         ...lesson,
@@ -670,6 +688,7 @@ export const applyLessonRecurrence = (schedule, options) => {
     }
   }
 
+  if (placedAny) options.placedSeriesIds?.add(recurrenceId);
   repeatWeeks.filter((week) => !weeks.includes(week)).forEach((week) => {
     const key = `week${week}`;
     nextDay[key] = nextDay[key].map((item) => removeOverride(item, recurrenceId, schedule));
@@ -702,19 +721,26 @@ export const applyLessonSlotSelection = (schedule, options) => {
       ...options, lesson: { ...options.lesson, slotNumber }, preview: true,
     });
     const action = options.conflictActions?.[slotNumber];
-    if (preview.conflicts.length && action !== 'replace' && action !== 'overlap'
-      && !(action === 'swap' && slotNumbers.length === 1 && preview.canSwap)) return schedule;
+    if (!preview.conflicts.length || action === 'replace') continue;
+    if (action === 'overlap' && !preview.timeFull) continue;
+    if (action !== 'swap' || slotNumbers.length !== 1 || !preview.canSwap) return schedule;
   }
 
   // Keep task links on the edited series; each additional slot gets its own series.
-  return slotNumbers.reduce((current, slotNumber, index) => applyLessonRecurrence(current, {
-    ...options,
-    lesson: { ...options.lesson, slotNumber, ...(index > 0 ? { recurrence: undefined } : {}) },
-    lessonIndex: index === 0 ? options.lessonIndex : null,
-    selection: index === 0 ? options.selection : { ...options.selection, id: generateId() },
-    previousSelection: index === 0 ? options.previousSelection : undefined,
-    conflictAction: options.conflictActions?.[slotNumber],
-  }), schedule);
+  let current = schedule;
+  for (const [index, slotNumber] of slotNumbers.entries()) {
+    const next = applyLessonRecurrence(current, {
+      ...options,
+      lesson: { ...options.lesson, slotNumber, ...(index > 0 ? { recurrence: undefined } : {}) },
+      lessonIndex: index === 0 ? options.lessonIndex : null,
+      selection: index === 0 ? options.selection : { ...options.selection, id: generateId() },
+      previousSelection: index === 0 ? options.previousSelection : undefined,
+      conflictAction: options.conflictActions?.[slotNumber],
+    });
+    if (next === current) return schedule;
+    current = next;
+  }
+  return current;
 };
 
 const restoreOverridesForWeek = (schedule, day, weekNumber, overrideIds) => {

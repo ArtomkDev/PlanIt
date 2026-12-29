@@ -162,6 +162,28 @@ test('slot times follow timetable settings while custom times stay fixed', () =>
   assert.deepEqual(time.normalizeScheduleTiming(s), s);
 });
 
+test('normalization reuses resolved weeks but materializes a missing slot and strips stale timing fields', () => {
+  const ready = schedule([slot(1), null, { subjectId: 'art', timeMode: 'custom', startTime: '10:15', endTime: '11:00' }]);
+  ready.dateLessons = [{ date: '2026-09-21', lessons: [slot(2)] }];
+  assert.equal(time.normalizeScheduleTiming(ready), ready);
+  const mixed = {
+    ...ready, slotDurations: [45],
+    schedule: [ready.schedule[0], {
+      week1: [{ ...slot(2), startTime: '12:00', endTime: '12:40' }],
+      week2: [{ ...slot(1), defaultStartTime: '08:00', startTime: undefined }, 'math'],
+    }],
+    dateLessons: [...ready.dateLessons, { date: '2026-09-28', lessons: ['math'] }],
+  };
+  const result = time.normalizeScheduleTiming(mixed);
+  assert.equal(result.schedule[0], ready.schedule[0]);
+  assert.deepEqual(result.schedule[1].week1[0], { subjectId: 'math', timeMode: 'custom', startTime: '12:00', endTime: '12:40' });
+  assert.deepEqual(result.schedule[1].week2[0], slot(1));
+  assert.equal(result.dateLessons[0], ready.dateLessons[0]);
+  assert.deepEqual(result.dateLessons[1].lessons, [slot(1)]);
+  assert.equal(time.normalizeScheduleTiming(result), result);
+  assert.equal(mixed.schedule[1].week2[1], 'math');
+});
+
 test('timeline distinguishes normal breaks, free periods, and custom times', () => {
   const s = schedule([slot(1), slot(2), slot(4), { subjectId: 'math', timeMode: 'custom', startTime: '15:00', endTime: '15:20' }]);
   const timeline = time.buildDayTimeline(s, s.schedule[0].week1);
@@ -345,6 +367,35 @@ test('removing slots deletes their classes in every week and keeps task links on
   assert.equal(deleteLessonsAfterSlot(null, 1), null);
 });
 
+test('removing a regular class keeps task positions on dates with their own classes', () => {
+  const date = '2026-09-21';
+  const tasks = [0, 1].map(lessonIndex => ({ id: String(lessonIndex), lessonRef: {
+    scheduleId: 's', date, dayIndex: 0, weekKey: 'week1', lessonIndex, subjectId: 'math',
+  } }));
+  const s = { ...flexibleSchedule([slot(1), slot(2)]), tasks, dateLessons: [{ date, lessons: [slot(2), slot(3)] }] };
+  assert.deepEqual(deleteScheduleLesson(s, 0, 'week1', 0).tasks, tasks);
+  const recurring = { ...slot(1), recurrence: { id: 'course', mode: 'all' } };
+  const series = { ...s, schedule: [{ week1: [recurring, slot(2)], week2: [recurring] }] };
+  assert.deepEqual(deleteScheduleLesson(series, 0, 'week1', 0, 'series').tasks, tasks);
+});
+
+test('removing a slot preserves other positions and only detaches tasks for the removed dated class', () => {
+  const date = '2026-09-21';
+  const tasks = [0, 1].map(lessonIndex => ({ id: String(lessonIndex), lessonRef: {
+    scheduleId: 's', date, dayIndex: 0, weekKey: 'week1', lessonIndex, subjectId: 'math',
+  } }));
+  const s = { ...flexibleSchedule([slot(3), slot(1)]), tasks, dateLessons: [
+    { date, lessons: [slot(2), slot(3)] }, { date: '2026-09-28', lessons: [] },
+  ] };
+  const next = deleteLessonsAfterSlot(s, 2);
+  assert.deepEqual(next.dateLessons[0].lessons, [slot(2), null]);
+  assert.deepEqual(next.dateLessons[1].lessons, []);
+  assert.deepEqual(next.tasks[0], tasks[0]);
+  assert.equal(next.tasks[1].lessonRef, undefined);
+  assert.deepEqual(s.dateLessons[0].lessons, [slot(2), slot(3)]);
+  assert.equal(deleteLessonsAfterSlot(s, 3), s);
+});
+
 test('notifications, widgets, prepared days and recurrence conflicts use the same flexible times', () => {
   const s = flexibleSchedule([slot(3), slot(2)]);
   const date = new Date(2026, 8, 21, 7);
@@ -373,6 +424,20 @@ test('timing settings reject newly overlapping custom lessons in every retained 
   const secondWeek = { ...original, schedule: [{ week1: [slot(1)], week2: original.schedule[0].week1 }] };
   assert.equal(time.findScheduleTimingConflict(secondWeek, { ...changed, schedule: secondWeek.schedule }).week, 2);
   assert.equal(time.findScheduleTimingConflict(secondWeek, { ...changed, schedule: secondWeek.schedule, repeat: 1 }), null);
+});
+
+test('changing a slot checks one-time dates even when the template has no classes', () => {
+  const date = '2026-09-21';
+  const oneTime = { ...slot(1), recurrence: { id: 'same', mode: 'all' } };
+  const custom = { subjectId: 'other', timeMode: 'custom', startTime: '09:30', endTime: '10:00' };
+  const original = { ...flexibleSchedule([]), dateLessons: [{ date, lessons: [null, oneTime, custom] }] };
+  const longer = { ...original, slotDurations: [80, 60, 80] };
+  assert.deepEqual(time.findScheduleTimingConflict(original, longer, item => item === oneTime), {
+    dayIndex: 0, week: 1, date, start: '09:30', end: '09:50',
+  });
+  assert.equal(time.findScheduleTimingConflict(longer, longer), null);
+  const normalized = time.normalizeScheduleTiming({ ...original, dateLessons: [{ date, lessons: ['math', null] }] });
+  assert.deepEqual(normalized.dateLessons[0].lessons, [slot(1), null]);
 });
 
 test('unchanged existing overlaps do not prevent unrelated schedule settings from being saved', () => {

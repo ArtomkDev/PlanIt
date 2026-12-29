@@ -28,6 +28,7 @@ import {
   checkAttachmentStorage,
   deleteStoredAttachments,
   formatAttachmentError,
+  makeAttachmentError,
   formatFileSize,
   getAttachmentShareLabel,
   getAttachmentCacheState,
@@ -88,7 +89,7 @@ export default function AttachmentManager({
   const [localError, setLocalError] = useState("");
   const [internalUploadState, setInternalUploadState] = useState({ uploading: false });
   const [cacheStates, setCacheStates] = useState({});
-  const [renamingAttachmentId, setRenamingAttachmentId] = useState(null);
+  const [renameSource, setRenameSource] = useState(null);
   const [renameValue, setRenameValue] = useState("");
   const [libraryOpen, setLibraryOpen] = useState(false);
   const { isOnline } = useScheduleSync();
@@ -191,13 +192,13 @@ export default function AttachmentManager({
   }, [displayAttachmentsCacheKey, isOnline]);
 
   useEffect(() => {
-    if (!renamingAttachmentId) return;
-    const stillExists = normalizedAttachments.some((attachment) => attachment.id === renamingAttachmentId);
+    if (!renameSource) return;
+    const stillExists = normalizedAttachments.some((attachment) => attachment.id === renameSource.id);
     if (!stillExists) {
-      setRenamingAttachmentId(null);
+      setRenameSource(null);
       setRenameValue("");
     }
-  }, [normalizedAttachments, renamingAttachmentId]);
+  }, [normalizedAttachments, renameSource]);
 
   const updateUploadState = (nextState) => {
     if (mountedRef.current) setInternalUploadState(nextState);
@@ -211,6 +212,17 @@ export default function AttachmentManager({
     }
 
     setLocalError(errors.slice(0, 2).map((error) => formatAttachmentError(error, lang)).join("\n"));
+  };
+
+  // An upload can finish between a sync commit and the next render of this editor.
+  const updateFileLibrary = (update) => {
+    let applied = false;
+    onFileLibraryChange(files => {
+      const next = update(files);
+      applied = true;
+      return next;
+    });
+    if (!applied) throw makeAttachmentError("library_changed");
   };
 
   const addPickedAttachments = async (result) => {
@@ -251,18 +263,22 @@ export default function AttachmentManager({
         return;
       }
 
-      const currentFileLibrary = latestFileLibraryRef.current;
-      const limitError = onFileLibraryChange && checkAttachmentStorage(currentFileLibrary, uploadedAttachments, storageLimitBytes);
-      if (limitError) {
-        await deleteStoredAttachments(uploadedAttachments);
-        throw limitError;
+      if (onFileLibraryChange) {
+        try {
+          updateFileLibrary(files => {
+            const limitError = checkAttachmentStorage(files, uploadedAttachments, storageLimitBytes);
+            if (limitError) throw limitError;
+            return upsertAttachmentLibraryFiles(files, uploadedAttachments);
+          });
+        } catch (error) {
+          await deleteStoredAttachments(uploadedAttachments);
+          throw error;
+        }
       }
 
       const remainingAttachments = latestAttachmentsRef.current.filter((item) => !pickedIds.has(item.id));
       onUploadedAttachments?.(uploadedAttachments);
       if (onFileLibraryChange) {
-        const nextLibrary = upsertAttachmentLibraryFiles(currentFileLibrary, uploadedAttachments);
-        onFileLibraryChange(nextLibrary);
         onChange?.([
           ...remainingAttachments,
           ...uploadedAttachments.map((attachment) => createAttachmentReference(attachment)),
@@ -329,27 +345,37 @@ export default function AttachmentManager({
   const startRenamingAttachment = (attachment) => {
     if (disabled || activeUploadState?.uploading || !attachment?.id) return;
     triggerHaptic("selection");
-    setRenamingAttachmentId(attachment.id);
+    setRenameSource({ id: attachment.id, fileId: attachment.fileId, name: attachment.name });
     setRenameValue(attachment.name || "");
     setLocalError("");
   };
 
   const cancelRenamingAttachment = () => {
-    setRenamingAttachmentId(null);
+    setRenameSource(null);
     setRenameValue("");
   };
 
   const saveRenamedAttachment = (attachment) => {
     if (disabled || activeUploadState?.uploading || !attachment?.id) return;
+    if (renameSource?.id !== attachment.id || renameSource.fileId !== attachment.fileId || renameSource.name !== attachment.name) {
+      setLocalError(t("attachments.errors.library_changed", lang));
+      triggerHaptic("error");
+      return;
+    }
 
     const renamedAttachment = renameAttachmentDisplayName(attachment, renameValue);
     if (attachment.fileId && onFileLibraryChange) {
-      onFileLibraryChange(upsertAttachmentLibraryFiles(normalizedFileLibrary, [{
-        ...attachment,
-        id: attachment.fileId,
-        fileId: attachment.fileId,
-        name: renamedAttachment.name,
-      }]));
+      try {
+        updateFileLibrary(files => {
+          const current = files.find(file => file.id === attachment.fileId);
+          if (!current || current.name !== attachment.name) throw makeAttachmentError("library_changed");
+          return upsertAttachmentLibraryFiles(files, [{ ...current, name: renamedAttachment.name }]);
+        });
+      } catch (error) {
+        setLocalError(formatAttachmentError(error, lang));
+        triggerHaptic("error");
+        return;
+      }
     } else {
       onChange?.(normalizedAttachments.map((item) => (
         item.id === attachment.id
@@ -360,7 +386,7 @@ export default function AttachmentManager({
           : item
       )));
     }
-    setRenamingAttachmentId(null);
+    setRenameSource(null);
     setRenameValue("");
     setLocalError("");
     triggerHaptic("success");
@@ -432,7 +458,7 @@ export default function AttachmentManager({
       ?? (activeUploadState?.attachmentId === attachment.id ? activeUploadState.progress : undefined);
     const isUploading = activeUploadState?.uploading && attachmentProgress !== undefined;
     const isOpening = openingIds.includes(attachment.id);
-    const isRenaming = renamingAttachmentId === attachment.id;
+    const isRenaming = renameSource?.id === attachment.id;
     const progress = Math.round((attachmentProgress || 0) * 100);
     const cacheState = cacheStates[attachment.id]?.status;
     const cacheDetail = attachment?.status === "pending" ? null : getCacheLabel(cacheState, isOnline, lang);

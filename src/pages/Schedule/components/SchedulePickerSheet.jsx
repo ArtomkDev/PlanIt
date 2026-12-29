@@ -44,7 +44,7 @@ export default function SchedulePickerSheet({
   testID = "schedule-picker-sheet",
   anchorRef,
 }) {
-  const { global, schedules, lang } = useScheduleData();
+  const { global, schedules, publishedScheduleIds, lang } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -179,7 +179,7 @@ export default function SchedulePickerSheet({
       initialSnapIndex={initialSnapIndex}
       maxWidth={640}
       anchorRef={anchorRef}
-      popoverWidth={SURFACE.popoverWidth.md}
+      popoverWidth={publishedScheduleIds?.size ? SURFACE.popoverWidth.lg : SURFACE.popoverWidth.md}
       popoverPlacement="beside"
       backgroundColor={themeColors.backgroundColor2}
       handleColor={themeColors.textColor3}
@@ -218,8 +218,9 @@ export default function SchedulePickerSheet({
             )}
             {schedules.map((item) => {
               const isActive = item.id === (selectedScheduleId ?? global?.currentScheduleId);
-              const { name, label } = getScheduleListLabels(item, lang);
-              const badge = item.liveCode ? <LiveScheduleBadge lang={lang} themeColors={themeColors} /> : null;
+              const { name, label, published } = getScheduleListLabels(item, lang, publishedScheduleIds);
+              const badge = item.liveCode || published
+                ? <LiveScheduleBadge lang={lang} themeColors={themeColors} published={published} /> : null;
               const itemColor = resolveScheduleColor(item, themeColors.accentColor);
 
               if (popover) {
@@ -291,14 +292,12 @@ export default function SchedulePickerSheet({
                     style={styles.monogram}
                   />
 
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.scheduleName, { color: themeColors.textColor }, badge && styles.beforeBadge]}
-                  >
-                    {name}
-                  </Text>
-
-                  {badge}
+                  <View style={styles.scheduleDetails}>
+                    <Text numberOfLines={1} style={[styles.scheduleName, { color: themeColors.textColor }]}>
+                      {name}
+                    </Text>
+                    {badge}
+                  </View>
                   {isActive && (
                     <View style={[styles.check, { backgroundColor: itemColor }]}> 
                       <Check size={15} color={getTextOnAccent(itemColor)} weight="bold" />
@@ -448,12 +447,17 @@ const styles = StyleSheet.create({
   monogram: {
     marginRight: 12,
   },
-  scheduleName: {
+  scheduleDetails: {
     flex: 1,
+    minWidth: 0,
+    alignItems: "flex-start",
+    gap: 3,
+  },
+  scheduleName: {
+    maxWidth: "100%",
     fontSize: 16,
     fontWeight: "700",
   },
-  beforeBadge: { marginRight: 8 },
   check: {
     width: 25,
     height: 25,

@@ -80,6 +80,14 @@ function getHomeOffset(schedule, presentation, now) {
   return Math.round((home - today) / DAY_MS);
 }
 
+function widgetDateFormats(lang) {
+  const locale = getLocale(lang);
+  return {
+    weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }),
+    date: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }),
+  };
+}
+
 export function buildScheduleWidgetModel({
   schedule,
   presentation,
@@ -88,7 +96,7 @@ export function buildScheduleWidgetModel({
   lang = 'en',
   is24Hour,
   now: nowInput = new Date(),
-}) {
+}, formats = widgetDateFormats(lang)) {
   // All calculations share one immutable clock snapshot, preventing minute-boundary races.
   const now = new Date(nowInput);
   const clock = getTimeFormat(is24Hour);
@@ -110,8 +118,8 @@ export function buildScheduleWidgetModel({
     ? t('common.today', lang)
     : normalizedOffset === 1
       ? t('common.tomorrow', lang)
-      : targetDate.toLocaleDateString(getLocale(lang), { weekday: 'short' });
-  const dateLabel = targetDate.toLocaleDateString(getLocale(lang), { day: 'numeric', month: 'long' });
+      : formats.weekday.format(targetDate);
+  const dateLabel = formats.date.format(targetDate);
   const dateInfo = totalWeeks > 1
     ? `${dateLabel} • ${t('common.week', lang, { week: currentWeekNum })}`
     : dateLabel;
@@ -236,10 +244,11 @@ export function buildScheduleWidgetSnapshot({ now: nowInput = new Date(), ...sta
     }
   }
   const dayModels = {};
+  const formats = widgetDateFormats(state.lang);
   for (const dateOffset of offsets) {
     dayModels[dateOffset] = buildScheduleWidgetModel({
       ...state, dateOffset: homeOffset + dateOffset, homeOffset, now,
-    });
+    }, formats);
   }
   const boundaries = [dayModels[0].nextRefreshAt, dayModels[offset].nextRefreshAt]
     .filter(Number.isFinite);

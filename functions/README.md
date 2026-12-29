@@ -786,6 +786,25 @@ Anyone who can rewrite server code or private Firestore data is inside
 the trust boundary. Protect these Google accounts with separate security
 keys. Keep administrator credentials off client devices.
 
+### User-shared error logs
+
+Deploy `accountDiagnostics`, `manageAccountAccess` and `completeAccountDeletion`
+with the Firestore indexes. Verify that TTL is active on
+`_internalDiagnostics.expiresAt` and that `entries` is exempt from indexing.
+Clients have no direct Firestore access to this collection.
+
+From Settings → About PlanIt → Diagnostics a verified user can review and
+send up to 50 warnings and errors from the current session. `accountDiagnostics`
+accepts `share`, `status` and `remove` for the authenticated account only.
+Each upload replaces the previous log. A 30-second cooldown limits uploads.
+Withdrawal removes the content even during the cooldown. The server rejects
+reads after 24 hours independently of when Firestore removes expired records.
+
+In Administration, check the public ID and open Error log. The `diagnostics`
+action requires a valid panel ticket and an active review of that account.
+The activity log records the lookup without copying the messages. To verify
+revocation, withdraw the shared log on the device and refresh the owner view.
+
 ### Enroll a single owner
 
 Use trusted Application Default Credentials on the operator's computer.
@@ -825,6 +844,16 @@ Disabling the console preserves existing user entitlements.
 ```sh
 npm --prefix functions run owner:access -- planitflow-dev ABCD-2345 disable
 ```
+
+### In-app announcements and AI controls
+
+See the [operator guide](../docs/ANNOUNCEMENTS.md) for setup, publishing,
+emergency shutdown and release checks. Publication is off by default.
+Deploy `reviewAnnouncement` separately from the ordinary owner handler.
+Only the review endpoint needs the dedicated moderation secret. The
+operator can clear and lock the inbox even if the panel is inaccessible.
+Pausing a configured AI service blocks new requests at its existing quota
+transaction. It leaves prior usage, reports and accepted work intact.
 
 ### Activity log
 
@@ -866,9 +895,11 @@ intact. This protection does not extend to privileged database operators.
   is consumed by a single verification attempt. A failed signature locks
   the panel. The server checks the account and key again in the transaction
   that applies the change.
-- The service permits ten challenges or lookups per minute, ten changes in a rolling
-  24-hour period and at most three restrictions during that period. The
-  private target profile retains the last 20 changes. Only the five most recent are shown.
+- The service permits ten challenges, announcement reviews or account lookups
+  per minute. Viewing sections and paging through lists share a separate limit
+  of 30 requests per minute. The owner can make ten account changes in a rolling
+  24-hour period, including at most three restrictions. The private target
+  profile retains the last 20 changes.
   Deleting the account retires its ID and removes that profile.
 - Manual Orbit grants the same features without a purchase, including
   ad removal on Android. Set or extend a term up to 36,500 days of 24 hours each.
@@ -878,9 +909,14 @@ intact. This protection does not extend to privileged database operators.
   refund releases the remaining time when paid access ends. Lifetime access
   begins immediately. Granting or revoking Orbit leaves store billing, trials,
   recognition usage and independent recognition grants unchanged.
-- Unlimited recognition and an optional temporary increase of 1–10 attempts
-  per daily window apply to account and installation limits. The increase
-  expires after 24 hours. Revoking either benefit preserves usage.
+- The assistant and schedule recognition have separate controls for unlimited
+  personal use and 1–10 extra attempts per daily window for 24 hours.
+  Recognition grants cover both account and installation limits. Earlier
+  grants and the recognition CLI apply only to recognition. Revocation
+  preserves regular usage. Project budgets and abuse controls still apply.
+  Deploy `manageAccountAccess`, `taskAssistant` and `recognizeSchedule` with
+  the updated clients. They refresh balances when `account_security.quotaRevision`
+  changes without invalidating the Orbit lease.
 - For abuse or a security risk, a reversible 24-hour restriction pauses
   cloud schedule and global settings writes, new shares, file uploads and
   cloud recognition for the account. Existing public links remain active.

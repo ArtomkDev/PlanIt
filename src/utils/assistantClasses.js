@@ -14,10 +14,10 @@ import { moveScheduleLesson } from './scheduleLessonMove';
 import { getLessonColors, getNextSubjectColor } from './scheduleColors';
 import {
   addMinutes, buildLessonOccurrences, buildScheduleSlots, calculateScheduleWeek, formatLocalDateKey, getDurationMinutes,
-  getScheduleDayIndex, getScheduleDayLessons, getScheduleWeekNumbers, normalizeScheduleDate, parseTimeToMinutes,
+  getLessonTimeRange, getScheduleDayIndex, getScheduleDayLessons, getScheduleWeekNumbers, normalizeScheduleDate, parseTimeToMinutes,
 } from './scheduleTime';
 import { createLessonRefFromOccurrence } from './taskLessonLinking';
-import { getTaskDraftDate } from './taskDraftDate';
+import { getTaskDraftDate, hasOnlyDateAndTime } from './taskDraftDate';
 import { createDraftSubjectMatcher } from './taskSubjectMatching';
 
 export { isClassChange, isPatternCommand, isSubjectChange };
@@ -40,6 +40,43 @@ export function needsStyleChoice(text) {
 }
 
 const classTimes = text => text.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g)?.map(item => item.padStart(5, '0')) || [];
+
+const spokenRange = /(?:^|\s)(?:з|із|від|с|со|from)\s+(\d{1,2}(?::\d{2})?)\s+(?:до|по|to|until)\s+(\d{1,2}(?::\d{2})?)(?=$|[\s,.!])/iu;
+const clockRange = /(?:^|\s)(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})(?=$|[\s,.!])/u;
+const trimReply = value => value.replace(/(?:^|[\s,.!])(?:говорю|кажу|будь ласка|пожалуйста|please)[\s,.!]*$/iu, '')
+  .replace(/[\s,.!]+$/u, '').trim();
+
+function readClassRange(text) {
+  const match = spokenRange.exec(text) || clockRange.exec(text);
+  if (!match) return null;
+  const before = text.slice(0, match.index);
+  const after = trimReply(text.slice(match.index + match[0].length));
+  const rest = (before + ' ' + after).trim();
+  const withoutRoom = rest.replace(/(?:room|аудитор[іи]я|каб[іи]нет)\s+№?[\p{L}\d-]+/iu, '');
+  if (/\d/u.test(withoutRoom) || /(?:^|[^\p{L}])(?:не|ні|нет|no|not|don['’]?t|never)(?!\p{L})/iu.test(rest)) return null;
+  if (/(?:^|\s)(?:afternoon|evening|night|вечером|[ву]вечері|пообіді|вдень|дн[её]м)(?!\p{L})/iu.test(before)
+    || /(?:^|\s)(?:slots?|pages?|chapters?|periods?|dates?|комірк\p{L}*|пар[иы]|сторін\p{L}*|страниц\p{L}*|числ\p{L}*|стр|стор)(?!\p{L})/iu.test(before)) return null;
+  if (!hasOnlyDateAndTime(after) && !/^[,.]\s*(?:teacher|room|викладач|преподаватель|аудитор[іи]я|каб[іи]нет)\s/iu.test(after)) return null;
+  const [start, end] = match.slice(1).map(time => time.includes(':') ? time.padStart(5, '0') : time.padStart(2, '0') + ':00');
+  if (parseTimeToMinutes(start) === null || parseTimeToMinutes(end) === null || end <= start) return null;
+  return { range: { start, end }, rest };
+}
+
+export function classTimeRange(text) {
+  return readClassRange(text)?.range ?? null;
+}
+
+export function classDraftClarification(text, today) {
+  const time = /^(?:(?:at|о|об|в)\s+)?((?:[01]?\d|2[0-3]):[0-5]\d)$/iu.exec(trimReply(text));
+  if (time) return { start: time[1].padStart(5, '0') };
+  const { range, rest = trimReply(text) } = readClassRange(text) ?? {};
+  if (!rest) return range ?? null;
+  if (!hasOnlyDateAndTime(rest) || /[:?]/u.test(rest)) return null;
+  // A date that stands without the numbers can leave an unresolved time, as in "tomorrow at 5".
+  if (/\d/u.test(rest) && getTaskDraftDate(rest.replace(/\d+/gu, ''), today)) return null;
+  const date = getTaskDraftDate(rest, today);
+  return date ? { ...range, date } : null;
+}
 
 function demoClass(text, today, schedule, aliases) {
   const fromNow = /^(?:відтепер|from now on),?\s+/iu.test(text);
@@ -120,9 +157,13 @@ export function prepareClassDraft(input, schedule, aliases) {
   const options = change.operation !== 'addClass' && originalDate && subjectId
     ? occurrences(schedule, originalDate, subjectId).filter(item => !change.previousStart || item.timeInfo.start === change.previousStart)
     : [];
+  const name = change.operation === 'addClass' && !matches.length && change.subjectName?.trim();
+  const create = name && name.length <= MAX_SUBJECT_LENGTH;
+  const suggested = input.operation && !matches.length ? change.text.slice(0, MAX_SUBJECT_LENGTH) : '';
   return {
     ...change, id: generateId(), subjectId, targetKey: options.length === 1 ? classKey(options[0]) : null,
-    newName: input.operation && !matches.length ? change.text.slice(0, 80) : '', scope: change.scope ?? 'once',
+    ...(create && { createSubject: true }),
+    newName: create ? name : suggested, scope: change.scope ?? 'once',
   };
 }
 
@@ -235,7 +276,10 @@ function reviewClass(schedule, draft) {
     // A room edit leaves time slots, series IDs and linked tasks in place.
     const lessons = [...getScheduleDayLessons(schedule, draft.date)];
     lessons[target.lessonIndex] = { ...target.lessonData, subjectId: subject.id, room };
-    if (scope === 'once') return { ...row, next: setOneTimeDay(schedule, draft.date, lessons) };
+    if (scope === 'once') {
+      const next = setOneTimeDay(schedule, draft.date, lessons);
+      return next === schedule ? blocked('one_time_limit') : { ...row, next };
+    }
     const grid = [...schedule.schedule];
     grid[target.dayIndex] = { ...grid[target.dayIndex], [target.weekKey]: lessons };
     return { ...row, next: { ...schedule, schedule: grid } };
@@ -247,6 +291,8 @@ function reviewClass(schedule, draft) {
   }
   if (parseTimeToMinutes(start) === null || parseTimeToMinutes(end) === null || end <= start) return blocked('class_time');
   if (scope === 'once') {
+    const range = getLessonTimeRange(draft.date, { start, end });
+    if (range.end <= range.start) return blocked('class_time_skipped');
     if (moving && formatLocalDateKey(target.date) === draft.date) return blocked('same_date');
     if (!moving && target && start === target.timeInfo.start && end === target.timeInfo.end) return blocked('same_time');
     if ((adding || moving) && getScheduleDayLessons(schedule, draft.date).length >= 40) return blocked('class_limit');
@@ -257,6 +303,7 @@ function reviewClass(schedule, draft) {
       operation: draft.operation, date: draft.date, fromDate: originalDate, lessonIndex: target?.lessonIndex, lesson, start, end,
     });
     if (!next) return blocked('class_conflict');
+    if (next === schedule) return blocked('one_time_limit');
     if (create) next.subjects = [...subjects, { id: draft.id, name, color: getNextSubjectColor(subjects), typeColor: 'color' }];
     return { ...row, next };
   }

@@ -26,6 +26,7 @@ function createPreview(lang, date, settings, setEdits) {
     if (next === current || !next?.schedules?.length) return;
     current = next;
     setEdits({ initial, data: next });
+    return current;
   };
   const setGlobalDraft = update => {
     const global = apply(update, current.global);
@@ -53,6 +54,7 @@ function createPreview(lang, date, settings, setEdits) {
   return {
     initial,
     actions: {
+      getDraftData: () => current,
       setData, setScheduleDraft, setGlobalDraft, addSchedule, removeSchedule,
       resetApplication: unavailable, deleteGuestSchedules: unavailable, restoreSchedule: unavailable,
       followSchedule: unavailable, unfollowSchedule: unavailable, copyLiveSchedule: unavailable,
@@ -78,7 +80,7 @@ export default function useContentPreview({ dataValue, actionsValue, themeValue 
     const theme = [mode, dataValue.accentPreview ?? savedAccent];
     return {
       dataValue: {
-        ...dataValue, lang, schedule, schedules, savedAccent, deletedSchedules: [], contentPreview: true,
+        ...dataValue, lang, schedule, schedules, savedAccent, deletedSchedules: [], publishedScheduleIds: undefined, contentPreview: true,
         global: { ...global, theme, currentScheduleId: schedule.id },
       },
       actionsValue: { ...actionsValue, ...preview.actions },

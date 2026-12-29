@@ -139,16 +139,21 @@ test('duration feedback distinguishes limits, midnight and reversed slot starts'
   assert.equal(recognition.recognitionDurationIssue(reversed, 15), 'slot_order');
 });
 
-test('timing editor explains the duration error and enables applying an exact fit', async t => {
-  const Timing = load('components/schedule/recognition/RecognitionTiming.jsx', {
+function loadTiming() {
+  return load('components/schedule/recognition/RecognitionTiming.jsx', {
     'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: x => x } },
     'phosphor-react-native': {},
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
     '../../../hooks/useAppTheme': () => ({ colors: {} }),
     '../../../utils/scheduleRecognition': recognition,
-    '../../ScheduleTimeEditor': 'Template', '../../ui/AppButton': 'Button',
+    '../../ScheduleTimeEditor': { __esModule: true, default: 'Template', DURATION_PRESETS: [45, 60, 80, 90] },
+    '../../ui/AppButton': 'Button',
     '../../ui/IconButton': 'IconButton', '../../ui/AppTextInput': 'Input',
   }).default;
+}
+
+test('timing editor explains the duration error and enables applying an exact fit', async t => {
+  const Timing = loadTiming();
   const draft = make({ slots: [{ number: 1, start: '08:15' }, sample().slots[1]] });
   const onChange = t.mock.fn();
   let tree;
@@ -188,12 +193,33 @@ test('independent start times stay custom even when end times use one duration',
   assert.equal(schedule[2].week2[0].slotNumber, undefined);
 });
 
-test('review opens one subject at a time and only displays slots in schedules that use them', async t => {
-  const Review = load('components/schedule/recognition/RecognitionReview.jsx', {
+test('an unrelated start on another day cannot limit the recognized slots', () => {
+  const at = (start, day) => ({ ...row, slot: null, start, day });
+  const draft = make({ slots: [], lessons: [at('08:30', 1), at('10:00', 1), at('08:45', 2), at('10:15', 2)] });
+  const schedule = buildRecognizedSchedule(recognition.completeRecognitionTimes(draft, 80));
+  assert.deepEqual(schedule.breaks, [10]);
+  assert.deepEqual(schedule.schedule[0].week1.map(item => item.slotNumber), [1, 2]);
+  assert.deepEqual(schedule.schedule[1].week1.map(item => item.startTime), ['08:45', '10:15']);
+  assert.equal(recognition.completeRecognitionTimes(draft, 91), null);
+});
+
+test('a conflicting end at the same start remains an exception without changing other slots', () => {
+  const at = (start, end, day = 1) => ({ ...row, slot: null, start, end, day });
+  const draft = make({ slots: [], lessons: [
+    at('08:00', '08:45'), at('09:00', '09:45'), at('10:00', '10:45'), at('10:00', '11:00', 2),
+  ] });
+  const schedule = buildRecognizedSchedule(draft);
+  assert.deepEqual(schedule.slotDurations, [45, 45]);
+  assert.equal(schedule.schedule[0].week2[2].endTime, '10:45');
+  assert.equal(schedule.schedule[1].week2[0].endTime, '11:00');
+});
+
+function loadReview(Timing = 'Timing') {
+  return load('components/schedule/recognition/RecognitionReview.jsx', {
     'react-native': {
       View: 'View', Pressable: 'Pressable', Text: 'Text', Keyboard: { dismiss() {} }, StyleSheet: { create: x => x },
     },
-    'phosphor-react-native': { BookOpen: 'Icon', Clock: 'Clock', CaretRight: 'Next', WarningCircle: 'Warning' },
+    'phosphor-react-native': { BookOpen: 'Icon', CalendarBlank: 'Calendar', Clock: 'Clock', CaretRight: 'Next', WarningCircle: 'Warning' },
     '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk' }) },
     '../../../context/TimeFormatContext': { useTimeFormat: () => ({ range: (a, b) => a + '–' + b }) },
     '../../../hooks/useAppTheme': () => ({ colors: {} }),
@@ -202,8 +228,12 @@ test('review opens one subject at a time and only displays slots in schedules th
     '../../ui/AppButton': { __esModule: true, default: 'Button', getInteractionStyle() {} },
     '../../ui/GradientBackground': 'Gradient', '../../ui/IconButton': 'IconButton',
     '../../ui/SettingsKit/SettingsGroup': 'Day', '../../ui/SettingsKit/SettingsRow': 'Class',
-    './RecognitionEditors': { ClassEditor: 'EditClass' }, './RecognitionTiming': 'Timing',
+    './RecognitionEditors': { ClassEditor: 'EditClass' }, './RecognitionTiming': Timing,
   }).default;
+}
+
+test('review opens one subject at a time and only displays slots in schedules that use them', async t => {
+  const Review = loadReview();
   const render = draft => React.createElement(Review, { draft, sources: [], scrollToTop() {} });
   const grid = make({ printedClassCount: 4, lessons: [row, { ...row, day: 1, slot: 1, weeks: [1] }] });
   let tree;
@@ -211,7 +241,8 @@ test('review opens one subject at a time and only displays slots in schedules th
   t.after(async () => act(async () => tree.unmount()));
   const press = node => act(async () => node.props.onPress());
   const subjectRows = () => tree.root.findAllByType('Pressable').filter(item => item.props.testID?.startsWith('recognized-subject-'));
-  assert.equal(subjectRows().length, 1);
+  const openClasses = () => press(tree.root.findByProps({ testID: 'recognition-classes' }));
+  assert.equal(subjectRows().length, 0);
   assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
     'В оригіналі 4 заняття, у розкладі — 3. Звірте дні й тижні.');
   await act(async () => tree.update(render(make({ printedClassCount: 4, lessons: [{ ...row, weeks: [] }] }))));
@@ -227,8 +258,11 @@ test('review opens one subject at a time and only displays slots in schedules th
   assert.ok(texts.some(text => typeof text === 'string' && text.endsWith(' · 1 посилання')));
   assert.ok(texts.includes('Не всі посилання з PDF вдалося прив’язати до занять. Звірте їх з оригіналом.'));
   await act(async () => tree.update(render(grid)));
+  await openClasses();
+  assert.equal(subjectRows().length, 1);
   assert.equal(subjectRows()[0].props.accessibilityLabel, 'Фізика, 3 заняття');
   assert.equal(tree.root.findAllByType('Class').length, 0);
+  await press(tree.root.findByProps({ label: 'Готово' }));
   await act(async () => tree.update(render(make({ slots: [], lessons: [row] }))));
   assert.ok(tree.root.findByProps({ children: 'Укажіть час занять для всіх комірок.' }));
   await act(async () => tree.update(render(make({ slots: [sample().slots[0], { number: 2, end: '10:20' }] }))));
@@ -236,6 +270,7 @@ test('review opens one subject at a time and only displays slots in schedules th
   assert.equal(tree.root.findByProps({ label: 'Переглянути розклад' }).props.disabled, true);
   await act(async () => tree.update(render(grid)));
   assert.equal(tree.root.findAllByProps({ children: 'Укажіть час початку.' }).length, 0);
+  await openClasses();
   await press(subjectRows()[0]);
   const classes = tree.root.findAllByType('Class');
   assert.equal(tree.root.findAllByType('Day').length, 2);
@@ -246,10 +281,12 @@ test('review opens one subject at a time and only displays slots in schedules th
   assert.equal(tree.root.findByType('EditClass').props.row, grid.lessons[1]);
   await press(tree.root.findAllByType('IconButton')[0]);
   await press(tree.root.findAllByType('IconButton')[0]);
+  await press(tree.root.findByProps({ label: 'Готово' }));
   await act(async () => tree.update(render(make({
     slots: [], lessons: [{ ...row, slot: null, start: '11:20', end: '12:00' }],
   }))));
   assert.equal(tree.root.findAllByProps({ testID: 'recognition-times' }).length, 0);
+  await openClasses();
   await press(subjectRows()[0]);
   assert.equal(tree.root.findByType('Class').props.label, '11:20–12:00');
 });
@@ -317,9 +354,9 @@ test('class warnings follow edits and switching to custom time keeps the recogni
   assert.ok(!warnings().includes(conflict));
   assert.equal(input('Початок (ГГ:ХХ)').value, '09:15');
   await act(async () => input('Кінець (ГГ:ХХ)').onChangeText(''));
-  assert.ok(warnings().includes('Бракує часу завершення'));
+  assert.ok(warnings().includes('Укажіть час завершення.'));
   await act(async () => input('Кінець (ГГ:ХХ)').onChangeText('10:00'));
-  assert.ok(!warnings().includes('Бракує часу завершення'));
+  assert.ok(!warnings().includes('Укажіть час завершення.'));
   await press('Готово');
   const [saved] = save.mock.calls[0].arguments;
   assert.equal(saved.slot, null);
@@ -379,6 +416,24 @@ test('parallel groups must be selected, common classes are kept, other groups st
   assert.throws(() => buildRecognizedSchedule(draft));
   draft.group = 'B';
   assert.deepEqual(buildRecognizedSchedule(draft).subjects.map(item => item.name), ['Фізика', 'Історія']);
+});
+
+test('parallel groups share inferred slots only when their times agree', () => {
+  const classes = (group, start) => ['08:30', start].map(time => ({
+    ...row, slot: null, group, subject: group, start: time,
+  }));
+  const grouped = start => make({ slots: [], lessons: [...classes('A', '10:00'), ...classes('B', start)] });
+  const draft = grouped('10:00');
+  assert.ok(inspectRecognition(draft).issues.has('group'));
+  assert.deepEqual(draft.slots.map(slot => slot.start), ['08:30', '10:00']);
+  const result = buildRecognizedSchedule(recognition.completeRecognitionTimes({ ...draft, group: 'B' }, 80));
+  assert.deepEqual(result.breaks, [10]);
+  assert.deepEqual(result.schedule[1].week1.map(item => item.slotNumber), [1, 2]);
+  assert.deepEqual(result.subjects.map(item => item.name), ['B']);
+  const different = grouped('09:30');
+  assert.deepEqual(different.slots, []);
+  assert.equal(recognition.recognitionDurationIssue({ ...different, group: 'A' }, 80), undefined);
+  assert.equal(recognition.recognitionDurationIssue({ ...different, group: 'B' }, 80), 'duration_invalid');
 });
 
 test('only the selected group supplies subject styling and receives custom end times', () => {
@@ -448,6 +503,79 @@ test('debug attestation stays within local development against the test Firebase
   assert.equal(debug('web', true, 'planitflow-dev', 'planitflow-dev.web.app'), false);
 });
 
+function androidAppCheck(t, getLimitedUseToken, initializeAppCheck = async () => ({})) {
+  const previous = global.__DEV__;
+  global.__DEV__ = false;
+  t.after(() => { global.__DEV__ = previous; });
+  return load('services/recognitionAppCheck.native.js', {
+    'expo-device': { isDevice: true },
+    'react-native': { Platform: { OS: 'android' } },
+    'expo/virtual/env': { env: { EXPO_PUBLIC_FIREBASE_PROJECT_ID: 'planit-hub' } },
+    '../config/scheduleRecognition': { recognitionDebug: false },
+    '@react-native-firebase/app': { getApp: () => ({ options: { projectId: 'planit-hub' } }) },
+    '@react-native-firebase/app-check': {
+      ReactNativeFirebaseAppCheckProvider: class {
+        configure({ android }) { assert.deepEqual(android, { provider: 'playIntegrity' }); }
+      },
+      initializeAppCheck, getLimitedUseToken,
+    },
+  });
+}
+
+test('Android shares App Check initialization but gives parallel requests separate limited-use tokens', async t => {
+  let attempts = 0, tokens = 0;
+  const { getRecognitionToken } = androidAppCheck(t, async () => ({ token: 'token-' + ++tokens }), async () => {
+    if (++attempts === 1) throw new Error('initialization failed');
+    return {};
+  });
+  await assert.rejects(getRecognitionToken(), /initialization failed/);
+  assert.deepEqual(await Promise.all([getRecognitionToken(), getRecognitionToken()]), ['token-1', 'token-2']);
+  assert.equal(attempts, 2);
+});
+
+test('Android retries a temporary Play Integrity error once, before sending the request', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0;
+  const { getRecognitionToken } = androidAppCheck(t, async () => {
+    if (++attempts === 1) throw new Error('Integrity API error (-3): Network error');
+    if (attempts === 2) return { token: 'fresh' };
+    throw new Error('java.net.SocketTimeoutException: Read timed out');
+  });
+  const pending = getRecognitionToken();
+  await new Promise(setImmediate);
+  t.mock.timers.tick(4999);
+  assert.equal(attempts, 1);
+  t.mock.timers.tick(1);
+  assert.equal(await pending, 'fresh');
+  const failed = assert.rejects(getRecognitionToken(), /SocketTimeoutException/);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(5000);
+  await failed;
+  assert.equal(attempts, 4);
+});
+
+test('Android never retries cancelled, denied or throttled attestations or accepts an empty token', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const errors = ['java.net.UnknownHostException', 'Error returned from API. code: 403', 'Integrity API error (-8)'];
+  let attempts = 0;
+  const { getRecognitionToken } = androidAppCheck(t, async () => {
+    const message = errors[attempts++];
+    if (message) throw new Error(message);
+    return { token: '' };
+  });
+  const controller = new AbortController();
+  const cancelled = assert.rejects(getRecognitionToken(controller.signal), /request_aborted/);
+  await new Promise(setImmediate);
+  controller.abort();
+  await cancelled;
+  t.mock.timers.tick(5000);
+  assert.equal(attempts, 1);
+  await assert.rejects(getRecognitionToken(), /403/);
+  await assert.rejects(getRecognitionToken(), /-8/);
+  await assert.rejects(getRecognitionToken(), /verification/);
+  assert.equal(attempts, 4);
+});
+
 test('iOS hardware uses App Attest in Dev and TestFlight without a debug fallback', async t => {
   const previous = global.__DEV__;
   t.after(() => { global.__DEV__ = previous; });
@@ -475,6 +603,87 @@ test('iOS hardware uses App Attest in Dev and TestFlight without a debug fallbac
     await assert.rejects(service.getRecognitionToken(), /rejected/);
     assert.deepEqual(configured, [{ apple: { provider: apple }, android: { provider: debug ? 'debug' : 'playIntegrity' } }]);
   }
+});
+
+function webAppCheck(t, getLimitedUseToken) {
+  const previous = global.__DEV__;
+  global.__DEV__ = false;
+  t.after(() => { global.__DEV__ = previous; });
+  return load('services/recognitionAppCheck.web.js', {
+    '../config/firebase': { app: {} },
+    '../config/scheduleRecognition': { recognitionDebug: false, recognitionSiteKey: 'site' },
+    'firebase/app-check': {
+      ReCaptchaEnterpriseProvider: class {},
+      initializeAppCheck: () => ({}), getLimitedUseToken,
+    },
+  });
+}
+
+test('web serializes the shared reCAPTCHA widget, skips cancelled requests and never shares tokens', async t => {
+  let release, calls = 0;
+  const { getRecognitionToken } = webAppCheck(t, async () => {
+    const number = ++calls;
+    if (number === 1) await new Promise(resolve => { release = resolve; });
+    return { token: 'fresh-' + number };
+  });
+  const controller = new AbortController();
+  const first = getRecognitionToken();
+  const cancelled = assert.rejects(getRecognitionToken(controller.signal), /request_aborted/);
+  const next = getRecognitionToken();
+  await new Promise(setImmediate);
+  assert.equal(calls, 1);
+  controller.abort();
+  release();
+  await cancelled;
+  assert.deepEqual(await Promise.all([first, next]), ['fresh-1', 'fresh-2']);
+  assert.equal(calls, 2);
+});
+
+test('web retries a transient exchange once, respecting cancellation and Firebase throttling', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  let failure = { code: 'appCheck/initial-throttle', customData: { httpStatus: 503 } };
+  const { getRecognitionToken } = webAppCheck(t, async () => {
+    calls++;
+    if (failure) throw Object.assign(new Error('exchange failed'), failure);
+    return { token: '  ' };
+  });
+  const failed = assert.rejects(getRecognitionToken(), /exchange failed/);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(1999);
+  assert.equal(calls, 1);
+  t.mock.timers.tick(1);
+  await failed;
+  assert.equal(calls, 2);
+
+  failure = { code: 'appCheck/fetch-network-error' };
+  const controller = new AbortController();
+  const cancelled = assert.rejects(getRecognitionToken(controller.signal), /request_aborted/);
+  await new Promise(setImmediate);
+  controller.abort();
+  await cancelled;
+  t.mock.timers.tick(2000);
+  assert.equal(calls, 3);
+  for (const [code, httpStatus] of [['initial-throttle', 403], ['initial-throttle', 429], ['throttled', 503]]) {
+    failure = { code: 'appCheck/' + code, customData: { httpStatus } };
+    await assert.rejects(getRecognitionToken(), /exchange failed/);
+  }
+  failure = null;
+  await assert.rejects(getRecognitionToken(), /verification/);
+  assert.equal(calls, 7);
+});
+
+test('a stalled web attestation cannot block later checks or deliver a late token', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let finish;
+  const { getRecognitionToken } = webAppCheck(t, () => finish
+    ? Promise.resolve({ token: 'new' }) : new Promise(resolve => { finish = resolve; }));
+  const stalled = assert.rejects(getRecognitionToken(), /verification_timeout/);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(20_000);
+  await stalled;
+  assert.equal(await getRecognitionToken(), 'new');
+  finish({ token: 'late' });
 });
 
 test('only localhost debug builds use the enrolled browser token, and each upload gets a fresh attestation', async t => {
@@ -611,6 +820,46 @@ test('the picker displays server usage, reflects charged errors and keeps on-dev
   assert.equal(tree.root.findAllByType('Checkbox').length, 0);
   assert.equal(button('send').disabled, true);
   assert.equal(button('scan_local').disabled, false);
+});
+
+test('a cloud pause shows a distinct message and clears after a successful refresh', async t => {
+  let paused = true;
+  const Component = loadPicker(true, { getRecognitionQuota: async () => {
+    if (paused) throw new Error('paused');
+    return { used: 1, limit: 3, resetAt: Date.now() + 3600000 };
+  } }, async () => sample(), { guest: false, user: { uid: 'abc' } });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const label = 'Cloud recognition is paused. Try again later or enter classes manually.';
+  assert.ok(tree.root.findByProps({ children: label }));
+  assert.equal(tree.root.findAllByProps({ children: 'Couldn’t check your limit. Try refreshing.' }).length, 0);
+  paused = false;
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Refresh AI usage' }).props.onPress());
+  assert.equal(tree.root.findAllByProps({ children: label }).length, 0);
+  assert.ok(tree.root.findByProps({ children: 'Used 1 of 3' }));
+});
+
+test('pausing after a scan was selected leaves local reading available and no stale error after resume', async t => {
+  const Component = loadPicker(true, {
+    getRecognitionQuota: async () => ({ used: 1, limit: 3, resetAt: Date.now() + 3600000 }),
+    recognizeSchedule: async () => { throw Error('paused'); },
+    releaseSource: async () => {},
+  }, async () => sample());
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const button = key => tree.root.findByProps({ label: 'recognition.' + key }).props;
+  await act(async () => button('photos').onPress());
+  await confirmAge(tree);
+  await act(async () => button('send').onPress());
+  const label = 'Cloud recognition is paused. Try again later or enter classes manually.';
+  assert.equal(tree.root.findAllByProps({ children: label }).length, 1);
+  assert.equal(button('send').disabled, true);
+  assert.equal(button('scan_local').disabled, false);
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Refresh AI usage' }).props.onPress());
+  assert.equal(tree.root.findAllByProps({ children: label }).length, 0);
+  assert.equal(button('send').disabled, false);
 });
 
 test('the picker retries failed usage reads and never queries cloud quotas in local mode', async t => {
@@ -768,6 +1017,7 @@ test('the picker sends only the current selection on explicit agreement and the 
   assert.equal(scans, 1);
   assert.equal(accepted, undefined);
   const review = tree.root.findByType('Review').props;
+  assert.equal(review.original, review.draft);
   await act(async () => review.onChange({ ...review.draft, name: 'Updated schedule' }));
   await act(async () => tree.update(render('sheet')));
   assert.equal(released.length, 0);
@@ -775,6 +1025,12 @@ test('the picker sends only the current selection on explicit agreement and the 
   await act(async () => tree.root.findByType('Review').props.onPreview());
   assert.equal(accepted.scheduleData.name, 'Updated schedule');
   assert.equal(accepted.scheduleData.subjects[0].name, 'Фізика');
+  await act(async () => tree.root.findByType('Review').props.onReset());
+  const restored = tree.root.findByType('Review').props;
+  assert.equal(restored.draft, review.original);
+  assert.equal(restored.draft.name, 'common.default_schedule');
+  assert.equal(restored.sources.length, 2);
+  assert.equal(scans, 1);
   await act(async () => tree.root.findByProps({ label: 'common.retry' }).props.onPress());
   assert.equal(button('send_again').disabled, true);
   assert.ok(button('back_review'));
@@ -843,6 +1099,43 @@ function loadSelectionService(os, mocks = {}) {
     ...mocks,
   });
 }
+
+test('recognition diagnostics preserve useful error codes without including files, credentials or raw server errors', async t => {
+  const log = [];
+  const service = loadSelectionService('android', {
+    '../utils/appLog': { recordLog: (...args) => log.push(args) },
+    '@react-native-async-storage/async-storage': { getItem: async () => 'private-installation' },
+    'expo-file-system/legacy': { readAsStringAsync: async () => 'private-data', EncodingType: {} },
+    '../config/firebase': { app: { options: { projectId: 'demo' } }, auth: { currentUser: null } },
+    './recognitionAppCheck': { getRecognitionToken: async () => 'private-token' },
+  });
+  const responses = [
+    Response.json({ quota: { used: 0, limit: 2 } }),
+    Response.json({ error: 'paused' }, { status: 503 }),
+    Response.json({ error: 'private reply' }, { status: 429 }),
+    Response.json({ draft: { name: 'private invalid draft' } }),
+    Response.json({ draft: sample() }),
+  ];
+  t.mock.method(global, 'fetch', async () => responses.shift());
+  const signal = new AbortController().signal;
+  const scan = consent => service.recognizeSchedule([{ uri: 'private-file' }], { guest: true, adult: true, consent, signal });
+  await service.getRecognitionQuota(true, signal);
+  await assert.rejects(service.getRecognitionQuota(true, signal), /paused/);
+  await assert.rejects(scan(false), /consent/);
+  await assert.rejects(scan(true), /limit/);
+  await assert.rejects(scan(true), /unavailable/);
+  await scan(true);
+  assert.deepEqual(log.map(([level, label, { durationMs, ...data }]) => {
+    assert.ok(Number.isFinite(durationMs));
+    return [level, label, data];
+  }), [
+    ['error', 'AI recognition quota failed', { stage: 'http', code: 'paused', status: 503 }],
+    ['error', 'AI recognition scan failed', { stage: 'prepare', code: 'consent' }],
+    ['error', 'AI recognition scan failed', { stage: 'http', code: 'limit', status: 429 }],
+    ['error', 'AI recognition scan failed', { stage: 'response', code: 'unavailable', status: 200 }],
+    ['info', 'AI recognition scan completed', { status: 200 }],
+  ]);
+});
 
 test('quota requests send no file or user data and keep guest and signed-in credentials separate', async t => {
   const installation = randomUUID();
@@ -959,6 +1252,86 @@ test('PDF conversion enforces the page cap before rendering and sends pixels onl
 });
 
 const { parseTimetable } = load('services/recognition/parseTimetable.js');
+
+const mondayPhoto = () => createRecognitionDraft(parseTimetable([
+  'ПОНЕДІЛОК 28.12\nЧАС | ПРЕДМЕТ | АУД.\n08:30 | Англійська мова | 216\n10:00 | Мистецтво | 312\n11:40 | Література | 213\n13:10 | Біологія | 308',
+]), 'Школа');
+
+test('one photographed day with no slot numbers becomes four editable slots with the actual breaks', () => {
+  const draft = mondayPhoto();
+  assert.equal(inspectRecognition(draft).needsDuration, true);
+  assert.equal(recognition.canPreviewRecognition(draft), false);
+  const completed = recognition.completeRecognitionTimes(draft, 80);
+  assert.equal(recognition.canPreviewRecognition(completed), true);
+  const schedule = buildRecognizedSchedule(completed);
+  assert.deepEqual(schedule.slotDurations, [80, 80, 80, 80]);
+  assert.deepEqual(schedule.breaks, [10, 20, 10]);
+  assert.equal(schedule.start_time, '08:30');
+  const monday = schedule.schedule[0].week1;
+  assert.deepEqual(monday.map(item => item.slotNumber), [1, 2, 3, 4]);
+  assert.ok(monday.every(item => item.timeMode === 'slot' && !item.startTime && !item.endTime));
+  assert.deepEqual(monday.map(item => item.room), ['216', '312', '213', '308']);
+  const { buildLessonTimes, buildDayTimeline, createScheduleTimingDraft } = load('utils/scheduleTime.js');
+  assert.deepEqual(createScheduleTimingDraft(schedule).breaks, [10, 20, 10]);
+  assert.deepEqual(buildDayTimeline(schedule, monday).filter(item => item.type !== 'lesson')
+    .map(item => [item.type, item.duration]), [['break', 10], ['break', 20], ['break', 10]]);
+  const times = start => buildLessonTimes(start, schedule.duration, schedule.breaks, monday, schedule.slotDurations);
+  assert.deepEqual(times('08:30').map(time => time.end), ['09:50', '11:20', '13:00', '14:30']);
+  assert.deepEqual(times('08:40').map(time => time.start), ['08:40', '10:10', '11:50', '13:20']);
+  assert.ok(draft.slots.every(slot => !slot.end));
+});
+
+test('complete, mixed and explicitly numbered times keep their printed intervals and gaps', () => {
+  const at = (start, end, day = 1) => ({ ...row, day, slot: null, start, end });
+  const draft = make({ slots: [], lessons: [
+    at('10:00', '10:50'), at('08:30', '09:50'), at('10:00', null, 2), at('10:20', '10:45', 3),
+  ] });
+  const schedule = buildRecognizedSchedule(draft);
+  assert.deepEqual(schedule.slotDurations, [80, 50]);
+  assert.deepEqual(schedule.breaks, [10]);
+  assert.equal(schedule.schedule[1].week2[0].slotNumber, 2);
+  assert.equal(schedule.schedule[2].week1[0].timeMode, 'custom');
+  const numbered = make({ slots: [sample().slots[0]], lessons: [
+    at('08:00', '08:45'), { ...at('09:00', null), slot: 2 }, at('09:00', null, 2),
+  ] });
+  assert.deepEqual(numbered.lessons.map(item => item.slot), [1, 2, 2]);
+  assert.deepEqual(numbered.slots[1], { number: 2, start: '09:00', end: null });
+  assert.deepEqual(buildRecognizedSchedule(recognition.completeRecognitionTimes(numbered, 80)).breaks, [15]);
+});
+
+test('the timing block comes first, shows the AI starts below the question and previews without saving', async t => {
+  const Review = loadReview(loadTiming());
+  const original = mondayPhoto();
+  const preview = t.mock.fn();
+  let tree;
+  const render = draft => React.createElement(Review, {
+    original, draft, fromAI: true, sources: [], scrollToTop() {}, onPreview: preview,
+    onChange: next => tree.update(render(next)), onReset: () => tree.update(render(original)),
+  });
+  await act(async () => { tree = create(render(original)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const press = props => act(async () => tree.root.findByProps(props).props.onPress());
+  assert.deepEqual(tree.root.findAllByType('Pressable').map(item => item.props.testID),
+    ['recognition-times', 'recognition-schedule', 'recognition-classes']);
+  assert.equal(tree.root.findAllByType('Warning').length, 1);
+  assert.equal(tree.root.findByProps({ label: 'Переглянути розклад' }).props.disabled, true);
+  await press({ testID: 'recognition-times' });
+  const lines = tree.root.findAllByType('Text').map(item => item.props.children);
+  assert.ok(lines.includes('Скільки триває заняття?'));
+  assert.ok(lines.indexOf('Розпізнано ШІ') > lines.indexOf('Скільки триває заняття?'));
+  assert.ok(lines.includes('08:30 · 10:00 · 11:40 · 13:10'));
+  assert.ok(lines.includes('ШІ може помилятися. Звірте дані з оригіналом.'));
+  await press({ label: 'Редагувати' });
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Комірка 1, Початок (ГГ:ХХ)' }).props.onChangeText('08:25'));
+  await press({ label: 'Відновити розпізнаний час' });
+  await press({ label: '80 хв' });
+  assert.equal(preview.mock.callCount(), 1);
+  assert.deepEqual(buildRecognizedSchedule(preview.mock.calls[0].arguments[0]).breaks, [10, 20, 10]);
+  assert.equal(tree.root.findAllByType('Warning').length, 0);
+  await press({ label: 'Відновити розпізнані дані' });
+  assert.ok(tree.root.findByProps({ children: 'Укажіть тривалість заняття.' }));
+  assert.equal(preview.mock.callCount(), 1);
+});
 const { recognizedSubjectStyles } = load('utils/recognizedSubjectStyle.js');
 
 test('clickable PDF labels preserve class-specific meeting URLs through conversion, review and import', async () => {

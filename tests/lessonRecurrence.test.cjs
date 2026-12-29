@@ -66,6 +66,56 @@ const batchOptions = overrides => ({
   slotNumbers: [3, 1, 3], selection: { mode: 'all' }, ...overrides,
 });
 
+test('three classes can share a time, but a fourth cannot be added even with explicit overlap', () => {
+  const base = slotSchedule();
+  const options = batchOptions({ slotNumbers: [3], conflictActions: { 3: 'overlap' } });
+  let schedule = base;
+  for (let count = 1; count <= 3; count++) {
+    schedule = recurrence.applyLessonEdit(schedule, options);
+    assert.equal(schedule.schedule[0].week1.length, count);
+    assert.equal(schedule.schedule[0].week2.length, count);
+  }
+  assert.equal(recurrence.applyLessonEdit(schedule, { ...options, preview: true }).timeFull, true);
+  assert.equal(recurrence.applyLessonEdit(schedule, options), schedule);
+  assert.equal(recurrence.applyLessonRecurrence(schedule, { ...options, conflictAction: 'overlap' }), schedule);
+  assert.equal(recurrence.applyLessonRecurrence(schedule, options), schedule);
+  assert.equal(recurrence.applyLessonEdit(schedule, { ...options, slotNumbers: [1, 3] }), schedule);
+  const replaced = recurrence.applyLessonEdit(schedule, { ...options, conflictActions: { 3: 'replace' } });
+  assert.equal(replaced.schedule[0].week1.length, 1);
+  assert.equal(replaced.schedule[0].week2.length, 1);
+});
+
+test('the limit counts simultaneous classes per week, ignoring gaps and touching endpoints', () => {
+  const schedule = slotSchedule();
+  const custom = (startTime, endTime) => ({ subjectId: 'lab', timeMode: 'custom', startTime, endTime });
+  schedule.schedule[0].week2 = [
+    custom('09:00', '10:30'), null, custom('10:10', '11:00'), custom('08:00', '10:10'),
+  ];
+  const options = batchOptions({ lesson: custom('08:30', '11:15'), conflictAction: 'overlap' });
+  const added = recurrence.applyLessonEdit(schedule, options);
+  assert.equal(added.schedule[0].week2.filter(Boolean).length, 4);
+  schedule.schedule[0].week2[2] = custom('10:09', '11:00');
+  assert.equal(recurrence.applyLessonEdit(schedule, { ...options, preview: true }).timeFull, true);
+  assert.equal(recurrence.applyLessonEdit(schedule, options), schedule);
+  const currentOnly = recurrence.applyLessonEdit(schedule, { ...options, selection: { mode: 'selected', weeks: [1] } });
+  assert.equal(currentOnly.schedule[0].week1.length, 1);
+  assert.equal(currentOnly.schedule[0].week2.filter(Boolean).length, 3);
+});
+
+test('editing class details keeps every class in a full or previously overfilled slot', () => {
+  for (const count of [3, 4]) {
+    const schedule = slotSchedule();
+    schedule.schedule[0].week1 = Array.from({ length: count }, (_, i) => ({
+      subjectId: 'lab' + i, timeMode: 'slot', slotNumber: 3,
+    }));
+    const options = batchOptions({ lessonIndex: 0, editScope: 'week', slotNumbers: [3], conflictActions: { 3: 'overlap' } });
+    assert.equal(recurrence.applyLessonEdit(schedule, { ...options, preview: true }).timeFull, false);
+    const edited = recurrence.applyLessonEdit(schedule, options);
+    assert.equal(edited.schedule[0].week1.length, count);
+    assert.equal(edited.schedule[0].week1.find(item => item.subjectId === 'math').room, '203');
+  }
+});
+
 test('remaps Tuesday task links with missing or invalid day indexes using their dates', () => {
   const schedule = slotSchedule();
   schedule.schedule[1].week1 = [{ subjectId: 'math', timeMode: 'slot', slotNumber: 2 }];

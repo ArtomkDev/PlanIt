@@ -60,10 +60,11 @@ function loadService(t, { supported = true, state = null, keyExists = true, crea
     else process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = previousProjectId;
   });
 
+  const auth = { currentUser: null };
   const mocks = {
     'react-native': { NativeModules: { RestoreCredentials: native } },
     'firebase/auth': { signInWithCustomToken: async (_auth, token) => { signIns.push(token); } },
-    '../config/firebase': { auth: {} },
+    '../config/firebase': { auth },
     '../utils/authFlags': { setManualLogin: value => manualLogins.push(value) },
     '../utils/deviceService': { getDeviceId: async () => 'installation-0001' },
   };
@@ -73,7 +74,7 @@ function loadService(t, { supported = true, state = null, keyExists = true, crea
   const original = mod.require.bind(mod);
   mod.require = name => Object.hasOwn(mocks, name) ? mocks[name] : original(name);
   mod._compile(compiled, filename);
-  return { service: mod.exports, native, events, requests, manualLogins, signIns };
+  return { service: mod.exports, auth, native, events, requests, manualLogins, signIns };
 }
 
 const user = uid => ({ uid, getIdToken: async () => `id-token-${uid}` });
@@ -175,6 +176,47 @@ test('a transferred key signs in once with a server challenge and a new-device l
   assert.deepEqual(env.signIns, ['custom-token']);
   assert.deepEqual(env.manualLogins, [true]);
   assert.equal(env.native.state, null, 'the restored session registers this installation next');
+});
+
+test('an interrupted restore state read skips the native credential probe', async t => {
+  const state = gate();
+  const env = loadService(t);
+  env.native.readState = () => state.promise;
+  const pending = env.service.restoreSignIn();
+  await new Promise(setImmediate);
+  env.auth.currentUser = user('new-owner');
+  state.resolve(null);
+  assert.equal(await pending, false);
+  assert.deepEqual(env.events, []);
+  assert.deepEqual(env.requests, []);
+});
+
+test('a delayed restore token cannot replace a newer Firebase session', async t => {
+  const token = gate();
+  const env = loadService(t, { responses: { signIn: () => token.promise } });
+  const pending = env.service.restoreSignIn();
+  await new Promise(setImmediate);
+  assert.equal(env.requests.at(-1).body.action, 'signIn');
+  env.auth.currentUser = user('new-owner');
+  token.resolve([200, { customToken: 'old-transfer' }]);
+  assert.equal(await pending, false);
+  assert.deepEqual(env.signIns, []);
+  assert.deepEqual(env.manualLogins, []);
+});
+
+test('a stale restore failure cannot reset a new login or clear the new key', async t => {
+  const token = gate();
+  const env = loadService(t, { responses: { signIn: () => token.promise } });
+  let current = true;
+  const pending = env.service.restoreSignIn(() => current);
+  await new Promise(setImmediate);
+  assert.equal(env.requests.at(-1).body.action, 'signIn');
+  current = false;
+  token.resolve([401, { error: 'restore_credential_unknown' }]);
+  assert.equal(await pending, false);
+  assert.deepEqual(env.manualLogins, []);
+  assert.equal(env.native.state, null);
+  assert.equal(env.events.includes('clear'), false);
 });
 
 test('restore checks run only on installations without local restore state', async t => {

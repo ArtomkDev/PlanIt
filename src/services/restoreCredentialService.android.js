@@ -137,8 +137,9 @@ export const clearRestoreCredential = async () => {
   });
 };
 
-const restoreSignInFromCredential = async () => {
-  if ((await readState()) !== null) return false;
+const restoreSignInFromCredential = async (isCurrentSession) => {
+  const canRestore = () => !auth.currentUser && isCurrentSession();
+  if ((await readState()) !== null || !canRestore()) return false;
 
   const hasRestoreKey = await RestoreCredentials.get(JSON.stringify({
     challenge: PROBE_CHALLENGE,
@@ -146,6 +147,7 @@ const restoreSignInFromCredential = async () => {
     allowCredentials: [],
     userVerification: 'discouraged',
   }));
+  if (!canRestore()) return false;
   if (!hasRestoreKey) {
     await writeState({});
     return false;
@@ -153,17 +155,21 @@ const restoreSignInFromCredential = async () => {
 
   try {
     const { options } = await requestRestoreCredentials({ action: 'authenticationOptions' });
+    if (!canRestore()) return false;
     const authenticationJson = await RestoreCredentials.get(JSON.stringify(options));
+    if (!canRestore()) return false;
     if (!authenticationJson) throw createRestoreCredentialError('missing-credential');
     const { customToken } = await requestRestoreCredentials({
       action: 'signIn',
       response: JSON.parse(authenticationJson),
     });
-    // A restored device is a new sign-in: notify the account and reactivate the installation.
+    if (!canRestore()) return false;
+    // A transferred key signs in on a new device and should trigger a login notification.
     setManualLogin(true);
     await signInWithCustomToken(auth, customToken);
     return true;
   } catch (error) {
+    if (!canRestore()) return false;
     setManualLogin(false);
     // Keep the key when the request fails before the server can make a decision about it.
     if ([
@@ -178,6 +184,6 @@ const restoreSignInFromCredential = async () => {
   }
 };
 
-export const restoreSignIn = () => (
-  isSupported ? runCredentialOperation(restoreSignInFromCredential) : Promise.resolve(false)
+export const restoreSignIn = (isCurrentSession = () => true) => (
+  isSupported ? runCredentialOperation(() => restoreSignInFromCredential(isCurrentSession)) : Promise.resolve(false)
 );

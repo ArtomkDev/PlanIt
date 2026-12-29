@@ -66,7 +66,7 @@ test('native releases prune unused icon weights and keep the thin winter artwork
   assert.match(render('Clock', 'web'), /['"]thin['"]/);
 });
 
-test('only the Android release omits RevenueCat’s browser adapter and retains native purchases', () => {
+test('native releases omit only RevenueCat’s browser adapter and retain native purchases', async () => {
   const { resolveRequest } = require('../metro.config.js').resolver;
   const entry = require.resolve('react-native-purchases');
   const originModulePath = path.join(path.dirname(entry), 'purchases.js');
@@ -74,11 +74,34 @@ test('only the Android release omits RevenueCat’s browser adapter and retains 
   assert.ok(fs.readFileSync(originModulePath, 'utf8').includes('require("' + adapter + '")'));
   const original = { type: 'sourceFile', filePath: entry };
   const context = { originModulePath, dev: false, resolveRequest: () => original };
-  assert.deepEqual(resolveRequest(context, adapter, 'android'), { type: 'empty' });
-  assert.equal(resolveRequest(context, 'react-native-purchases', 'android'), original);
-  assert.equal(resolveRequest({ ...context, originModulePath: entry }, adapter, 'android'), original);
-  assert.equal(resolveRequest({ ...context, dev: true }, adapter, 'android'), original);
-  for (const platform of ['ios', 'web']) assert.equal(resolveRequest(context, adapter, platform), original);
+  assert.equal(resolveRequest(context, adapter, 'web'), original);
+  for (const platform of ['android', 'ios']) {
+    assert.deepEqual(resolveRequest(context, adapter, platform), { type: 'empty' });
+    assert.equal(resolveRequest(context, 'react-native-purchases', platform), original);
+    assert.equal(resolveRequest({ ...context, originModulePath: entry }, adapter, platform), original);
+    assert.equal(resolveRequest({ ...context, dev: true }, adapter, platform), original);
+
+    const native = {
+      Platform: { OS: platform }, NativeEventEmitter: class { addListener() {} },
+      NativeModules: { RNPurchases: { isConfigured: async () => true, getAppUserID: async () => platform } },
+    };
+    function loadSdk(filename) {
+      const sdk = new Module(filename, module);
+      sdk.filename = filename;
+      const fromSdk = Module.createRequire(filename);
+      sdk.require = name => {
+        if (name === 'react-native') return native;
+        if (name === adapter) return {};
+        if (name === './utils/environment') return loadSdk(fromSdk.resolve(name));
+        return fromSdk(name);
+      };
+      sdk._compile(fs.readFileSync(filename, 'utf8'), filename);
+      return sdk.exports;
+    }
+    const purchases = loadSdk(originModulePath).default;
+    assert.equal(await purchases.isConfigured(), true);
+    assert.equal(await purchases.getAppUserID(), platform);
+  }
 });
 
 test('Metro packages the native reader only for builds that can use it', async t => {

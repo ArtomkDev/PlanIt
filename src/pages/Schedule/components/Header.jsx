@@ -20,7 +20,7 @@ import { useKeyBindings } from "../../../context/KeyBindingsContext";
 import { useNotificationDrawer } from "../../../context/NotificationDrawerContext";
 import { t } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
-import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
+import { getScheduleListLabels } from "../../../utils/scheduleDisplay";
 import {
   resolveScheduleColor,
   scheduleColorWithAlpha,
@@ -29,6 +29,7 @@ import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import useWindowClass from "../../../hooks/useWindowClass";
 import ScheduleIcon from "../../../components/ScheduleIcon";
+import { PublishedScheduleMark } from "../../../components/schedule/LiveScheduleBadge";
 import AppButton from "../../../components/ui/AppButton";
 import AppGlass, { AppGlassGroup } from "../../../components/ui/AppGlass";
 import AppToolbar from "../../../components/ui/AppToolbar";
@@ -108,7 +109,7 @@ export default function Header({
   currentDate, onTodayPress, onTitlePress, sideNavigation = false, onAddLesson, addLessonLabel = false,
   title, onPrevious, onNext, stepUnit = "week", showsToday, viewSwitch, editToggle, calendarAnchorRef,
 }) {
-  const { global: globalSettings, schedule, lang } = useScheduleData();
+  const { global: globalSettings, schedule, publishedScheduleIds, lang } = useScheduleData();
   const keyBindings = useKeyBindings();
   const { openNotifications, drawerProgress } = useNotificationDrawer();
   const navigation = useNavigation();
@@ -168,9 +169,9 @@ export default function Header({
     return value.charAt(0).toUpperCase() + value.slice(1);
   }, [currentDate, locale, title]);
 
-  const scheduleName = schedule
-    ? getScheduleDisplayName(schedule, lang, t("common.schedule", lang))
-    : t("common.schedule", lang);
+  const { buttonTitle: scheduleName, label: scheduleLabel, published } = getScheduleListLabels(
+    schedule, lang, publishedScheduleIds, t("common.schedule", lang),
+  );
   const measuredScheduleNameWidth = scheduleNameMeasurement.value === scheduleName
     ? scheduleNameMeasurement.width
     : 0;
@@ -258,7 +259,7 @@ export default function Header({
     if (notificationsLoading) return;
 
     const unreadIds = notifications
-      .filter((notification) => !notification.readAt)
+      .filter((notification) => !notification.readAt && notification.source !== "system")
       .map((notification) => notification.id);
 
     if (!didLoadNotificationsRef.current) {
@@ -386,7 +387,7 @@ export default function Header({
         >
           <ScaleTouchable
             accessibilityRole="button"
-            accessibilityLabel={`${t("schedule.header.switch_schedule", lang)}: ${scheduleName}`}
+            accessibilityLabel={`${t("schedule.header.switch_schedule", lang)}: ${scheduleLabel}`}
             accessibilityHint={t("schedule.header.long_press_hint", lang)}
             onPress={openSchedulePicker}
             onLongPress={() => openScheduleSettings()}
@@ -466,6 +467,7 @@ export default function Header({
                 )}
               </>
             )}
+            {published && <PublishedScheduleMark themeColors={themeColors} />}
           </ScaleTouchable>
 
           <View style={[styles.dateActions, isIos && styles.iosDateActions]}>

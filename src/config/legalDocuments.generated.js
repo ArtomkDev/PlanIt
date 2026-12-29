@@ -19,11 +19,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Privacy Policy",
     "summary": "Privacy at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-26",
-    "effectiveDateDisplay": "December 26, 2026",
-    "version": "2.19",
+    "effectiveDate": "2026-12-28",
+    "effectiveDateDisplay": "December 28, 2026",
+    "version": "2.20",
     "type": "privacy",
-    "effectiveDateLine": "Effective and last updated: December 26, 2026",
+    "effectiveDateLine": "Effective and last updated: December 28, 2026",
     "sourceFile": "content/legal/privacy.mdx",
     "sections": [
       {
@@ -124,6 +124,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "definition",
+            "term": "Announcements from PlanIt",
+            "text": "The app receives public announcements in all supported languages from Firebase and displays them in your chosen language, including in Guest Mode. It requests the image when you expand an announcement. Read status stays on your device and does not sync with your account. Before publication, the administrator submits the text, image descriptions and images to OpenAI through Firebase for a safety check. We do not send reader data for this check."
+          },
+          {
+            "type": "definition",
             "term": "Shared schedules",
             "text": "We store the share code, owner ID, access settings and creation time. For a copy we also store its contents and expiry date. The private record of a copy contains the owner’s name only if the owner chose to show it. Otherwise it contains a placeholder such as “Anonymous”. If the owner chooses to show their name and photo, recipients may see them even before access is approved. Otherwise we do not show them. A copy shows the author’s details as they were when it was created, while a live schedule takes them from the current profile. When you follow a schedule or ask for access, the owner can see your name, public ID, photo and any comment you add. We record your account ID, the status of your request or membership, access decisions and whether you chose to receive tasks. The owner’s app receives this record."
           },
@@ -173,7 +178,7 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "Firebase sends OpenAI your messages, the local date, the app language, up to 40 class names from the schedules you selected and descriptions of attached files. OpenAI checks the content and prepares drafts. PlanIt can group up to five messages in one request, queue it on the device and retry delivery in the background, even after you close the screen. It can make up to six delivery attempts for temporary errors, wait for your limit to reset or resend messages separately if a group fails. To cancel pending messages, remove them from the queue in the corresponding chat settings on each device. Withdrawing your 18+ confirmation pauses new deliveries on that device. It does not clear the queue or recall requests already sent. Delivery may resume if you confirm your age again. PlanIt saves and syncs changes you apply in the usual way."
+            "text": "Firebase sends OpenAI your messages, the local date, the app language, up to 40 class names from the schedules you selected and descriptions of attached files. OpenAI checks the content and prepares drafts. To understand a follow-up, PlanIt may include your preferred reply language and up to 8,000 characters of recent history from the same chat for the same schedules. This limit includes earlier messages, their dates and whether a draft was prepared or saved. It does not resend earlier attachments or your manual edits as context. PlanIt can group up to five messages in one request, queue it on the device and retry delivery in the background, even after you close the screen. It can make up to six delivery attempts for temporary errors, wait for your limit to reset or resend messages separately if a group fails. To cancel pending messages, remove them from the queue in the corresponding chat settings on each device. Withdrawing your 18+ confirmation pauses new deliveries on that device. It does not clear the queue or recall requests already sent. Delivery may resume if you confirm your age again. PlanIt saves and syncs changes you apply in the usual way."
           },
           {
             "type": "paragraph",
@@ -270,12 +275,12 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "Providing the Service and performing our contract",
-            "text": "We check your sign-in details and manage devices. We save, sync, show, import and share schedules, store attachments and settings, send the notifications you ask for and provide support. We also display prices, verify access to Orbit and handle refund requests."
+            "text": "We check your sign-in details and manage devices. We save, sync, show, import and share schedules, store attachments and settings, send the notifications you ask for, show service announcements and provide support. We also display prices, verify access to Orbit and handle refund requests."
           },
           {
             "type": "definition",
             "term": "Our legitimate interests",
-            "text": "To protect accounts, prevent abuse and handle complaints, we use device and IP data, limit the number of requests, check profile photos and keep activity logs. Diagnostics help us find faults and keep PlanIt compatible with devices. Where the law allows processing without consent, we also rely on our interest in funding the free service through ads. These interests do not replace consent where consent is required. We also process records needed to make or defend legal claims. We have no contract with people mentioned in other users’ schedules, tasks and files, such as teachers and classmates, or with visitors who only read the website. We process their data on the basis of our legitimate interest in providing the features our users ask for and in running the website securely. Each time, we take into account the rights and reasonable expectations of the people concerned."
+            "text": "To protect accounts, prevent abuse and handle complaints, we use device and IP data, limit the number of requests, check profile photos and announcements and keep activity logs. Diagnostics help us find faults and keep PlanIt compatible with devices. Where the law allows processing without consent, we also rely on our interest in funding the free service through ads. These interests do not replace consent where consent is required. We also process records needed to make or defend legal claims. We have no contract with people mentioned in other users’ schedules, tasks and files, such as teachers and classmates, or with visitors who only read the website. We process their data on the basis of our legitimate interest in providing the features our users ask for and in running the website securely. Each time, we take into account the rights and reasonable expectations of the people concerned."
           },
           {
             "type": "definition",
@@ -362,7 +367,7 @@ export const LEGAL_DOCUMENTS = {
           {
             "type": "definition",
             "term": "OpenAI, Google Cloud and protection against abuse",
-            "text": "Our Google Cloud functions in Belgium process recognition requests, assistant requests and profile photos. For recognition and the assistant, Firebase App Check uses Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. Google processes reCAPTCHA data on our behalf to protect the Service against fraud and abuse. PlanIt may check your device and remaining allowance before you submit any content. Cloud recognition uses a separate random installation ID for this check, including in Guest Mode. OpenAI receives the content described in section 2 to check it or to prepare drafts. We do not add your PlanIt sign-in details to these requests. Processing can take place outside your country, including in the United States. Under OpenAI’s rules for API data (https://developers.openai.com/api/docs/guides/your-data), the content of requests and replies is not used to train models by default, unless the API customer has separately agreed to share it."
+            "text": "Our Google Cloud functions in Belgium process recognition requests, assistant requests, profile photos and draft announcements. For recognition, the assistant and the admin panel, Firebase App Check uses Apple App Attest, Google Play Integrity or reCAPTCHA Enterprise. Google processes reCAPTCHA data on our behalf to protect the Service against fraud and abuse. PlanIt may check your device and remaining allowance before you submit any content. Cloud recognition uses a separate random installation ID for this check, including in Guest Mode. OpenAI receives the content described in section 2 to check it or to prepare drafts. We do not add your PlanIt sign-in details to these requests. Processing can take place outside your country, including in the United States. Under OpenAI’s rules for API data (https://developers.openai.com/api/docs/guides/your-data), the content of requests and replies is not used to train models by default, unless the API customer has separately agreed to share it."
           },
           {
             "type": "definition",
@@ -467,7 +472,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt can keep up to 200 recent log entries in memory until it restarts or the page reloads. Before you copy them or send them to support, check that they contain no personal data."
+            "text": "PlanIt keeps up to 200 recent log entries in memory until you restart the app or reload the page. Check for personal data before copying or sharing entries. If you sign in with a verified account, you can review up to 50 recent errors and warnings from your current session in Diagnostics. Only when you choose to send the log does PlanIt share the entries shown, including their times, along with your platform and app version."
+          },
+          {
+            "type": "paragraph",
+            "text": "We store the latest log you send in Firestore under your account. A PlanIt administrator can look it up by public ID for 24 hours to investigate the problem. You can revoke access earlier in Diagnostics. Sending a new log replaces the previous one. We delete the shared log when you revoke access or delete your account. Automatic deletion after expiry can take additional time. The administrator activity log records the lookup without the text of your entries."
           }
         ]
       },
@@ -517,7 +526,11 @@ export const LEGAL_DOCUMENTS = {
           },
           {
             "type": "bullet",
-            "text": "Administrator activity log. To detect unauthorized access and investigate abuse, we separately record the time, the action and its result, changes to access and limits, public IDs from lookups and lists viewed by the administrator and details of whoever contacted the admin panel. For these requests we record the account, session and installation IDs, sign-in method, IP address, platform, device model, versions and builds of the operating system and PlanIt and, if available, the technical details of the browser or app. The records remain after an account is deleted for as long as they are needed to protect the service and investigate incidents. They have no automatic deletion date. In the admin panel they can only be read."
+            "text": "Announcements from PlanIt. Your device keeps up to 100 announcement IDs and the times you marked them as read. New entries replace the oldest. You can also remove them by clearing app or site data. Announcements appear for 1, 7 or 30 days unless withdrawn earlier. The text may remain publicly accessible until the feed is updated or deleted. The feed expires in Firestore with the last active announcement, each image with its announcement and each reviewed draft at the end of the administrator’s session. Automatic deletion takes time."
+          },
+          {
+            "type": "bullet",
+            "text": "Administrator activity log. To detect unauthorized access and investigate abuse, we separately record the time, the action and its result, changes to access, limits and AI service status, announcement IDs, public IDs from lookups and lists viewed by the administrator and details of whoever contacted the admin panel. For these requests we record the account, session and installation IDs, sign-in method, IP address, platform, device model, versions and builds of the operating system and PlanIt and, if available, the technical details of the browser or app. The records remain after an account is deleted for as long as they are needed to protect the service and investigate incidents. They have no automatic deletion date. In the admin panel they can only be read."
           },
           {
             "type": "bullet",
@@ -1448,11 +1461,11 @@ export const LEGAL_DOCUMENTS = {
     "navigationTitle": "Cookie Policy",
     "summary": "Your choices at a glance",
     "effectiveDateLabel": "Effective and last updated:",
-    "effectiveDate": "2026-12-26",
-    "effectiveDateDisplay": "December 26, 2026",
-    "version": "1.10",
+    "effectiveDate": "2026-12-28",
+    "effectiveDateDisplay": "December 28, 2026",
+    "version": "1.11",
     "type": "cookies",
-    "effectiveDateLine": "Effective and last updated: December 26, 2026",
+    "effectiveDateLine": "Effective and last updated: December 28, 2026",
     "sourceFile": "content/legal/cookies.mdx",
     "sections": [
       {
@@ -1746,8 +1759,8 @@ export const LEGAL_DOCUMENTS = {
             "cells": [
               "planit_local_notifications_v1, planit_notification_feed_v1",
               "Local storage; web app",
-              "The notification center shows upcoming items and up to 200 items from the past seven days. PlanIt can also store the time of the last reminder update. The web app itself does not send reminders.",
-              "Updated when PlanIt recalculates reminders. Cleared when you sign out, switch accounts, clear site data or complete account cleanup on this device."
+              "The notification center shows upcoming items and up to 200 items from the past seven days. PlanIt also stores up to 100 announcement IDs and the times you marked them as read. It may store the time of the last reminder update. The web app itself does not send reminders.",
+              "Updated when PlanIt recalculates reminders or you mark announcements as read. Cleared when you sign out, switch accounts, clear site data or complete account cleanup on this device."
             ]
           },
           {
@@ -4697,12 +4710,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика конфіденційності",
     "summary": "Конфіденційність коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-26",
-    "effectiveDateDisplay": "26 грудня 2026 року",
-    "version": "2.19",
-    "translationSourceHash": "16bd03e5f66a46464065dc23589780826573200e5c988a4c96215befae976187",
+    "effectiveDate": "2026-12-28",
+    "effectiveDateDisplay": "28 грудня 2026 року",
+    "version": "2.20",
+    "translationSourceHash": "f59a198e29489a272c7e9f2687c837cfec99b061f2af44e831387ecf19c873e6",
     "type": "privacy",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 28 грудня 2026 року",
     "sourceFile": "content/legal/uk/privacy.mdx",
     "sections": [
       {
@@ -4803,6 +4816,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "definition",
+            "term": "Оголошення від PlanIt",
+            "text": "Застосунок отримує з Firebase загальнодоступні оголошення всіма мовами й показує їх вибраною мовою, зокрема в гостьовому режимі. Зображення запитується, коли ви розгортаєте оголошення. Позначки про прочитання зберігаються на пристрої й не синхронізуються з акаунтом. Перед публікацією адміністратор надсилає тексти, описи й зображення через Firebase до OpenAI для перевірки вмісту. Для цієї перевірки ми не передаємо даних читачів."
+          },
+          {
+            "type": "definition",
             "term": "Поширені розклади",
             "text": "Ми зберігаємо код поширення, ідентифікатор власника, умови доступу й час створення. Для копії також зберігаємо її вміст і строк дії. У закритому записі копії є ім’я власника, лише якщо він дозволив його показувати. Інакше там записано умовне ім’я, наприклад «Анонім». Якщо власник дозволив показувати ім’я та фото, одержувачі можуть побачити їх ще до схвалення доступу. Інакше ми їх не показуємо. Копія показує дані автора на момент створення, а розклад з оновленнями бере їх із поточного профілю. Коли ви підписуєтеся на розклад або просите доступ, власник може бачити ваше ім’я, публічний ID, фото й коментар, якщо ви його додали. Ми записуємо ваш ідентифікатор акаунта, стан запиту чи підписки, рішення щодо доступу та те, чи вибрали ви отримувати завдання. Цей запис отримує застосунок власника."
           },
@@ -4852,7 +4870,7 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "Firebase передає до OpenAI ваші повідомлення, місцеву дату, мову застосунку, до 40 назв занять із вибраних розкладів та описи вкладених файлів. OpenAI перевіряє вміст і готує чернетки. PlanIt може об’єднати до п’яти повідомлень в один запит, поставити його в чергу на пристрої й повторити надсилання у фоновому режимі, навіть якщо ви закрили екран. У разі тимчасової помилки застосунок робить до шести спроб надсилання. Якщо ліміт вичерпано, застосунок може дочекатися його поновлення. Якщо спільний запит не вдалося обробити, повідомлення можуть надійти окремо. Щоб скасувати надсилання повідомлень, які ще чекають у черзі, вилучіть їх у налаштуваннях відповідного чату на кожному пристрої. Відкликання підтвердження 18+ призупиняє подальше надсилання на цьому пристрої. Черга зберігається, а вже надіслані запити відкликати неможливо. Після повторного підтвердження віку надсилання може поновитися. PlanIt зберігає й синхронізує внесені зміни у звичайному порядку."
+            "text": "Firebase передає до OpenAI ваші повідомлення, місцеву дату, мову застосунку, до 40 назв занять із вибраних розкладів та описи вкладених файлів. OpenAI перевіряє вміст і готує чернетки. Щоб зрозуміти уточнення, PlanIt може додати до запиту вибрану мову відповіді й до 8 000 символів з історії цього чату для тих самих розкладів. У цей ліміт входять останні повідомлення, їхні дати й відомості про те, чи підготовлено або збережено чернетку. Попередні вкладення та внесені вручну зміни до такого запиту не додаються. PlanIt може об’єднати до п’яти повідомлень в один запит, поставити його в чергу на пристрої й повторити надсилання у фоновому режимі, навіть якщо ви закрили екран. У разі тимчасової помилки застосунок робить до шести спроб надсилання. Якщо ліміт вичерпано, застосунок може дочекатися його поновлення. Якщо спільний запит не вдалося обробити, повідомлення можуть надійти окремо. Щоб скасувати надсилання повідомлень, які ще чекають у черзі, вилучіть їх у налаштуваннях відповідного чату на кожному пристрої. Відкликання підтвердження 18+ призупиняє подальше надсилання на цьому пристрої. Черга зберігається, а вже надіслані запити відкликати неможливо. Після повторного підтвердження віку надсилання може поновитися. PlanIt зберігає й синхронізує внесені зміни у звичайному порядку."
           },
           {
             "type": "paragraph",
@@ -4949,12 +4967,12 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "Надання Сервісу й виконання договору",
-            "text": "Ми перевіряємо дані для входу й керуємо пристроями. Зберігаємо, синхронізуємо, показуємо, імпортуємо та поширюємо розклади, зберігаємо вкладення й налаштування, надсилаємо вибрані вами сповіщення та надаємо підтримку. Також показуємо ціни, перевіряємо доступ до Orbit і розглядаємо заявки на повернення коштів."
+            "text": "Ми перевіряємо дані для входу й керуємо пристроями. Зберігаємо, синхронізуємо, показуємо, імпортуємо та поширюємо розклади, зберігаємо вкладення й налаштування, надсилаємо вибрані вами сповіщення, показуємо оголошення про роботу PlanIt та надаємо підтримку. Також показуємо ціни, перевіряємо доступ до Orbit і розглядаємо заявки на повернення коштів."
           },
           {
             "type": "definition",
             "term": "Наші законні інтереси",
-            "text": "Щоб захищати акаунти, запобігати зловживанням і розглядати скарги, ми використовуємо дані про пристрої та IP-адреси, обмежуємо кількість запитів, перевіряємо фото профілю й ведемо журнали дій. Діагностика допомагає знаходити несправності та підтримувати сумісність із пристроями. Там, де закон дозволяє обробку без згоди, ми також спираємося на інтерес фінансувати безоплатний сервіс завдяки рекламі. Ці інтереси не замінюють згоди, коли вона обов’язкова. Крім того, ми обробляємо записи, потрібні, щоб заявляти правові вимоги або захищатися від них. З людьми, про яких ідеться в чужих розкладах, завданнях і файлах, наприклад із викладачами й одногрупниками, та з відвідувачами, які лише читають вебсайт, договору ми не маємо. Їхні дані ми обробляємо на підставі законного інтересу надавати користувачам потрібні їм функції та безпечно підтримувати вебсайт. Щоразу ми враховуємо права й обґрунтовані очікування людей, яких це стосується."
+            "text": "Щоб захищати акаунти, запобігати зловживанням і розглядати скарги, ми використовуємо дані про пристрої та IP-адреси, обмежуємо кількість запитів, перевіряємо фото профілю й оголошення та ведемо журнали дій. Діагностика допомагає знаходити несправності та підтримувати сумісність із пристроями. Там, де закон дозволяє обробку без згоди, ми також спираємося на інтерес фінансувати безоплатний сервіс завдяки рекламі. Ці інтереси не замінюють згоди, коли вона обов’язкова. Крім того, ми обробляємо записи, потрібні, щоб заявляти правові вимоги або захищатися від них. З людьми, про яких ідеться в чужих розкладах, завданнях і файлах, наприклад із викладачами й одногрупниками, та з відвідувачами, які лише читають вебсайт, договору ми не маємо. Їхні дані ми обробляємо на підставі законного інтересу надавати користувачам потрібні їм функції та безпечно підтримувати вебсайт. Щоразу ми враховуємо права й обґрунтовані очікування людей, яких це стосується."
           },
           {
             "type": "definition",
@@ -5041,7 +5059,7 @@ export const LEGAL_DOCUMENTS_UK = {
           {
             "type": "definition",
             "term": "OpenAI, Google Cloud і захист від зловживань",
-            "text": "Наші серверні функції Google Cloud у Бельгії обробляють запити на розпізнавання, запити до помічника й фото профілю. Для розпізнавання та помічника Firebase App Check використовує Apple App Attest, Google Play Integrity або reCAPTCHA Enterprise. Дані reCAPTCHA Google обробляє за нашим дорученням, щоб захищати Сервіс від шахрайства й зловживань. PlanIt може перевірити пристрій і залишок ліміту ще до надсилання вмісту. Для цієї перевірки хмарне розпізнавання використовує окремий випадковий ідентифікатор інсталяції, зокрема й у гостьовому режимі. OpenAI отримує описаний у розділі 2 вміст, щоб перевірити його або підготувати чернетки. Ваших даних для входу в PlanIt ми до цих запитів не додаємо. Обробка можлива за межами вашої країни, зокрема у США. За правилами OpenAI для даних API (https://developers.openai.com/api/docs/guides/your-data) вміст запитів і відповідей за замовчуванням не використовується для навчання моделей, якщо клієнт API окремо не погодився його надавати."
+            "text": "Наші серверні функції Google Cloud у Бельгії обробляють запити на розпізнавання, запити до помічника, фото профілю й чернетки оголошень. Для розпізнавання, помічника й панелі адміністратора Firebase App Check використовує Apple App Attest, Google Play Integrity або reCAPTCHA Enterprise. Дані reCAPTCHA Google обробляє за нашим дорученням, щоб захищати Сервіс від шахрайства й зловживань. PlanIt може перевірити пристрій і залишок ліміту ще до надсилання вмісту. Для цієї перевірки хмарне розпізнавання використовує окремий випадковий ідентифікатор інсталяції, зокрема й у гостьовому режимі. OpenAI отримує описаний у розділі 2 вміст, щоб перевірити його або підготувати чернетки. Ваших даних для входу в PlanIt ми до цих запитів не додаємо. Обробка можлива за межами вашої країни, зокрема у США. За правилами OpenAI для даних API (https://developers.openai.com/api/docs/guides/your-data) вміст запитів і відповідей за замовчуванням не використовується для навчання моделей, якщо клієнт API окремо не погодився його надавати."
           },
           {
             "type": "definition",
@@ -5146,7 +5164,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "paragraph",
-            "text": "PlanIt може зберігати в пам’яті до 200 останніх записів журналу, доки застосунок не перезапуститься або сторінка не оновиться. Перш ніж копіювати їх чи надсилати підтримці, перевірте, чи немає там персональних даних."
+            "text": "PlanIt зберігає в пам’яті до 200 останніх записів журналу до перезапуску застосунку або оновлення сторінки. Перш ніж копіювати записи чи ділитися ними, перевірте, чи немає в них персональних даних. Після входу в підтверджений акаунт у розділі «Діагностика» можна переглянути до 50 останніх помилок і попереджень поточного сеансу. Лише коли ви натиснете «Надіслати журнал підтримці», PlanIt передасть показані записи з часом подій, назву платформи й версію застосунку."
+          },
+          {
+            "type": "paragraph",
+            "text": "Останній надісланий журнал ми зберігаємо у Firestore і пов’язуємо з вашим акаунтом. Щоб з’ясувати причину проблеми, адміністратор PlanIt може переглядати його за публічним ID протягом 24 годин. У розділі «Діагностика» ви можете відкликати доступ раніше. Новий журнал замінює попередній. Ми видаляємо надісланий журнал, коли ви відкликаєте доступ або видаляєте акаунт. Автоматичне видалення після завершення строку доступу може тривати довше. У журналі дій адміністратора ми фіксуємо запит без тексту ваших записів."
           }
         ]
       },
@@ -5196,7 +5218,11 @@ export const LEGAL_DOCUMENTS_UK = {
           },
           {
             "type": "bullet",
-            "text": "Журнал дій адміністратора. Щоб виявляти несанкціонований доступ і розслідувати зловживання, ми окремо записуємо час, дію та її результат, зміни доступу й лімітів, публічні ID в результатах пошуку та переглянутих адміністратором списках, а також дані того, хто звернувся до панелі адміністратора. Для таких запитів ми фіксуємо ідентифікатори акаунта, сеансу й інсталяції, спосіб входу, IP-адресу, платформу, модель пристрою, версії та збірки операційної системи й PlanIt, а також технічні дані браузера чи застосунку, якщо вони доступні. Після видалення акаунта ці записи залишаються, доки потрібні для захисту Сервісу й розслідування інцидентів. Дати автоматичного видалення для них немає. У панелі адміністратора їх можна лише переглядати."
+            "text": "Оголошення від PlanIt. На пристрої зберігаються ID й час прочитання до 100 оголошень. Нові позначки замінюють найстаріші. Їх також можна видалити, очистивши дані застосунку чи сайту. Оголошення показуються 1, 7 або 30 днів, якщо їх не відкликали раніше. Текст може залишатися загальнодоступним до оновлення або видалення стрічки. Строк зберігання стрічки у Firestore спливає разом з останнім активним оголошенням, зображення — разом із відповідним оголошенням, а перевіреної чернетки — наприкінці сеансу адміністратора. Автоматичне видалення відбувається із затримкою."
+          },
+          {
+            "type": "bullet",
+            "text": "Журнал дій адміністратора. Щоб виявляти несанкціонований доступ і розслідувати зловживання, ми окремо записуємо час, дію та її результат, зміни доступу, лімітів і стану сервісів ШІ, ID оголошень, публічні ID в результатах пошуку та переглянутих адміністратором списках, а також дані того, хто звернувся до панелі адміністратора. Для таких запитів ми фіксуємо ідентифікатори акаунта, сеансу й інсталяції, спосіб входу, IP-адресу, платформу, модель пристрою, версії та збірки операційної системи й PlanIt, а також технічні дані браузера чи застосунку, якщо вони доступні. Після видалення акаунта ці записи залишаються, доки потрібні для захисту Сервісу й розслідування інцидентів. Дати автоматичного видалення для них немає. У панелі адміністратора їх можна лише переглядати."
           },
           {
             "type": "bullet",
@@ -6128,12 +6154,12 @@ export const LEGAL_DOCUMENTS_UK = {
     "navigationTitle": "Політика cookie",
     "summary": "Ваш вибір коротко",
     "effectiveDateLabel": "Дата набрання чинності та останнього оновлення:",
-    "effectiveDate": "2026-12-26",
-    "effectiveDateDisplay": "26 грудня 2026 року",
-    "version": "1.10",
-    "translationSourceHash": "1cc258fe9440fc228292b94d3b178832ba963150ebc7882ad85a7a7b8970436e",
+    "effectiveDate": "2026-12-28",
+    "effectiveDateDisplay": "28 грудня 2026 року",
+    "version": "1.11",
+    "translationSourceHash": "f8871f8c4b986a9d455f9c3b8bac44f8119d9ebd64ca91e2193b600c73451232",
     "type": "cookies",
-    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 26 грудня 2026 року",
+    "effectiveDateLine": "Дата набрання чинності та останнього оновлення: 28 грудня 2026 року",
     "sourceFile": "content/legal/uk/cookies.mdx",
     "sections": [
       {
@@ -6427,8 +6453,8 @@ export const LEGAL_DOCUMENTS_UK = {
             "cells": [
               "planit_local_notifications_v1, planit_notification_feed_v1",
               "Локальне сховище; вебверсія",
-              "Центр сповіщень показує майбутні події й до 200 подій за останні сім днів. PlanIt також може зберігати час останнього оновлення нагадувань. Сама вебверсія нагадувань не надсилає.",
-              "Записи оновлюються під час перерахунку нагадувань. Вони видаляються після виходу з акаунта, зміни акаунта, очищення даних сайту чи завершення очищення даних акаунта на цьому пристрої."
+              "Центр сповіщень показує майбутні події й до 200 подій за останні сім днів. PlanIt також зберігає ID й час прочитання до 100 оголошень і може зберігати час останнього оновлення нагадувань. Сама вебверсія нагадувань не надсилає.",
+              "Записи оновлюються під час перерахунку нагадувань і коли ви позначаєте оголошення як прочитані. Вони видаляються після виходу з акаунта, зміни акаунта, очищення даних сайту чи завершення очищення даних акаунта на цьому пристрої."
             ]
           },
           {

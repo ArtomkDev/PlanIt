@@ -138,7 +138,9 @@ test('old keys cannot read after a later login, expiry, revocation or account de
 test('ActivityKit registrations require the current session, validate tokens and enqueue no personal data', async () => {
   const h = harness();
   const live = { enabled: true, startToken: 'ab'.repeat(32), sandbox: false, inputToken: true, lang: 'uk',
-    is24Hour: true, zone: 'Europe/Kyiv', scheduleId: 'college' };
+    is24Hour: true, zone: 'Europe/Kyiv', scheduleId: 'college',
+    current: { id: 'cd'.repeat(32), activityId: 'ef'.repeat(32), token: '12'.repeat(32),
+      startedAt: 1800000000000, start: 1800003600000, end: 1800004200000 } };
   const send = patch => h.request({ action: 'live', live: { ...live, ...patch } });
   assert.equal((await send()).code, 401);
   await h.register();

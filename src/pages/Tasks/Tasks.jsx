@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../config/storeEdition.cjs';
 import React, { useCallback, useDeferredValue, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -552,7 +553,7 @@ const TaskCard = React.memo(function TaskCard({
     task.estimatedMinutes > 0 && formatDurationLabel(task.estimatedMinutes, lang),
     Array.isArray(task.subtasks) && task.subtasks.length && `${task.subtasks.filter(step => step?.completed).length}/${task.subtasks.length}`,
     task.category,
-    ...(Array.isArray(task.tags) ? task.tags.map(tag => `#${tag}`) : []),
+    ...(orbitEnabled && Array.isArray(task.tags) ? task.tags.map(tag => `#${tag}`) : []),
   ].filter(Boolean).join(" · ");
   const SubjectIcon = getIconComponent(subject?.icon);
   const CompletedSubjectIcon = SubjectIcon || ClipboardText;
@@ -1384,14 +1385,14 @@ export default function Tasks({ route, navigation }) {
         .map(step => (step.completed ? '✓ ' : '– ') + step.title)].join('\n') });
       return;
     }
-    if (editorVisible && editingEntry?.task?.id !== entry.task.id
+    if (editorVisible && (editingEntry?.scheduleId !== entry.scheduleId || editingEntry?.task?.id !== entry.task.id)
       && taskLeaveGuard.current && !(await taskLeaveGuard.current())) return;
     if (sideNavigation && typeof document !== "undefined") editorOpener.current = document.activeElement;
     setEditingEntry({ ...entry, sourceSchedule: scheduleByIdRef.current.get(entry.scheduleId) });
     setDraftTask(null);
     setDraftScheduleId(null);
     setEditorVisible(true);
-  }, [dialog, editingEntry?.task?.id, editorVisible, sideNavigation]);
+  }, [dialog, editingEntry?.scheduleId, editingEntry?.task?.id, editorVisible, sideNavigation]);
 
   const clearEditor = useCallback(() => {
     setEditingEntry(null);
@@ -1420,7 +1421,7 @@ export default function Tasks({ route, navigation }) {
     const targetSchedule = scheduleById.get(targetScheduleId);
     if (canOpen && targetSchedule?.id) {
       const lessonRef = normalizeLessonRef(createTaskIntent.lessonRef, targetSchedule.id);
-      setSelectedSchedules([targetSchedule.id]);
+      if (!targetSchedule.liveCode) setSelectedSchedules([targetSchedule.id]);
       setDraftScheduleId(targetSchedule.id);
       setDraftTask({
         subjectId: createTaskIntent.subjectId || null,

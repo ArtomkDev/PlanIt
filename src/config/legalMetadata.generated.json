@@ -1,7 +1,7 @@
 {
   "privacy": {
     "slug": "privacy",
-    "version": "2.19"
+    "version": "2.20"
   },
   "terms": {
     "slug": "terms",
@@ -9,7 +9,7 @@
   },
   "cookies": {
     "slug": "cookies",
-    "version": "1.10"
+    "version": "1.11"
   },
   "delete": {
     "slug": "delete",

@@ -1,9 +1,10 @@
 import {
-  buildLessonTimes, buildScheduleSlots, calculateScheduleWeek, createDateAtTime,
-  getLessonSubjectId, getScheduleDayIndex, getScheduleDayLessons,
-  normalizeScheduleDate, normalizeScheduleRepeat,
+  buildLessonTimes, buildScheduleSlots, calculateScheduleWeek, formatLocalDateKey, getInitialScheduleDate,
+  getLessonSubjectId, getLessonTimeRange, getScheduleDayIndex, getScheduleDayLessons,
+  normalizeScheduleDate, scheduleDayAtOffset,
 } from '../../utils/scheduleTime';
 import { buildScheduleExport } from '../../utils/scheduleExport';
+import { hasScheduleDataChanged } from '../../utils/scheduleDataFingerprint';
 
 const dayLessonTimes = (schedule, date) => {
   const lessons = getScheduleDayLessons(schedule, date);
@@ -11,11 +12,8 @@ const dayLessonTimes = (schedule, date) => {
     schedule?.breaks || [], lessons, schedule?.slotDurations);
   return lessons.flatMap((lesson, index) => {
     if (!getLessonSubjectId(lesson) && lesson?.subjectDeleted !== true) return [];
-    const start = createDateAtTime(date, times[index]?.start);
-    const end = createDateAtTime(date, times[index]?.end);
-    if (!start || !end) return [];
-    if (end < start) end.setDate(end.getDate() + 1);
-    return [{ start, end }];
+    const { start, end } = getLessonTimeRange(date, times[index]);
+    return start && end > start ? [{ start, end }] : [];
   });
 };
 
@@ -23,11 +21,7 @@ const selectDate = (schedule, date) => ({ week: String(calculateScheduleWeek(sch
 
 const daysFromToday = (now, start, count) => {
   const today = normalizeScheduleDate(now);
-  return Array.from({ length: count }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() + start + index);
-    return date;
-  });
+  return Array.from({ length: count }, (_, index) => scheduleDayAtOffset(today, start + index));
 };
 
 const hasUnfinishedLesson = (schedule, date, now) => dayLessonTimes(schedule, date).some(({ end }) => end > now);
@@ -50,24 +44,28 @@ export const getSharedSchedulePreviewSelection = (schedule, now = new Date()) =>
   return selectDate(schedule, nextWeek.find(date => dayLessonTimes(schedule, date).length) || nextWeek[0]);
 };
 
-// The class in progress and the next one at any distance, as lesson objects of the export document so the
-// preview can mark exactly those cards. Yesterday is included for a class that runs past midnight, and the
-// search reaches the same weekday of the next cycle when today's classes have ended.
+// A numbered week shows the regular grid. A one-time day can still contain unchanged copies of its cards.
 export const getSharedSchedulePreviewLiveLessons = (schedule, document, now = new Date()) => {
   let current = null;
-  for (const date of daysFromToday(now, -1, normalizeScheduleRepeat(schedule?.repeat) * 7 + 2)) {
+  for (const offset of [-1, 0, 1]) {
+    const candidate = scheduleDayAtOffset(now, offset);
+    const date = offset === 1 ? getInitialScheduleDate(schedule, candidate) : candidate;
     const { week, day } = selectDate(schedule, date);
-    const lessons = document.weeks.find(item => String(item.number) === week)?.days.find(item => item.index === day)?.lessons || [];
-    const timed = lessons.flatMap(lesson => {
-      const start = createDateAtTime(date, lesson.start);
-      const end = createDateAtTime(date, lesson.end);
-      if (!start || !end) return [];
-      if (end <= start) end.setDate(end.getDate() + 1);
-      return [{ week, day, date, lesson, start, end }];
-    }).sort((left, right) => left.start - right.start);
-    if (!current) current = timed.find(item => item.start <= now && item.end > now) || null;
-    const next = timed.find(item => item.start > now);
-    if (next) return { current, next };
+    const regular = document.weeks.find(item => String(item.number) === week)?.days.find(item => item.index === day)?.lessons || [];
+    const lessons = document.oneTimeDays.get(formatLocalDateKey(date)) ?? regular;
+    // Exported classes are already in start-time order.
+    for (const lesson of lessons) {
+      const { start, end } = getLessonTimeRange(date, lesson);
+      if (!start || !end || end <= start || end <= now || (current && start <= now)) continue;
+      let card = lesson;
+      if (lessons !== regular) {
+        const matches = regular.filter(item => item.start === lesson.start && !hasScheduleDataChanged(item, lesson));
+        card = matches.length === 1 ? matches[0] : null;
+      }
+      const item = { week, day, date, lesson: card || lesson, hasCard: !!card, start, end };
+      if (start > now) return { current, next: item };
+      current = item;
+    }
   }
   return { current, next: null };
 };
@@ -86,11 +84,9 @@ export const getSharedSchedulePreviewPageWidth = (schedule) => {
   return PAGE_WIDTH + Math.max(0, columns - FIVE_DAY_COLUMNS) * EXTRA_COLUMN_WIDTH;
 };
 
-export const getSharedSchedulePreviewRefreshAt =(schedule, now = new Date()) => {
-  const tomorrow = normalizeScheduleDate(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const previous = normalizeScheduleDate(now);
-  previous.setDate(previous.getDate() - 1);
+export const getSharedSchedulePreviewRefreshAt = (schedule, now = new Date()) => {
+  const tomorrow = scheduleDayAtOffset(now, 1);
+  const previous = scheduleDayAtOffset(now, -1);
   const ends = [...dayLessonTimes(schedule, previous), ...dayLessonTimes(schedule, now)]
     .map(({ end }) => end.getTime()).filter(end => end > now.getTime());
   return Math.min(tomorrow.getTime(), ...ends);

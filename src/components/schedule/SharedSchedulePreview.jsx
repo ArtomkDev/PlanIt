@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { ArrowClockwise, ArrowRight, CalendarBlank, CalendarCheck, CaretDown, CaretUp, Clock } from 'phosphor-react-native';
+import { ArrowClockwise, ArrowRight, CalendarBlank, CalendarCheck, CaretDown, CaretUp, Clock, MapPin } from 'phosphor-react-native';
 import { buildScheduleExport } from '../../utils/scheduleExport';
 import { useTimeFormat } from '../../context/TimeFormatContext';
 import { getLocale, t } from '../../utils/i18n';
@@ -25,7 +25,7 @@ const formatDuration = (milliseconds, lang) => {
 // live: { kind: 'current', label, progress } for the class in progress, { kind: 'next', label } for the next one.
 // In the grid a card fills the time its class takes and reports the height its text needs, so the grid makes room for it.
 // narrow: the card stands beside another class of the same time and has only a part of the column.
-function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, narrow = false, onContentHeight, live = null }) {
+function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, narrow = false, onContentHeight, live = null, draft = false }) {
   const [expanded, setExpanded] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const Caret = expanded ? CaretUp : CaretDown;
@@ -36,24 +36,33 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, narr
     try { await Linking.openURL(url); } catch { setLinkError(true); }
   };
   const numberLabel = lesson.number ? t('share.preview_slot', lang, { number: lesson.number }) : t('share.preview_custom_time', lang);
+  const meta = [lesson.type, !draft && lesson.location].filter(Boolean).join(' · ');
   return <View style={[styles.lesson, fill && styles.gridLesson, { backgroundColor: themeColors.backgroundColor2,
     borderColor: current ? themeColors.accentColor : themeColors.borderColor }]}>
     <View onLayout={onContentHeight && (event => onContentHeight(Math.ceil(event.nativeEvent.layout.height) + 2 * CARD_BORDER))}>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={(live ? live.label + ', ' : '') + numberLabel + ', ' + lesson.time + ', ' + lesson.title}
-      accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} disabled={!hasDetails} style={[styles.lessonHead, narrow && styles.narrowHead]}>
-      <View style={[styles.lessonText, narrow && styles.narrowText]}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[live?.label, numberLabel, lesson.time, lesson.title,
+      draft && lesson.location, draft && lesson.type].filter(Boolean).join(', ')}
+      accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} disabled={!hasDetails} style={[styles.lessonHead, narrow && styles.narrowHead, draft && styles.draftHead]}>
+      {draft && !!lesson.number && <View style={[styles.draftNumber, { backgroundColor: themeColors.accentSoft }]}>
+        <Text style={[styles.subject, { color: themeColors.accentTextColor }]}>{lesson.number}</Text>
+      </View>}
+      <View style={[styles.lessonText, narrow && styles.narrowText, draft && styles.draftText]}>
         {!!live && <View style={[styles.liveBadge, current ? { backgroundColor: themeColors.accentColor }
           : { borderWidth: 1, borderColor: themeColors.borderColor }]}>
           {current && <View style={[styles.liveDot, { backgroundColor: themeColors.textOnAccent }]} />}
           <Text numberOfLines={1} style={[styles.liveBadgeText, { color: current ? themeColors.textOnAccent : themeColors.textColor2 }]}>{live.label}</Text>
         </View>}
         {showTime && <View style={styles.lessonTiming}>
-          <Text style={[styles.slotNumber, { color: themeColors.textColor2 }]}>{numberLabel}</Text>
+          {(!draft || !lesson.number) && <Text style={[styles.slotNumber, { color: themeColors.textColor2 }]}>{numberLabel}</Text>}
           <Text style={[styles.time, { color: themeColors.accentTextColor }]}>{lesson.time}</Text>
+          {draft && !!lesson.location && <View style={styles.draftLocation}>
+            <MapPin size={14} color={themeColors.textColor2} weight="fill" />
+            <Text style={[styles.meta, { color: themeColors.textColor2, flexShrink: 1 }]}>{lesson.location}</Text>
+          </View>}
         </View>}
         {!showTime && !lesson.number && <Text style={[styles.time, narrow && styles.narrowMeta, { color: themeColors.accentTextColor }]}>{lesson.time}</Text>}
         <Text style={[styles.subject, narrow && styles.narrowSubject, { color: themeColors.textColor }]}>{lesson.title}</Text>
-        {!!(lesson.type || lesson.location) && <Text style={[styles.meta, narrow && styles.narrowMeta, { color: themeColors.textColor2 }]}>{[lesson.type, lesson.location].filter(Boolean).join(' · ')}</Text>}
+        {!!meta && <Text style={[styles.meta, narrow && styles.narrowMeta, { color: themeColors.textColor2 }]}>{meta}</Text>}
       </View>
       {hasDetails && <Caret size={narrow ? 14 : 18} color={themeColors.textColor2} />}
     </TouchableOpacity>
@@ -75,7 +84,7 @@ function Lesson({ lesson, themeColors, lang, showTime = true, fill = false, narr
 }
 
 // The live line of the controls panel: the class in progress, the next one today, or the nearest one later.
-function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) {
+function LiveStatus({ live, now, multiWeek, onOpen, themeColors, lang }) {
   const clock = useTimeFormat();
   const { current, next } = live;
   const target = current || next;
@@ -89,9 +98,9 @@ function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) 
   const then = current && next && next.date.toDateString() === current.date.toDateString()
     && t('share.live_then', lang, { title: next.lesson.title, time: clock.time(next.lesson.start) });
   const progress = current ? Math.min(1, Math.max(0, (now - current.start) / (current.end - current.start))) : 0;
-  const Container = shown ? View : TouchableOpacity;
+  const Container = onOpen ? TouchableOpacity : View;
   const SubjectIcon = getIconComponent(target.lesson.icon);
-  return <Container {...(shown ? {} : { accessibilityRole: 'button', accessibilityHint: t('share.preview_next_lesson_open', lang), onPress: onOpen })}
+  return <Container {...(onOpen && { accessibilityRole: 'button', accessibilityHint: t('share.preview_next_lesson_open', lang), onPress: onOpen })}
     accessibilityLabel={[label, target.lesson.title, meta, then].filter(Boolean).join(', ')}
     style={[styles.liveStatus, { borderColor: themeColors.borderColor }]}>
     {/* One subject icon, as in the lesson viewer; the dot in the corner marks a class in progress. */}
@@ -111,7 +120,7 @@ function LiveStatus({ live, now, multiWeek, shown, onOpen, themeColors, lang }) 
       </View>}
       {!!then && <Text style={[styles.liveMeta, { color: themeColors.textColor2 }]}>{then}</Text>}
     </View>
-    {!shown && <ArrowRight size={18} weight="bold" color={themeColors.accentTextColor} />}
+    {!!onOpen && <ArrowRight size={18} weight="bold" color={themeColors.accentTextColor} />}
   </Container>;
 }
 
@@ -132,11 +141,15 @@ function WeekNumber({ week, selected, empty, onPress, themeColors, lang }) {
   </Pressable>;
 }
 
-export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
+export default function SharedSchedulePreview({ schedule, lang, themeColors, draft = false }) {
   const clock = useTimeFormat();
   const document = useMemo(() => buildScheduleExport(schedule, lang, { shareNotes: true, is24Hour: clock.is24Hour }), [schedule, lang, clock]);
-  const [selection, setSelection] = useState(() => getSharedSchedulePreviewSelection(schedule));
-  const [automatic, setAutomatic] = useState(true);
+  const [selection, setSelection] = useState(() => {
+    if (!draft) return getSharedSchedulePreviewSelection(schedule);
+    const first = document.weeks.find(week => week.days.some(day => day.lessons.length)) || document.weeks[0];
+    return { week: String(first.number), day: first.days.find(day => day.lessons.length)?.index, date: new Date() };
+  });
+  const [automatic, setAutomatic] = useState(!draft);
   const [now, setNow] = useState(() => new Date());
   const [width, setWidth] = useState(0);
   const dayScroll = useRef(null);
@@ -156,11 +169,11 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
   const mobileRows = useMemo(() => getSharedSchedulePreviewRows(schedule, { days: day ? [day] : [] }), [schedule, day]);
   const hasLessons = document.weeks.some(item => item.days.some(value => value.lessons.length));
   const weekEmpty = !week.days.some(value => value.lessons.length);
-  const live = useMemo(() => getSharedSchedulePreviewLiveLessons(schedule, document, now), [schedule, document, now]);
+  const live = useMemo(() => draft ? {} : getSharedSchedulePreviewLiveLessons(schedule, document, now), [draft, schedule, document, now]);
   const liveTarget = live.current || live.next;
-  const liveTargetShown = !!liveTarget && liveTarget.week === String(week.number) && (wide || liveTarget.day === day?.index);
+  const canOpenLiveTarget = liveTarget?.hasCard && (liveTarget.week !== String(week.number) || (!wide && liveTarget.day !== day?.index));
   const today = { week: String(calculateScheduleWeek(schedule, now)), day: getScheduleDayIndex(now) };
-  const isToday = item => today.week === String(week.number) && today.day === item.index;
+  const isToday = item => !draft && today.week === String(week.number) && today.day === item.index;
   const liveOf = lesson => {
     if (live.current?.lesson === lesson) return { kind: 'current', progress: (now - live.current.start) / (live.current.end - live.current.start),
       label: t('share.live_now', lang) + ' · ' + t('share.live_left', lang, { time: formatDuration(live.current.end - now, lang) }) };
@@ -172,6 +185,7 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
   // Re-evaluated when a class ends, at midnight and on return to the app, also while browsing manually,
   // so the next-class hint stays current.
   useEffect(() => {
+    if (draft) return;
     let timer;
     let active = true;
     const update = () => {
@@ -184,7 +198,7 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     update();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') update(); });
     return () => { active = false; clearTimeout(timer); subscription.remove(); };
-  }, [schedule]);
+  }, [schedule, draft]);
 
   // Minutes left and the progress bar move while a class runs or the next one starts within a day.
   const ticking = !!live.current || (!!live.next && live.next.start - now < 86400000);
@@ -202,7 +216,11 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     if (!wide && day) dayScroll.current?.scrollTo?.({ x: Math.max(0, (dayPositions.current[day.index] || 0) - 8), animated: false });
   }, [day?.index, wide, week.number]);
 
-  const chooseWeek = value => { setAutomatic(false); setSelection(previous => ({ ...previous, week: value })); };
+  const chooseWeek = next => {
+    setAutomatic(false);
+    const firstDay = draft && next.days.find(item => item.lessons.length);
+    setSelection(previous => ({ ...previous, week: String(next.number), day: firstDay ? firstDay.index : previous.day }));
+  };
   const chooseDay = value => { setAutomatic(false); setSelection(previous => ({ ...previous, day: value })); };
 
   const openLiveTarget = () => {
@@ -222,26 +240,26 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
     <Text accessibilityRole="header" style={[styles.emptyTitle, { color: themeColors.textColor }]}>
       {hasLessons && multiWeek ? t('share.preview_week_no_lessons', lang, { week: week.number }) : document.empty}</Text>
     {hasLessons && multiWeek && <Text style={[styles.emptyHint, { color: themeColors.textColor2 }]}>{t('share.preview_week_empty_hint', lang)}</Text>}
-    {hasLessons && !!liveTarget && <AppButton variant="ghost" icon={ArrowRight} iconPosition="end" themeColors={themeColors}
+    {hasLessons && canOpenLiveTarget && <AppButton variant="ghost" icon={ArrowRight} iconPosition="end" themeColors={themeColors}
       label={t(live.current ? 'share.live_go_current' : 'share.live_go_next', lang)} onPress={openLiveTarget} style={styles.emptyAction} />}
   </View>;
 
   return <View style={styles.container} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-    <View style={[styles.controls, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+    {(!draft || multiWeek) && <View style={[styles.controls, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
       <View style={styles.controlsHeader}>
         <Text style={[styles.controlsLabel, { color: themeColors.textColor2 }]}>{t(multiWeek ? 'share.preview_week_picker' : 'share.preview_day_picker', lang)}</Text>
-        {autoButton}
+        {!draft && autoButton}
       </View>
       {/* Numbers wrap, so every week of a cycle of up to 12 weeks stays visible and reachable. */}
       {multiWeek && <View style={styles.weekNumbers}>
         {document.weeks.map(item => <WeekNumber key={item.number} week={item} selected={item.number === week.number}
-          empty={!item.days.some(value => value.lessons.length)} onPress={() => chooseWeek(String(item.number))}
+          empty={!item.days.some(value => value.lessons.length)} onPress={() => chooseWeek(item)}
           themeColors={themeColors} lang={lang} />)}
       </View>}
-      <LiveStatus live={live} now={now} multiWeek={multiWeek} shown={liveTargetShown} onOpen={openLiveTarget} themeColors={themeColors} lang={lang} />
-    </View>
+      {!draft && <LiveStatus live={live} now={now} multiWeek={multiWeek} onOpen={canOpenLiveTarget ? openLiveTarget : undefined} themeColors={themeColors} lang={lang} />}
+    </View>}
     {emptyState}
-    {!emptyState && !wide && <ScrollView ref={dayScroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayTabs}>
+    {!emptyState && !wide && (!draft || week.days.length > 1) && <ScrollView ref={dayScroll} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayTabs}>
       {week.days.map(item => {
         const selected = item.index === day.index;
         return <TouchableOpacity key={item.index} accessibilityRole="button" accessibilityState={{ selected }} aria-selected={selected}
@@ -262,15 +280,20 @@ export default function SharedSchedulePreview({ schedule, lang, themeColors }) {
         return item && <Lesson lesson={item} showTime={false} fill narrow={narrow} onContentHeight={onContentHeight} live={liveOf(item)} themeColors={themeColors} lang={lang} />;
       }} />
     ) : day && <View style={styles.mobileDay}>
-      <View style={styles.dayHeader}>
+      {(!draft || week.days.length === 1) && <View style={styles.dayHeader}>
         {isToday(day) && todayLabel}
         <View style={styles.dayHeading}>
           <Text accessibilityRole="header" style={[styles.dayTitle, { color: isToday(day) ? themeColors.accentTextColor : themeColors.textColor }]}>{day.title}</Text>
-          <Text style={[styles.count, { color: themeColors.textColor2 }]}>{day.lessons.length}</Text>
+          <Text style={[styles.count, { color: themeColors.textColor2 }]}>{draft ? t('share.lesson_count', lang, { count: day.lessons.length }) : day.lessons.length}</Text>
         </View>
-      </View>
-      {mobileRows.map(row => <View key={row.key} style={styles.mobileRow}>
-        {row.cells[0].length ? row.cells[0].map((lesson, index) => <Lesson key={week.number + ':' + day.index + ':' + index} lesson={lesson} live={liveOf(lesson)} themeColors={themeColors} lang={lang} />)
+      </View>}
+      {mobileRows.map((row, i) => <View key={row.key} style={styles.mobileRow}>
+        {draft && row.number > 1 && row.cells[0][0]?.number === row.number
+          && mobileRows[i - 1]?.cells[0][0]?.number === row.number - 1 && schedule.breaks[row.number - 2] > 0 &&
+          <Text style={[styles.count, styles.draftBreak, { color: themeColors.textColor2 }]}>
+            {t('widget.break_minutes', lang, { minutes: schedule.breaks[row.number - 2] })}
+          </Text>}
+        {row.cells[0].length ? row.cells[0].map((lesson, index) => <Lesson key={week.number + ':' + day.index + ':' + index} draft={draft} lesson={lesson} live={liveOf(lesson)} themeColors={themeColors} lang={lang} />)
           : <View style={[styles.mobileEmpty, { borderColor: themeColors.borderColor }]}>
             <Text style={[styles.count, { color: themeColors.textColor2 }]}>{row.number ? t('share.preview_slot', lang, { number: row.number }) : t('share.preview_free', lang)}</Text>
             <Text style={[styles.time, { color: themeColors.textColor2 }]}>{clock.range(row.start, row.end)}</Text>
@@ -321,6 +344,11 @@ const styles = StyleSheet.create({
   gridLesson: { flex: 1 },
   mobileDay: { gap: 12 },
   mobileRow: { gap: 10 },
+  draftHead: { minHeight: 68, padding: 12, gap: 12 },
+  draftText: { gap: 3 },
+  draftLocation: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
+  draftNumber: { width: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  draftBreak: { textAlign: 'center', fontWeight: '500' },
   mobileEmpty: { minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   lessonTiming: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   slotNumber: { fontSize: 12, lineHeight: 18, fontWeight: '600' },

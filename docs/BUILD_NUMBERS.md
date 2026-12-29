@@ -11,8 +11,19 @@
 | Веб | `npm run build:web` або `npm run build:web:dev` |
 | Android, Expo | `npm run build:eas -- android production` або `npm run build:eas -- android preview` |
 | Android, локально на Windows | `npm run build:aab`, `npm run build:apk`, `npm run build:test-apk` або `npm run build:dev` |
+| iOS, App Store без Orbit | `npm run build:ios-store:free` |
 | iOS, Expo | `npm run build:ios-store`, `npm run build:testflight` або `npm run build:ios-dev` |
 | iOS, Codemagic | [Запуск із перевіреної гілки](IOS_DEV_CODEMAGIC.md) |
+
+### Версія iOS без Orbit
+
+`npm run build:ios-store:free` готує окремий архів без покупок і доступу до Orbit. У ньому залишаються вкладка ШІ, розпізнавання розкладу, стандартні теми та іконки. OTA-оновлення вимкнено. Дані підписки й збережене оформлення на сервері не змінюються. Ліміти ШІ додатково перевіряє клієнт. Спільний сервер і далі веде лічильники за фактичним статусом акаунта.
+
+Щоб повернути повну версію, запусти `npm run build:ios-store` після підготовки продукту в App Store Connect. Порівняй номер збірки в EAS з останнім завантаженим у TestFlight, особливо після збірки в Codemagic. Обидві команди створюють IPA без автоматичного надсилання.
+
+У Codemagic вибери `planit-ios-free` і передай нові `PLANIT_BUILD_NUMBER` та `PLANIT_IOS_BUILD_NUMBER`. Перший зарезервуй через `npm run --silent build:reserve -- ios <версія>`, другий має перевищувати номер останнього білда для цієї версії в App Store Connect. Не повторюй запуск із номерами, закріпленими у старій релізній гілці.
+
+Для TestFlight після перевірки IPA виконай `npx eas-cli@latest submit --platform ios --profile production --path "<файл.ipa>"`. Перед App Review заміни згадки про платні функції в описі, новинах версії, примітках для рев’ю та знімках екрана. Перевір згоду на надсилання даних до OpenAI, ліміт запитів, обліковий запис із чинною підпискою, роботу офлайн, віджети й видалення акаунта.
 
 Команда `build:testflight` зберігає автоматичне подання у TestFlight. Для Google Play перед публікацією перевір сертифікат завантаження та проєкт Firebase у готовому AAB. Нумерація не змінює облікових даних EAS.
 

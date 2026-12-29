@@ -3,6 +3,7 @@ import {
   clearWidgetData,
   getWidgetSelectedScheduleId as readSelectedScheduleId,
   persistWidgetSchedule,
+  readWidgetState,
   setWidgetSelectedScheduleId as writeSelectedScheduleId,
 } from './widgetCore';
 import { refreshScheduleWidgets } from './widgetRenderer';
@@ -68,11 +69,13 @@ export const setWidgetSelectedScheduleId = async (scheduleId) => {
   }
 };
 
-export const clearWidgetScheduleData = async () => {
+export const clearWidgetScheduleData = async ({ keepUserId } = {}) => {
   if (Platform.OS === 'ios') {
     require('./iosWidget').publishWidgetSchedule(null);
     return;
   }
+  // A failed startup read can keep the current account's snapshot, including a queued update.
+  if (keepUserId !== undefined && pendingSchedule !== NO_PENDING_SCHEDULE && pendingSchedule.userId === keepUserId) return;
   pendingSchedule = NO_PENDING_SCHEDULE;
   if (syncDebounceTimer) {
     clearTimeout(syncDebounceTimer);
@@ -80,6 +83,10 @@ export const clearWidgetScheduleData = async () => {
   }
 
   await enqueueOperation(async () => {
+    if (keepUserId !== undefined) {
+      const cached = await readWidgetState();
+      if (cached.userId === keepUserId && cached.schedule?.id && !cached.schedule.isDeleted) return;
+    }
     await clearWidgetData();
     if (Platform.OS === 'android') await refreshScheduleWidgets();
   });

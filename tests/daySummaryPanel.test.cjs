@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -65,6 +66,37 @@ test('today shows the class in progress, then the next one, then that the day is
 
 test('another day shows its first class', () => {
   assert.deepEqual(getDayFocus(tuesday, lessons, new Date(2026, 10, 9, 12).getTime()), { lesson: lessons[0], state: 'first' });
+});
+
+test('the day focus stops at the real end of a class across a skipped hour or midnight', t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const date = new Date(2026, 2, 29);
+  const spring = lesson(0, '03:30', '04:15');
+  assert.deepEqual(getDayFocus(date, [spring], new Date(2026, 2, 29, 4, 5).getTime()),
+    { lesson: spring, state: 'now', minutes: 10 });
+  assert.deepEqual(getDayFocus(date, [spring], new Date(2026, 2, 29, 4, 15).getTime()), { state: 'done' });
+  assert.deepEqual(getDayFocus(date, [lesson(1, '03:10', '03:40')], date.getTime()), { state: 'done' });
+  process.env.TZ = 'America/Santiago';
+  const overnight = lesson(0, '23:40', '01:10');
+  assert.deepEqual(getDayFocus(new Date(2026, 8, 5), [overnight], new Date(2026, 8, 5, 23, 50).getTime()),
+    { lesson: overnight, state: 'now', minutes: 20 });
+});
+
+test('the day panel counts the repeated hour as available time', async t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const dayData = { timeline: [
+    { type: 'lesson', lesson: lesson(0, '02:00', '02:45') },
+    { type: 'free', start: '02:45', end: '04:15', duration: 90 },
+    { type: 'lesson', lesson: lesson(1, '04:15', '04:45') },
+  ] };
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(DaySummaryPanel, {
+      date: new Date(2026, 9, 25), dayData, schedule: {}, themeColors: {}, lang: 'uk', getRelatedTasks: () => [],
+    }));
+  });
+  t.after(() => act(async () => tree.unmount()));
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === '150 schedule.main_screen.minutes'));
 });
 
 test('the day ends with its longest class, not with the last one to start', async t => {

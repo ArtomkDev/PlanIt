@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../../config/storeEdition.cjs';
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { getClassPicture } from "../../../../../config/classPictures";
@@ -28,7 +29,7 @@ export default function LessonEditorSubjectColorScreen({
 
   const savedPattern = cleanPattern(currentSubject?.pattern);
   const [pattern, setPattern] = useState(savedPattern || DEFAULT_PATTERN);
-  const savedPicture = getClassPicture(currentSubject?.picture, true);
+  const savedPicture = getClassPicture(currentSubject?.picture, orbitEnabled);
   const [activeTab, setActiveTab] = useState(
     savedPattern ? "pattern" : savedPicture ? "picture" : currentSubject?.typeColor === "gradient" ? "gradient" : "color"
   );

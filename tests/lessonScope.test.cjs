@@ -98,6 +98,28 @@ test(`move form ${blocked ? 'offers an explicit move anyway when another week is
 });
 }
 
+test('a full week blocks moving the series but leaves a valid single-week move available', async t => {
+  const schedule = makeSchedule(), date = new Date(2026, 10, 2);
+  schedule.schedule[1].week2 = ['art', 'lab', 'gym'].map(subjectId => ({ subjectId, timeMode: 'slot', slotNumber: 2 }));
+  const source = { date, lesson: time.prepareScheduleDays(schedule)(date).cards[0] };
+  const targetDate = new Date(2026, 10, 3);
+  const target = { slotNumber: 2 };
+  const Component = load('src/pages/Schedule/components/LessonMoveSheet.jsx', { ...mocks, './LessonScopeSelector': 'ScopeSelector', './WeekdayChoice': 'WeekdayChoice' }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component, {
+    draft: { source, date: targetDate, target }, schedule, themeColors, lang: 'en', onClose() {}, onMove: () => assert.fail('Full time'),
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.equal(tree.root.findByType('Button').props.disabled, false);
+  await act(async () => tree.root.findByType('ScopeSelector').props.onChange('series'));
+  const button = tree.root.findByType('Button');
+  assert.equal(button.props.disabled, true);
+  assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === i18n.t('schedule.scope.time_full', 'en', { count: 3 })));
+  await act(async () => button.props.onPress());
+  assert.equal(moves.moveScheduleLesson(schedule, source, targetDate, target, 'a', 'series', 'overlap'), schedule);
+  assert.notEqual(moves.moveScheduleLesson(schedule, source, targetDate, target, 'a', 'week'), schedule);
+});
+
 for (const target of [{ slotNumber: 3 }, { startTime: '12:00', endTime: '13:00' }]) {
 test(`a dropped class shows its prefilled ${target.slotNumber ? 'new slot' : 'custom time'}`, async t => {
   const schedule = makeSchedule(), date = new Date(2026, 10, 2);
@@ -210,6 +232,67 @@ test(`deleting legacy repeating classes ${choice || 'can be cancelled'} uses exp
   }
 });
 }
+
+test('a late class deletion cannot remove a replacement or evict its files after confirmation', async t => {
+  const original = makeSchedule();
+  const file = { id: 'attachment', storagePath: 'old' };
+  const otherFile = { id: 'second', storagePath: 'second-week' };
+  for (const [week, list] of Object.entries(original.schedule[0])) {
+    list[0].recurrence = { id: 'group', mode: 'all' };
+    list[0].attachments = [week === 'week1' ? file : otherFile];
+  }
+  const date = new Date(2026, 10, 2);
+  const lesson = time.prepareScheduleDays(original)(date).cards[0];
+  let current, selected = original, remove, applied;
+  const cleared = [], alerts = [], haptics = [];
+  const useDeletion = load('src/hooks/useLessonDeletion.js', {
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'en', schedule: selected }),
+      useScheduleActions: () => ({ setScheduleDraft: update => {
+        applied = update(time.normalizeScheduleTiming(current));
+        return { schedules: [applied] };
+      } }),
+    },
+    '../context/AppDialogContext': { useAppDialog: () => ({
+      choose: async () => 'series', confirm: async () => true, alert: options => alerts.push(options),
+    }) },
+    '../services/attachmentService': { deleteLocalAttachmentCaches: async files => cleared.push(...files) },
+    '../utils/haptics': { triggerHaptic: kind => haptics.push(kind) },
+  }).default;
+  function Harness() { remove = useDeletion(); return null; }
+  let tree;
+  await act(async () => { tree = create(React.createElement(Harness)); });
+  t.after(async () => act(async () => tree.unmount()));
+
+  const replaced = structuredClone(original);
+  replaced.schedule[0].week1[0].room = '204';
+  const newWeek = structuredClone(original);
+  newWeek.schedule[0].week2[0].subjectId = 'art';
+  for (current of [{ ...original, id: 'other' }, { ...original, isDeleted: true }, replaced, newWeek]) {
+    assert.equal(await remove(lesson, 0, 1, date), false);
+    assert.deepEqual(applied, current);
+  }
+  selected = { ...original, dateLessons: [{ date: '2026-11-02', lessons: [lesson.data] }] };
+  await act(async () => tree.update(React.createElement(Harness)));
+  current = { ...selected, dateLessons: [] };
+  assert.equal(await remove(lesson, 0, 1, date), false);
+  assert.deepEqual(applied, current);
+  assert.equal(alerts.length, 5);
+  assert.equal(haptics.includes('success'), false);
+  assert.deepEqual(cleared, []);
+  current = structuredClone(selected);
+  assert.equal(await remove(lesson, 0, 1, date), true);
+  assert.deepEqual(applied.dateLessons[0].lessons, [null]);
+  assert.deepEqual(applied.schedule, original.schedule);
+  assert.deepEqual(cleared, []);
+
+  selected = original;
+  await act(async () => tree.update(React.createElement(Harness)));
+  current = { ...structuredClone(original), version: 5 };
+  assert.equal(await remove(lesson, 0, 1, date), true);
+  assert.deepEqual(applied.schedule[0], { week1: [], week2: [] });
+  assert.deepEqual(cleared, [file, otherFile]);
+});
 
 test('move sheet offers keyboard-accessible swap when the destination has a single eligible class in week scope', async t => {
   const schedule = makeSchedule();
@@ -529,6 +612,40 @@ test('whole series trade places in every week they have', () => {
   assert.deepEqual(swapped.schedule[1].week2[0].recurrence, { id: 'a', ...everyWeek });
 });
 
+test('a swap releases the partner’s place even when both weeks are full and keeps the task links', () => {
+  const schedule = makePlan();
+  for (const week of ['week1', 'week2']) {
+    for (const subjectId of ['lab', 'gym']) schedule.schedule[1][week].push({ subjectId, timeMode: 'slot', slotNumber: 2 });
+  }
+  const math = pick(schedule, weekOne, 0, 'math'), art = pick(schedule, weekOne, 1, 'art');
+  schedule.tasks = [math, art].map(({ date, lesson }, dayIndex) => ({ lessonRef: {
+    subjectId: lesson.subjectId, dayIndex, date: time.formatLocalDateKey(date), weekKey: 'week1', lessonIndex: lesson.index,
+    seriesId: lesson.data.recurrence.id,
+  } }));
+  for (const scope of ['week', 'series']) {
+    assert.equal(moves.moveScheduleLesson(schedule, math, art.date, { slotNumber: 2 }, 'a', scope, 'overlap'), schedule);
+    const swapped = moves.swapScheduleLessons(schedule, math, art, 'a', 'b', scope, 'overlap');
+    assert.equal(swapped.schedule[1].week1.length, 3);
+    assert.deepEqual(swapped.tasks.map(task => task.lessonRef.dayIndex), [1, 0]);
+    assert.ok(swapped.schedule[1].week1.some(item => item.subjectId === 'math'));
+    assert.equal(swapped.schedule[1].week2.some(item => item.subjectId === 'math'), scope === 'series');
+  }
+});
+
+test('a copy cannot overfill another week or grow a spare slot on a refused paste', () => {
+  const schedule = makeSchedule();
+  schedule.schedule[1].week2 = ['lab', 'gym', 'art'].map(subjectId => ({
+    subjectId, timeMode: 'custom', startTime: '10:30', endTime: '10:35',
+  }));
+  const copy = moves.pickLessonCopy(schedule, pick(schedule, weekOne, 0, 'math'));
+  const target = { slotNumber: 3 }, tuesday = new Date(2026, 10, 3), nextTuesday = new Date(2026, 10, 10);
+  assert.deepEqual(moves.planLessonCopy(schedule, copy, tuesday, target),
+    { weeks: [1, 2], sharedWeeks: [2], timeFull: false, seriesFull: true });
+  assert.equal(moves.pasteLessonCopy(schedule, copy, tuesday, target, 'copy', 'series'), schedule);
+  assert.equal(moves.pasteLessonCopy(schedule, copy, nextTuesday, target, 'copy'), schedule);
+  assert.equal(moves.pasteLessonCopy(schedule, copy, tuesday, target, 'copy').slotDurations.length, 3);
+});
+
 test('a class put before another one of the same time stands to its left', () => {
   const schedule = makePlan();
   const math = pick(schedule, weekOne, 0, 'math'), { date } = shownDay(schedule, weekOne, 1);
@@ -555,9 +672,9 @@ test('a copy repeats like its class, also after that class is gone, and its week
   assert.deepEqual([describeDay(series, weekOne, 2), describeDay(series, weekTwo, 2)], [['math 11:15-12:00'], ['math 11:15-12:00']]);
   const once = moves.pasteLessonCopy(emptied, mathCopy, wednesday, { startTime: '10:00', endTime: '11:00' }, 'copy');
   assert.deepEqual([describeDay(once, weekOne, 2), describeDay(once, weekTwo, 2)], [[], ['math 10:00-11:00']]);
-  assert.deepEqual(moves.getCopySharedWeeks(schedule, mathCopy, math.date, { slotNumber: 1 }), [2], 'the shown week shows its own classes');
-  assert.deepEqual(moves.getCopySharedWeeks(schedule, mathCopy, math.date, { slotNumber: 2 }), []);
-  assert.deepEqual(moves.getCopySharedWeeks(schedule, mathCopy, wednesday, { slotNumber: 5 }), []);
+  assert.deepEqual(moves.planLessonCopy(schedule, mathCopy, math.date, { slotNumber: 1 }).sharedWeeks, [2], 'the shown week shows its own classes');
+  assert.deepEqual(moves.planLessonCopy(schedule, mathCopy, math.date, { slotNumber: 2 }).sharedWeeks, []);
+  assert.deepEqual(moves.planLessonCopy(schedule, mathCopy, wednesday, { slotNumber: 5 }).sharedWeeks, []);
   const beside = moves.pasteLessonCopy(schedule, labCopy, math.date, { slotNumber: 1, first: true }, 'copy');
   assert.deepEqual(describeDay(beside, weekOne, 0), ['lab 08:30-09:15', 'math 08:30-09:15', 'lab 12:00-15:00']);
   const below = moves.pasteLessonCopy(schedule, mathCopy, wednesday, { slotNumber: 5 }, 'copy');
@@ -565,129 +682,47 @@ test('a copy repeats like its class, also after that class is gone, and its week
   assert.equal(moves.pasteLessonCopy(schedule, mathCopy, wednesday, { startTime: '11:00', endTime: '10:00' }, 'copy'), schedule);
 });
 
-async function renderLiveEditor(t, { date = new Date(2026, 10, 2), lesson, changes, confirm, send } = {}) {
-  const source = { ...makeSchedule(), id: 'group', liveCode: 'LIVE', version: 1, sourceVersion: 10, editAccess: 'editor', ...changes };
-  const submitted = [], closed = [];
-  const dialog = { confirm };
-  const Component = load('src/pages/Schedule/components/LiveClassEditor.jsx', {
-    ...mocks,
-    '../../../context/AppDialogContext': { useAppDialog: () => dialog },
-    '../../../components/ui/AppTextInput': 'Input',
+for (const mode of ['cancel', 'week', 'series', 'one-time', 'stale_version', 'forbidden', 'protected_class']) {
+test(`the shared deletion dialog targets the original live revision and scope (${mode})`, async t => {
+  const date = new Date(2026, 10, 2);
+  const schedule = { ...makeSchedule(), liveCode: 'LIVE', sourceVersion: 10 };
+  const once = mode === 'one-time';
+  if (once) schedule.dateLessons = [{ date: '2026-11-02', lessons: [{ subjectId: 'math', room: '42' }] }];
+  const failed = ['forbidden', 'stale_version', 'protected_class'].includes(mode);
+  const sent = [], alerts = [], prompts = [];
+  let remove, tree;
+  const useDeletion = load('src/hooks/useLessonDeletion.js', {
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ lang: 'en', schedule }),
+      useScheduleActions: () => ({
+        editLiveClass: async (source, command) => {
+          assert.equal(source, schedule);
+          sent.push(command);
+          if (failed) throw new Error(mode);
+        },
+        setScheduleDraft() { assert.fail('Live classes are saved on the server'); },
+      }),
+    },
+    '../context/AppDialogContext': { useAppDialog: () => ({
+      choose: async options => { prompts.push(options); return mode === 'cancel' ? null : mode === 'series' ? 'series' : 'occurrence'; },
+      confirm: async options => { prompts.push(options); return true; },
+      alert: options => alerts.push(options.message),
+    }) },
+    '../services/attachmentService': {},
+    '../utils/haptics': { triggerHaptic() {} },
   }).default;
-  const draft = { date, liveSchedule: source, lesson: lesson || time.prepareScheduleDays(source)(date).cards[0] };
-  const element = (schedule = source) => React.createElement(Component, {
-    draft, schedule, themeColors, lang: 'en', onClose: () => closed.push(true),
-    onSubmit: (original, operation) => {
-      assert.equal(original, source);
-      submitted.push(operation);
-      return send?.(operation);
-    },
-  });
-  let tree;
-  await act(async () => { tree = create(element()); });
+  function Harness() { remove = useDeletion(); return null; }
+  await act(async () => { tree = create(React.createElement(Harness)); });
   t.after(async () => act(async () => tree.unmount()));
-  const find = (type, label) => tree.root.findAllByType(type).find(node => node.props.label === label)?.props;
-  return {
-    source, submitted, closed, tree,
-    update: async patch => act(async () => tree.update(element({ ...source, ...patch }))),
-    row: label => find('Row', label),
-    button: label => find('Button', label),
-    input: label => find('Row', label).rightContent.props,
-    time: label => find('WebTimePicker', label),
-    alert: () => tree.root.findAllByType('Text').find(node => node.props.accessibilityRole === 'alert')?.props.children,
-  };
+  const card = time.prepareScheduleDays(schedule)(date).cards[0];
+  assert.equal(await remove(card, 0, 1, date), !failed && mode !== 'cancel');
+  assert.equal(prompts[0].title, 'Delete “Math” for everyone?');
+  assert.equal(!!prompts[0].options, !once);
+  assert.deepEqual(sent, mode === 'cancel' ? [] : [{
+    action: 'deleteClass', dayIndex: 0, week: 1, index: 0,
+    ...(once && { date: '2026-11-02' }),
+    edit: { editScope: mode === 'series' ? 'series' : 'week' },
+  }]);
+  assert.deepEqual(alerts, failed ? [tr(`schedule.live_edit.${mode}`)] : []);
+});
 }
-
-test('a live class addition uses the chosen slot and subject, and validates the time before sending', async t => {
-  const form = await renderLiveEditor(t, { lesson: { index: null, subjectId: null, slotNumber: 2 } });
-  assert.equal(form.button('Add for everyone').disabled, true);
-  assert.equal(form.time(tr('schedule.main_screen.start_time')).value, '09:25');
-  await act(async () => form.row('Math').onPress());
-  assert.equal(form.button('Add for everyone').disabled, false);
-  const changeEnd = value => act(async () => form.time(tr('schedule.main_screen.end_time')).onChange(value));
-  await changeEnd('09:20');
-  assert.equal(form.button('Add for everyone').disabled, true);
-  await changeEnd('10:00');
-  const changeStart = value => act(async () => form.time(tr('schedule.main_screen.start_time')).onChange(value));
-  await changeStart('09:00');
-  assert.equal(form.button('Add for everyone').disabled, true);
-  assert.equal(form.alert(), tr('task_assistant.class_conflict'));
-  await changeStart('09:25');
-  await act(async () => form.input('Room').onChangeText(' 12 '));
-  await act(async () => { form.button('Add for everyone').onPress(); form.button('Add for everyone').onPress(); });
-  assert.deepEqual(form.submitted, [{ action: 'addClass', dayIndex: 0, week: 1,
-    values: { subjectId: 'math', room: '12', startTime: '09:25', endTime: '10:00' } }]);
-  assert.deepEqual(form.closed, [true]);
-  assert.equal(form.source.schedule[0].week1.length, 1, 'the form leaves the local grid untouched');
-});
-
-test('live edits send only changed fields on the original date override, with paired custom times', async t => {
-  const original = { subjectId: 'math', startTime: '11:00', endTime: '12:00', room: '5', type: 'Lecture' };
-  const form = await renderLiveEditor(t, {
-    date: new Date(2026, 10, 10),
-    changes: { dateLessons: [{ date: '2026-11-10', lessons: [original] }] },
-  });
-  assert.equal(form.button('Save for everyone').disabled, true);
-  assert.equal(form.input('Room').value, '5');
-  await act(async () => form.input('Room').onChangeText(''));
-  await act(async () => form.time(tr('schedule.main_screen.start_time')).onChange('11:20'));
-  await act(async () => form.button('Save for everyone').onPress());
-  assert.deepEqual(form.submitted, [{ action: 'updateClass', dayIndex: 1, week: 2, date: '2026-11-10', index: 0,
-    values: { room: '', startTime: '11:20', endTime: '12:00' } }]);
-  assert.equal(original.room, '5');
-});
-
-test('live deletion needs confirmation and a protected class remains editable after rejection', async t => {
-  let confirmed = false;
-  const form = await renderLiveEditor(t, {
-    confirm: async options => {
-      assert.equal(options.destructive, true);
-      assert.match(options.title, /Math/);
-      return confirmed;
-    },
-    send: async operation => { if (operation.action === 'deleteClass') throw new Error('protected_class'); },
-  });
-  await act(async () => form.button('Delete class').onPress());
-  assert.deepEqual(form.submitted, []);
-  confirmed = true;
-  await act(async () => form.button('Delete class').onPress());
-  assert.deepEqual(form.submitted, [{ action: 'deleteClass', dayIndex: 0, week: 1, index: 0 }]);
-  assert.equal(form.alert(), tr('schedule.live_edit.protected_class'));
-  assert.deepEqual(form.closed, []);
-  await act(async () => form.input('Building').onChangeText('A'));
-  await act(async () => form.button('Save for everyone').onPress());
-  assert.deepEqual(form.submitted[1].values, { building: 'A' });
-});
-
-test('a revision arriving during confirmation cancels live deletion and blocks stale saves', async t => {
-  let resolve;
-  const form = await renderLiveEditor(t, { confirm: () => new Promise(done => { resolve = done; }) });
-  await act(async () => { form.button('Delete class').onPress(); });
-  await form.update({ sourceVersion: 11 });
-  await act(async () => resolve(true));
-  assert.equal(form.alert(), tr('schedule.live_edit.stale_version'));
-  assert.equal(form.button('Save for everyone'), undefined);
-  assert.deepEqual(form.submitted, []);
-});
-
-test('an old card cannot target the class that replaced it at the same index', async t => {
-  const form = await renderLiveEditor(t, { lesson: { index: 0, subjectId: 'chemistry' } });
-  assert.equal(form.alert(), tr('schedule.live_edit.stale_version'));
-  assert.equal(form.button('Save for everyone'), undefined);
-  assert.equal(form.button('Delete class').disabled, true);
-  assert.deepEqual(form.submitted, []);
-});
-
-test('a failed live edit keeps the draft for retry, but server conflicts require reopening', async t => {
-  let reason = 'app_check';
-  const form = await renderLiveEditor(t, { send: async () => { throw new Error(reason); } });
-  await act(async () => form.input('Room').onChangeText('12'));
-  await act(async () => form.button('Save for everyone').onPress());
-  assert.equal(form.alert(), tr('task_assistant.app_check'));
-  assert.equal(form.input('Room').value, '12');
-  reason = 'stale_version';
-  await act(async () => form.button('Save for everyone').onPress());
-  assert.equal(form.alert(), tr('schedule.live_edit.stale_version'));
-  assert.equal(form.button('Save for everyone'), undefined);
-  assert.deepEqual(form.closed, []);
-});

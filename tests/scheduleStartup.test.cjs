@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -48,6 +49,53 @@ test('skips weekends and empty weeks, including a full twelve-week cycle', () =>
   assert.equal(+time.getInitialScheduleDate(s, date(21, 18)), +expected);
 });
 
+test('cancelled dates do not hide the next class after a complete cycle', () => {
+  const s = fixture();
+  s.schedule[0].week1 = [lesson];
+  s.dateLessons = [
+    { date: '2026-10-05', lessons: [] },
+    { date: '2026-10-19', lessons: [null] },
+  ];
+  const evening = date(21, 18);
+  assert.equal(+time.getInitialScheduleDate(s, evening), +new Date(2026, 10, 2));
+  s.schedule[1].week1 = [lesson];
+  assert.equal(+time.getInitialScheduleDate(s, evening), +date(22));
+  s.dateLessons.push({ date: '2026-09-22', lessons: [] });
+  assert.equal(+time.getInitialScheduleDate(s, evening), +new Date(2026, 9, 6));
+});
+
+test('automatic selection skips a future class entirely inside a clock gap and subsequent cancellations', t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const s = { ...fixture(), repeat: 1, starting_week: '2026-03-26' };
+  const skipped = { ...lesson, startTime: '03:15', endTime: '03:45' };
+  const saturday = new Date(2026, 2, 28, 18);
+  s.schedule[6].week1 = [skipped];
+  s.dateLessons = [{ date: '2026-04-05', lessons: [] }];
+  assert.equal(+time.getInitialScheduleDate(s, saturday), +new Date(2026, 3, 12));
+  s.schedule[0].week1 = [lesson];
+  s.dateLessons.push({ date: '2026-03-29', lessons: [skipped] });
+  assert.equal(+time.getInitialScheduleDate(s, saturday), +new Date(2026, 2, 30));
+  s.dateLessons[1].lessons.push(lesson);
+  assert.equal(+time.getInitialScheduleDate(s, saturday), +new Date(2026, 2, 29));
+});
+
+test('a one-time class can be the next day even without a recurring class', () => {
+  const s = fixture();
+  s.dateLessons = [
+    { date: '2027-06-14', lessons: [lesson] },
+    { date: '2026-09-21', lessons: [lesson] },
+    { date: '2026-09-22', lessons: [null] },
+    { date: '2026-09-31', lessons: [lesson] },
+    { date: '2027-04-02', lessons: [lesson] },
+  ];
+  assert.equal(+time.getInitialScheduleDate(s, date(21, 9)), +date(21));
+  assert.equal(+time.getInitialScheduleDate(s, date(21, 10)), +new Date(2027, 3, 2));
+  s.schedule[0].week1 = [lesson];
+  assert.equal(+time.getInitialScheduleDate(s, date(21, 10)), +date(35));
+  s.dateLessons.push({ date: '2026-09-26', lessons: [lesson] });
+  assert.equal(+time.getInitialScheduleDate(s, date(21, 10)), +date(26));
+});
+
 test('uses custom and slot times, ignores empty placeholders, handles overnight lessons', () => {
   const s = fixture();
   s.slotDurations = [45, 80];
@@ -75,6 +123,57 @@ test('calendar search keeps the correct week across daylight saving and year bou
   assert.equal(+time.getInitialScheduleDate(s, new Date(2026, 2, 27, 18)), +new Date(2026, 2, 30));
   s.starting_week = new Date(2026, 11, 28).toISOString();
   assert.equal(+time.getInitialScheduleDate(s, new Date(2027, 0, 1, 18)), +new Date(2027, 0, 4));
+});
+
+test('a skipped midnight does not shift the start of other schedule days', t => {
+  setTestTimeZone(t, 'America/Santiago');
+  const sunday = new Date(2026, 8, 6, 18);
+  const monday = new Date(2026, 8, 7);
+  const s = { ...fixture(), repeat: 1 };
+  s.schedule[0].week1 = [lesson];
+  assert.equal(+time.getLastMondayDate(sunday), +new Date(2026, 7, 31));
+  assert.equal(+time.getInitialScheduleDate(s, sunday), +monday);
+  const [next] = time.buildLessonOccurrences(s, { from: sunday, horizonDays: 2 });
+  assert.equal(+next.date, +monday);
+  assert.equal(next.startAt.getHours(), 9);
+});
+
+test('invalid minute counts never produce invalid dates or wrap to the previous day', () => {
+  for (const value of [null, undefined, '30', -1, 2.5, Infinity, NaN, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(time.createDateAtMinute(date(21), value), null);
+  }
+  assert.equal(+time.createDateAtMinute(date(21, 15), 1440 + 30), +date(22, 0, 30));
+  assert.equal(time.createDateAtTime(date(21), '24:00'), null);
+});
+
+test('the skipped spring hour never turns a short class into an overnight class', t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const s = { ...fixture(), repeat: 1 };
+  s.schedule[6].week1 = [{ ...lesson, startTime: '03:30', endTime: '04:15' }];
+  const sunday = new Date(2026, 2, 29);
+  const [item] = time.buildLessonOccurrences(s, { from: sunday, horizonDays: 1 });
+  assert.equal(+item.startAt, +new Date(2026, 2, 29, 4));
+  assert.equal(+item.endAt, +new Date(2026, 2, 29, 4, 15));
+  assert.equal(+time.getInitialScheduleDate(s, new Date(2026, 2, 29, 4, 15)), +new Date(2026, 3, 5));
+  s.schedule[6].week1 = [{ ...lesson, startTime: '03:00', endTime: '03:45' }];
+  assert.deepEqual(time.buildLessonOccurrences(s, { from: sunday, horizonDays: 1 }), []);
+  assert.equal(+time.getInitialScheduleDate(s, sunday), +new Date(2026, 3, 5));
+});
+
+test('overnight end times belong to the destination day and both clock changes respect valid local times', t => {
+  setTestTimeZone(t, 'America/Santiago');
+  const s = { ...fixture(), repeat: 1 };
+  for (const [zone, from, startTime, endTime, minutes] of [
+    ['America/Santiago', '2026-09-06', '23:40', '00:40', 60],
+    ['America/New_York', '2026-03-08', '01:30', '03:15', 45],
+    ['America/New_York', '2026-11-01', '01:30', '02:15', 105],
+    ['America/New_York', '2026-03-01', '23:40', '00:40', 60],
+  ]) {
+    process.env.TZ = zone;
+    s.schedule[6].week1 = [{ ...lesson, startTime, endTime }];
+    const [item] = time.buildLessonOccurrences(s, { from, horizonDays: 1 });
+    assert.equal((item.endAt - item.startAt) / 60000, minutes, from);
+  }
 });
 
 test('startup mounts header and pager only after hydration, already on the chosen day', async t => {

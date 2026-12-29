@@ -22,13 +22,13 @@ import { getDeviceId } from '../utils/deviceService';
 import { hasScheduleDataChanged } from '../utils/scheduleDataFingerprint';
 import { getScheduleAttachmentLists } from '../utils/scheduleAttachments';
 import { withLiveOwnFields } from '../utils/liveScheduleData';
+import { TOMBSTONE_MIN_RETENTION_MS } from '../utils/scheduleSync';
 import { timestampToMs } from '../utils/scheduleTime';
 
 let isAccountBeingDeleted = false;
 let accountDeletionLockCount = 0;
 const DEVICE_SYNC_CLEANUP_THROTTLE_MS = 30 * 60 * 1000;
 const DEAD_DEVICE_MS = 180 * 24 * 60 * 60 * 1000;
-const TOMBSTONE_MIN_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const TOMBSTONE_WATERMARK_SAFETY_MS = 5 * 60 * 1000;
 const ACCOUNT_DELETION_PENDING_WRITES_TIMEOUT_MS = 15 * 1000;
 const MAX_SYNC_TRANSACTION_ENTITIES = 450;
@@ -282,7 +282,14 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
   let lastEmittedFromCache = null;
   let lastEmittedPendingWrites = null;
   let subscriptionActive = true;
-  let subscriptionFailed = false;
+  const unsubscribers = [];
+  const unsubscribe = () => {
+    if (!subscriptionActive) return;
+    subscriptionActive = false;
+    cancelDeviceSyncCleanup(userId);
+    for (const stop of unsubscribers) stop();
+  };
+
   // Firestore does not await async snapshot handlers. Keep deliveries strictly
   // ordered so an older, slower snapshot can never finish after a newer one and
   // overwrite the UI with stale data.
@@ -291,23 +298,23 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
   const enqueueDataUpdate = (payload, isFromCache, metadata) => {
     deliveryQueue = deliveryQueue
       .then(() => (
-        subscriptionActive && !subscriptionFailed
+        subscriptionActive
           ? onDataUpdate(payload, isFromCache, metadata)
           : undefined
       ))
       .catch((error) => {
-        if (onError) onError(error);
+        if (subscriptionActive) onError?.(error);
       });
   };
 
   const handleSnapshotError = (error) => {
-    if (!subscriptionActive || subscriptionFailed) return;
-    subscriptionFailed = true;
-    if (onError) onError(error);
+    if (!subscriptionActive) return;
+    unsubscribe();
+    onError?.(error);
   };
 
   const checkAndEmit = () => {
-    if (!subscriptionFailed && globalData !== null && schedulesList !== null) {
+    if (globalData !== null && schedulesList !== null) {
       const isFromCache = globalFromCache || schedulesFromCache;
       const hasPendingWrites = globalHasPendingWrites || schedulesHasPendingWrites;
       const payload = { global: globalData, schedules: schedulesList };
@@ -330,43 +337,42 @@ export const subscribeToSchedule = (userId, onDataUpdate, onError) => {
     }
   };
 
-  const globalRef = doc(db, 'users', userId, 'global', 'settings');
-  
-  const unsubGlobal = onSnapshot(globalRef, { includeMetadataChanges: true }, (docSnap) => {
-    if (subscriptionFailed) return;
+  const listen = (reference, receive) => {
+    if (!subscriptionActive) return;
+    const onSnapshotReceived = (snapshot) => {
+      if (!subscriptionActive) return;
+      try {
+        receive(snapshot);
+        checkAndEmit();
+      } catch (error) {
+        handleSnapshotError(error);
+      }
+    };
     try {
-      globalFromCache = docSnap.metadata.fromCache;
-      globalHasPendingWrites = docSnap.metadata.hasPendingWrites;
-      const nextGlobal = docSnap.exists()
-        ? fromCloudDocument(docSnap.data())
-        : createMissingGlobalData();
-      if (hasScheduleDataChanged(globalData, nextGlobal)) globalData = nextGlobal;
-      checkAndEmit();
+      const stop = onSnapshot(reference, { includeMetadataChanges: true }, onSnapshotReceived, handleSnapshotError);
+      if (subscriptionActive) unsubscribers.push(stop);
+      else stop();
     } catch (error) {
       handleSnapshotError(error);
     }
-  }, handleSnapshotError);
-
-  const schedulesRef = collection(db, 'users', userId, 'schedules');
-  
-  const unsubSchedules = onSnapshot(schedulesRef, { includeMetadataChanges: true }, (querySnapshot) => {
-    if (subscriptionFailed) return;
-    try {
-      schedulesFromCache = querySnapshot.metadata.fromCache;
-      schedulesHasPendingWrites = querySnapshot.metadata.hasPendingWrites;
-      schedulesList = applyScheduleChanges(schedulesList, querySnapshot);
-      checkAndEmit();
-    } catch (error) {
-      handleSnapshotError(error);
-    }
-  }, handleSnapshotError);
-
-  return () => {
-    subscriptionActive = false;
-    cancelDeviceSyncCleanup(userId);
-    unsubGlobal();
-    unsubSchedules();
   };
+
+  listen(doc(db, 'users', userId, 'global', 'settings'), (docSnap) => {
+    globalFromCache = docSnap.metadata.fromCache;
+    globalHasPendingWrites = docSnap.metadata.hasPendingWrites;
+    const nextGlobal = docSnap.exists()
+      ? fromCloudDocument(docSnap.data())
+      : createMissingGlobalData();
+    if (hasScheduleDataChanged(globalData, nextGlobal)) globalData = nextGlobal;
+  });
+
+  listen(collection(db, 'users', userId, 'schedules'), (querySnapshot) => {
+    schedulesFromCache = querySnapshot.metadata.fromCache;
+    schedulesHasPendingWrites = querySnapshot.metadata.hasPendingWrites;
+    schedulesList = applyScheduleChanges(schedulesList, querySnapshot);
+  });
+
+  return unsubscribe;
 };
 
 // A null selection includes schedules created on another device since the last app launch.
@@ -542,6 +548,8 @@ const getAttachmentReferenceKey = (attachment) => {
 };
 
 const getAddedAttachmentReferences = (schedule, previous) => {
+  // Deleting an absent document acknowledges the draft without writing any references.
+  if (!previous && schedule.isDeleted) return [];
   const existing = new Map();
   for (const attachment of getScheduleAttachmentLists(previous).flat()) {
     const key = getAttachmentReferenceKey(attachment);

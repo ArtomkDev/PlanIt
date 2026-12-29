@@ -285,11 +285,14 @@ async function renderScreen(t, options = {}) {
     '../../../components/ui/AppSwitch': 'Switch',
     '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => ({ embedded: !!options.embedded }) },
     '../../../components/ScheduleIcon': 'ScheduleIcon', '../../../config/themes': { getColors: () => colors, accentColors: {} },
-    '../../../components/schedule/LiveScheduleBadge': load('src/components/schedule/LiveScheduleBadge.jsx', { 'react-native': native }),
+    '../../../components/schedule/LiveScheduleBadge': load('src/components/schedule/LiveScheduleBadge.jsx', {
+      'react-native': native, 'phosphor-react-native': { ShareNetwork: 'ShareNetwork' },
+    }),
     '../../../hooks/useAppTheme': () => ({ colors, mode: 'light', colorScheme: 'light' }),
     '../../../utils/i18n': i18n, '../../../utils/idGenerator': ids, '../../../utils/scheduleCopy': copyUtils,
     '../../../utils/storage': { getLocalSchedule: async () => structuredClone(local), saveLocalSchedule: async data => calls.saved.push(data) },
     '../../../utils/haptics': { triggerHaptic() {} }, '../../../utils/scheduleDisplay': load('src/utils/scheduleDisplay.js'),
+    '../../../../functions/src/livePermissions.cjs': require('../functions/src/livePermissions.cjs'),
     '../../../utils/scheduleOwnership': ownership,
     '../../../services/attachmentService': {
       copyScheduleAttachments: async schedule => ({ schedule: structuredClone(schedule), files: [] }),
@@ -336,11 +339,28 @@ test('my schedules distinguishes a live subscription from an editable copy with 
   assert.deepEqual(rows.map(row => row.props.accessibilityLabel), ['Наживо · Курс', 'Курс']);
 });
 
+test('a published schedule stays editable and a local schedule with the same ID has no sharing badge', async t => {
+  const screen = await renderScreen(t, { state: {
+    schedules: [{ id: 'local', name: 'Навчання', subjects: [{ id: '1' }, { id: '2', isDeleted: true }] }],
+    publishedScheduleIds: new Set(['local']),
+  } });
+  assert.match(screen.text(), /Поширено 1 предмет/);
+  assert.doesNotMatch(screen.text(), /Лише для перегляду/);
+  await screen.menu('Поширено наживо · Навчання');
+  assert.ok(screen.action(i18n.t('common.edit', 'uk')));
+  assert.ok(screen.action(i18n.t('common.share', 'uk')));
+  assert.equal(screen.action(i18n.t('share.unfollow', 'uk')), undefined);
+  await screen.tab('guest');
+  assert.match(screen.text(), /Локальний/);
+  assert.doesNotMatch(screen.text(), /Поширено/);
+});
+
 test('live schedule actions open access or history for the chosen subscription without switching schedules', async t => {
   const screen = await renderScreen(t, { state: { schedules: [
     { id: 'one', name: 'Навчання' },
     { id: 'reader', name: 'Курс', version: 1, liveCode: 'LIVE1', editAccess: 'requested' },
     { id: 'editor', name: 'Група', version: 2, liveCode: 'LIVE2', editAccess: 'editor' },
+    { id: 'limited', name: 'Математика', version: 2, liveCode: 'LIVE3', editAccess: 'editor', editPermissions: ['addClass'] },
   ] } });
   assert.match(screen.text(), /Редактор/);
   await screen.menu('Наживо · Курс');
@@ -350,8 +370,12 @@ test('live schedule actions open access or history for the chosen subscription w
   await act(async () => access.props.onPress());
   await screen.menu('Наживо · Група');
   await act(async () => screen.action('Резервні копії й журнал змін').props.onPress());
+  await screen.menu('Наживо · Математика');
+  assert.equal(screen.action('Резервні копії й журнал змін'), undefined);
+  await act(async () => screen.action('Доступ до редагування').props.onPress());
   assert.deepEqual(screen.calls.navigated, [
     ['ScheduleEditorScreen', { scheduleId: 'reader' }], ['ScheduleEditorScreen', { scheduleId: 'editor' }],
+    ['ScheduleEditorScreen', { scheduleId: 'limited' }],
   ]);
   assert.deepEqual(screen.calls.selected, []);
 });

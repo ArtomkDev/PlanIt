@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -72,7 +73,7 @@ function ChangeDetails({ change, lang, themeColors }) {
         </Text>
       </View>
     </View>
-    {change.operation === 'updateTask' && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+    {change.operation === 'updateTask' && (orbitEnabled || !change.changes?.difficulty) && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
       {describeTaskUpdate(change.changes, lang)}
     </Text>}
     {!!(date || room || change.subject) && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
@@ -108,8 +109,8 @@ function SavedChanges({ result, themeColors, lang, onShowClass, onPlanWeek, onSh
       {lessonRef && <SettingsRow themeColors={themeColors} icon={CalendarBlank} label={t('task_assistant.show_class', lang)}
         onPress={() => onShowClass(lessonRef)} />}
       {!!count && (!undone || hasEdits) && <>
-        <SettingsRow themeColors={themeColors} icon={CalendarCheck} label={t('weekly_planner.title', lang)}
-          onPress={() => onPlanWeek(scheduleId)} />
+        {orbitEnabled && <SettingsRow themeColors={themeColors} icon={CalendarCheck} label={t('weekly_planner.title', lang)}
+          onPress={() => onPlanWeek(scheduleId)} />}
         <SettingsRow themeColors={themeColors} icon={CheckSquare} label={t('task_assistant.show_tasks', lang)} onPress={onShowTasks} />
       </>}
     </View>}
@@ -184,6 +185,9 @@ export default function AssistantConversation({
   const queued = new Map(session.queue.map(item => [item.id, item]));
   const reviews = new Set(session.reviews.map(item => item.requestId));
   const turns = [...older.flatMap(item => item.turns), ...session.turns];
+  const draft = session.drafts?.length === 1 && session.drafts[0];
+  const ready = draft?.operation !== 'addClass' ? 'ready' : !draft.date ? 'ask_class_day'
+    : !draft.start ? 'ask_class_time' : 'ready';
   // A retry can be processing an earlier message while newer ones wait.
   const speaker = sending || turns.at(-1)?.id;
   return <>
@@ -194,11 +198,11 @@ export default function AssistantConversation({
       const active = session.requestId === turn.id;
       const waiting = reviews.has(turn.id);
       const waitingForQuota = item?.error === 'exhausted' && item.retryAt;
-      const error = waitingForQuota ? null : item?.error;
+      const error = waitingForQuota ? null : item?.error || (turn.status === 'rejected' && 'rejected');
       const status = waitingForQuota ? 'queued_limit' : item ? error || (item.id === sending ? 'sending' : 'queued') : turn.status;
       const markState = error ? 'error' : status === 'sending' ? 'thinking'
         : item ? 'queued' : agentState === 'listening' ? 'listening' : 'idle';
-      const message = status === 'empty' ? 'no_changes' : status;
+      const message = status === 'empty' ? 'no_changes' : status === 'paused' ? 'paused_request' : status;
       const target = scheduleNames?.(turn.scheduleIds || [scheduleId]);
       return <View key={turn.id} style={styles.turn} onLayout={active ? event => {
         reviewPosition.current = { id: turn.id, y: event.nativeEvent.layout.y };
@@ -212,7 +216,7 @@ export default function AssistantConversation({
             ? visible && <AssistantMark size={32} themeColors={themeColors} state={markState} />
             : !!error && <WarningCircle size={19} weight="fill" color={themeColors.dangerColor} />}
           <View style={[styles.flex, styles.answer]}>
-            {!!turn.sourceId && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+            {!!turn.sourceId && !turn.clarification && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
               {t(turn.files?.length ? 'task_assistant.chat_copy_no_files' : 'task_assistant.chat_copy', lang)}
             </Text>}
             {turn.results?.map((result, index) => <View key={index}>
@@ -220,18 +224,18 @@ export default function AssistantConversation({
               {undoButton && result.firstCreatedId === session.batch[0].id && undoButton}
             </View>)}
             {!!status && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.textColor }]}>
-              {t('task_assistant.' + message, lang)}
+              {t('task_assistant.' + message, turn.language || lang)}
             </Text>}
-            {onRetry && (isAssistantInterrupted(error) || error === 'invalid' || error === 'busy')
+            {onRetry && (isAssistantInterrupted(error) || error === 'invalid' || error === 'busy' || error === 'paused')
               && <AppButton themeColors={themeColors} variant="tinted" style={styles.toggle}
                 label={t('common.retry', lang)} onPress={() => onRetry(item.id)} />}
             {waiting && <AppButton themeColors={themeColors} variant="tinted" style={styles.toggle}
               label={t('task_assistant.review_changes', lang)} onPress={() => onReview(turn.id)} />}
-            {!!turn.reply && !active && !waiting && <AppButton themeColors={themeColors} variant="tinted" icon={Copy}
+            {!!turn.reply && !active && !waiting && status !== 'revised' && <AppButton themeColors={themeColors} variant="tinted" icon={Copy}
               style={styles.toggle} label={t('task_assistant.reopen_reply', lang)} disabled={!onReopen}
               onPress={() => onReopen(turn)} />}
             {active && <Text accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.textColor }]}>
-              {t('task_assistant.ready', lang)}
+              {t('task_assistant.' + ready, lang)}
             </Text>}
           </View>
         </View>}

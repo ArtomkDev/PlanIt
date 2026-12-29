@@ -16,6 +16,6 @@ let listening = false;
 export const initGlobalErrorHandling = () => {
   if (listening) return;
   listening = true;
-  window.addEventListener('error', event => recordLog('error', event.error || event.message));
-  window.addEventListener('unhandledrejection', event => recordLog('error', event.reason));
+  window.addEventListener('error', event => recordLog('error', 'unhandled_js_error', event.error || event.message));
+  window.addEventListener('unhandledrejection', event => recordLog('error', 'unhandled_rejection', event.reason));
 };

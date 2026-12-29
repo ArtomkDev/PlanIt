@@ -39,10 +39,8 @@ export function buildWidgetCycle(schedule, lang) {
     return index;
   }
 
-  const days = Array.from({ length: dayCount }, (_, offset) => {
-    const date = new Date(anchor);
-    date.setDate(date.getDate() + offset);
-    const { items, intervals = [] } = parseRealSchedule(schedule, date, offset, anchor, lang, { includeGradients: true });
+  function projectDay(source, date) {
+    const { items, intervals = [] } = parseRealSchedule(source, date, null, date, lang, { includeGradients: true });
     const freeBefore = new Map(intervals.filter(gap => gap.type === 'free')
       .map(gap => [gap.end, parseTimeToMinutes(gap.start)]));
     return items.filter(item => item.type === 'lesson').map(item => ({
@@ -56,12 +54,27 @@ export function buildWidgetCycle(schedule, lang) {
       start: parseTimeToMinutes(item.startTime),
       end: parseTimeToMinutes(item.endTime),
     }));
+  }
+
+  // One-time changes, including empty days, must never become part of the repeating cycle.
+  const { dateLessons: overrides, ...recurring } = schedule;
+  const days = Array.from({ length: dayCount }, (_, offset) => {
+    const date = new Date(anchor);
+    date.setDate(date.getDate() + offset);
+    return projectDay(recurring, date);
   });
+  const dateLessons = {};
+  for (const entry of Array.isArray(overrides) ? overrides : []) {
+    if (!Array.isArray(entry?.lessons) || typeof entry.date !== 'string' || dateLessons[entry.date]) continue;
+    const date = parseScheduleCycleStart(entry.date);
+    if (date && formatCalendarDate(date) === entry.date) dateLessons[entry.date] = projectDay(schedule, date);
+  }
   return {
     scheduleId: schedule.id,
     name: getScheduleDisplayName(schedule, lang),
     anchor: formatCalendarDate(anchor),
     days,
+    ...(Object.keys(dateLessons).length ? { dateLessons } : {}),
     ...(gradients.length ? { gradients } : {}),
     locale: getLocale(lang),
     labels: {

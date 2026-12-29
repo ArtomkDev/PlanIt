@@ -63,7 +63,7 @@ async function mountRoot(t, options = {}) {
     'expo-linking': { createURL: () => 'planit://', getInitialURL: async () => options.initialURL || null },
     './config/firebase': { auth },
     './utils/analytics/analytics': { trackScreenView: noop },
-    './utils/analytics/crashlytics': { setCrashlyticsUser: noop, initGlobalErrorHandling: noop },
+    './utils/analytics/crashlytics': { setCrashlyticsUser: options.setCrashlyticsUser || noop, initGlobalErrorHandling: noop },
     './utils/authFlags': { consumeManualLogin: () => options.manualLogin ?? false, setManualLogin: noop },
     './hooks/useAppLanguage': () => ({ lang: 'uk', isLangLoading: false }),
     'expo-application': { getInstallationTimeAsync: async () => new Date(5000) },
@@ -97,7 +97,7 @@ async function mountRoot(t, options = {}) {
       subscribeToNotificationUrls: () => () => {},
     },
     './services/shareService': { readSharedScheduleImport: async () => options.pending || null,
-      clearSharedScheduleImport: async () => {}, resolveSharedScheduleImportUrl: options.resolveImportUrl || (url => url) },
+      clearSharedScheduleImport: options.clearImport || (async () => {}), resolveSharedScheduleImportUrl: options.resolveImportUrl || (url => url) },
     './services/legalAcceptanceService': { claimEntryLegalAcceptance: async () => {}, hasLegalAcceptance: options.readAcceptance || (async () => true) },
     './services/restoreCredentialService': {
       syncRestoreCredential: options.syncRestore || (async () => {}),
@@ -377,6 +377,19 @@ test('a guest share intent keeps its schedule through sign-in and clears when sh
   assert.equal(env.tree.root.findByType('private-layout').props.pendingShareSchedule, null);
 });
 
+test('an unfinished guest share belongs only to the first signed-in account', async t => {
+  const schedule = { id: 'guest-schedule' };
+  const env = await mountRoot(t, { renderMainLayout: true, readGuest: async () => ({ schedules: [schedule] }) });
+  const layout = () => env.tree.root.findByType('private-layout').props;
+  await act(async () => env.emit(null));
+  await act(async () => layout().onExitGuest({ shareSchedule: schedule }));
+  await act(async () => env.emit(env.user('first')));
+  await act(async () => env.emit(env.user('first')));
+  assert.equal(layout().pendingShareSchedule, schedule);
+  await act(async () => env.emit(env.user('second')));
+  assert.equal(layout().pendingShareSchedule, null);
+});
+
 test('mobile web defers the auth iframe but keeps Firebase redirect handling and session stores', t => {
   // The Node entry point omits the browser resolver. Exercise the installed SDK's browser implementation.
   const manifest = require.resolve('@firebase/auth/package.json');
@@ -530,12 +543,53 @@ test('direct switches clear notifications even if the next account is unverified
   const env = await mountRoot(t, {
     register: async uid => events.push(uid),
     clearNotifications: async ({ unregisterPush }) => events.push(unregisterPush ? 'unregister' : 'clear'),
+    clearImport: async () => events.push('clear-import'),
   });
   await act(async () => env.emit(env.user('first')));
   await act(async () => env.emit(env.user('second')));
   await act(async () => env.emit({ uid: 'unverified', emailVerified: false }));
   await act(async () => env.emit(null));
-  assert.deepEqual(events, ['first', 'clear', 'second', 'unregister']);
+  assert.deepEqual(events, ['first', 'clear', 'second', 'unregister', 'clear-import']);
+});
+
+test('a pending switch hides the previous schedule and ignores a late token failure after switching back', async t => {
+  const token = gate();
+  const env = await mountRoot(t, { platform: 'web' });
+  const first = env.user('first');
+  await act(async () => env.emit(first));
+  let switching;
+  await act(async () => {
+    switching = env.emit({ ...env.user('second'), getIdTokenResult: () => token.promise });
+  });
+  assert.equal(env.tree.root.findAllByType('schedule-provider').length, 0);
+  assert.equal(env.tree.root.findAllByType('StartupOverlay').length, 1);
+  await act(async () => env.emit(first));
+  await act(async () => { token.reject(new Error('offline')); await switching; });
+  assert.equal(env.tree.root.findByType('schedule-provider').props.user, first);
+  assert.deepEqual(env.listeners.filter(listener => !listener.disposed).map(listener => listener.uid), ['first']);
+});
+
+test('sign-out during a pending account switch releases startup even if the old token arrives later', async t => {
+  const events = [];
+  const env = await mountRoot(t, {
+    clearNotifications: async ({ unregisterPush }) => events.push(unregisterPush ? 'unregister' : 'clear'),
+    clearImport: async () => events.push('clear-import'),
+  });
+  const token = gate();
+  let refreshes = 0;
+  await act(async () => env.emit(env.user('first')));
+  let switching;
+  await act(async () => {
+    switching = env.emit({
+      ...env.user('second'), getIdTokenResult: () => token.promise, getIdToken: async () => { refreshes++; },
+    });
+  });
+  await act(async () => env.emit(null));
+  assert.equal(env.tree.root.findByType('schedule-provider').props.user, null);
+  await act(async () => { token.resolve({ claims: { email_verified: false } }); await switching; });
+  assert.equal(env.tree.root.findByType('schedule-provider').props.user, null);
+  assert.deepEqual(events, ['clear', 'unregister', 'clear-import']);
+  assert.equal(refreshes, 0);
 });
 
 for (const emailVerified of [true, false]) {
@@ -581,6 +635,63 @@ test('verified sessions keep a restore key that is cleared when the session ends
   assert.deepEqual(events, ['sync:owner', 'clear']);
 });
 
+test('diagnostic sharing follows the verified session through token refreshes, delayed switches and sign-out', async t => {
+  const { getDiagnosticEntries, recordLog } = require('../src/utils/appLog.js');
+  const env = await mountRoot(t, { readGuest: async () => ({ schedules: [] }) });
+  const first = env.user('first');
+  const checking = gate();
+  await act(async () => env.emit(null));
+  recordLog('warn', 'Guest');
+  await act(async () => env.emit({ ...first, emailVerified: false }));
+  recordLog('error', 'Unverified');
+  assert.deepEqual(getDiagnosticEntries('first'), []);
+  await act(async () => env.emit(first));
+  recordLog('error', 'First');
+  await act(async () => env.emit(first));
+  await act(async () => env.emit(env.user('first')));
+  assert.deepEqual(getDiagnosticEntries('first').map(entry => entry.message), ['First']);
+
+  let switching;
+  await act(async () => {
+    switching = env.emit({ ...env.user('second'), getIdTokenResult: () => checking.promise });
+    assert.deepEqual(getDiagnosticEntries('first'), []);
+  });
+  recordLog('warn', 'Switching');
+  await act(async () => {
+    checking.resolve({ claims: { email_verified: true } });
+    await switching;
+  });
+  recordLog('error', 'Second');
+  assert.deepEqual(getDiagnosticEntries('second').map(entry => entry.message), ['Second']);
+  await act(async () => env.emit(null));
+  recordLog('warn', 'Signed out');
+  await act(async () => env.emit(env.user('second')));
+  assert.deepEqual(getDiagnosticEntries('second'), []);
+  recordLog('error', 'New session');
+  await act(async () => env.tree.unmount());
+  assert.deepEqual(getDiagnosticEntries('second'), []);
+});
+
+test('account switches clear the previous restore key and crash identity, including an unverified replacement', async t => {
+  const credentials = [], identities = [];
+  const env = await mountRoot(t, {
+    platform: 'android',
+    syncRestore: async user => credentials.push(user.uid),
+    clearRestore: async () => credentials.push('clear'),
+    setCrashlyticsUser: uid => identities.push(uid),
+  });
+  const first = env.user('first');
+  await act(async () => env.emit(first));
+  await act(async () => env.emit(first));
+  await act(async () => env.emit(env.user('first')));
+  assert.deepEqual(credentials, ['first', 'first']);
+  await act(async () => env.emit(env.user('second')));
+  await act(async () => env.emit({ uid: 'unverified', emailVerified: false }));
+  assert.equal(identities.at(-1), '');
+  await act(async () => env.emit(null));
+  assert.deepEqual(credentials, ['first', 'first', 'clear', 'second', 'clear']);
+});
+
 test('a transferred restore key signs in before the signed-out startup is shown', async t => {
   const restoring = gate();
   let guestReads = 0;
@@ -597,6 +708,22 @@ test('a transferred restore key signs in before the signed-out startup is shown'
 
   await act(async () => env.emit(env.user('restored')));
   assert.equal(env.tree.root.findByType('schedule-provider').props.user.uid, 'restored');
+});
+
+test('a pending Android restore loses ownership when a new session starts', async t => {
+  const restoring = gate();
+  let isCurrent;
+  const env = await mountRoot(t, {
+    platform: 'android',
+    restoreSignIn: current => { isCurrent = current; return restoring.promise; },
+  });
+  let startup;
+  await act(async () => { startup = env.emit(null); });
+  assert.equal(isCurrent(), true);
+  await act(async () => env.emit(env.user('new')));
+  assert.equal(isCurrent(), false);
+  await act(async () => { restoring.resolve(false); await startup; });
+  assert.equal(env.tree.root.findByType('schedule-provider').props.user.uid, 'new');
 });
 
 test('a failed restore falls back to the normal signed-out startup', async t => {
@@ -795,15 +922,17 @@ test('the account cutoff ends only the affected online session, including a rest
   });
   const changes = [];
   const unsubscribe = await service.listenForDeviceRemoval('owner', () => { removals++; },
-    (revision, restrictedUntil) => changes.push({ revision, restrictedUntil }));
+    (revision, restrictedUntil, quotaRevision) => changes.push({ revision, restrictedUntil, quotaRevision }));
   const notice = listeners.get('account_security/owner');
-  const snapshot = (metadata = {}) => ({ metadata, data: () => ({ minAuthTime: 101, accessRevision: 5, restrictedUntil: 200 }) });
+  const snapshot = (metadata = {}) => ({ metadata, data: () => ({
+    minAuthTime: 101, accessRevision: 5, restrictedUntil: 200, quotaRevision: 7,
+  }) });
   await notice(snapshot());
   claims = { auth_time: 100 };
   await notice(snapshot({ fromCache: true }));
   await notice(snapshot({ hasPendingWrites: true }));
   assert.equal(removals, 0);
-  assert.deepEqual(changes, [{ revision: 5, restrictedUntil: 200 }]);
+  assert.deepEqual(changes, [{ revision: 5, restrictedUntil: 200, quotaRevision: 7 }]);
   await notice(snapshot());
   claims = { auth_time: 103, restoreAuthTime: 100 };
   await notice(snapshot());

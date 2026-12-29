@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -36,6 +37,88 @@ function nativeSpeech(dictateWithContext) {
 const quota = { limit: 3, used: 0, resetAt: null };
 const drafts = [{ text: 'Read chapter two', date: '2026-12-18' }, { text: 'Finish lab', date: null }];
 const authUser = { uid: 'user', emailVerified: true, getIdToken: async () => 'identity' };
+
+test('personal assistant allowances accept bonuses and unlimited usage without increasing plan or Free edition caps', async t => {
+  const service = orbitEnabled => load('services/taskAssistantService.js', {
+    '../config/storeEdition.cjs': { orbitEnabled },
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planit-hub' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { getAccountRequestHeaders: async () => ({}) },
+  });
+  const { requestTaskAssistant } = service(true);
+  const signal = new AbortController().signal;
+  const command = { text: 'Read', adult: true, consent: true };
+  const limits = { free: 3, premium: 100 };
+  const resetAt = Date.now() + 60_000;
+  const unlimited = { used: 115, limit: null, resetAt, limits };
+  const bonus = { used: 101, limit: 110, resetAt, limits, bonusUntil: Date.now() + 30_000 };
+  let balance;
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ quota: balance, tasks: drafts }));
+  for (balance of [unlimited, bonus]) {
+    assert.deepEqual((await requestTaskAssistant('user', signal)).quota, balance);
+    assert.deepEqual((await requestTaskAssistant('user', signal, command)).quota, balance);
+  }
+  for (balance of [{ ...bonus, limit: 111 }, { ...bonus, used: 111 }, { ...bonus, bonusUntil: 'tomorrow' },
+    { ...bonus, limits: { ...limits, premium: 101 } }, { ...unlimited, used: -1 }, { ...unlimited, limit: undefined }]) {
+    await assert.rejects(requestTaskAssistant('user', signal), /unavailable/);
+  }
+  const free = service(false);
+  for (balance of [unlimited, bonus]) {
+    const before = fetch.mock.callCount();
+    await assert.rejects(free.requestTaskAssistant('user', signal, command), error =>
+      error.message === 'exhausted' && error.quota.limit === limits.free && error.quota.used === limits.free);
+    assert.equal(fetch.mock.callCount(), before + 1);
+    assert.deepEqual(JSON.parse(fetch.mock.calls.at(-1).arguments[1].body), { action: 'quota' });
+  }
+});
+
+test('assistant diagnostics separate transport, HTTP, validation and timeout errors without recording chats', async t => {
+  const log = [];
+  const { requestTaskAssistant, assistantQuota } = load('services/taskAssistantService.js', {
+    '../utils/appLog': { recordLog: (...args) => log.push(args) },
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planit-hub' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { getAccountRequestHeaders: async () => ({ Authorization: 'private' }) },
+  });
+  const command = { messages: ['Private homework'], adult: true, consent: true, requestId: 'private-id' };
+  const controller = new AbortController();
+  const send = () => requestTaskAssistant('user', controller.signal, command);
+  const responses = [
+    Response.json({ error: 'invalid' }, { status: 400 }), Response.json({ quota, tasks: drafts }),
+    Response.json({ error: 'busy', quota }, { status: 429 }),
+    Response.json({ error: 'private message' }, { status: 500 }),
+    Response.json({ quota, tasks: [] }),
+    new Response('private message', { status: 502 }),
+  ];
+  t.mock.method(global, 'fetch', async () => {
+    if (responses.length) return responses.shift();
+    throw new TypeError('private URL');
+  });
+  await send();
+  await assert.rejects(send(), { message: 'busy', status: 429, quota });
+  await assert.rejects(send(), /private message/);
+  await assert.rejects(send(), /unavailable/);
+  await assert.rejects(send(), SyntaxError);
+  await assert.rejects(send(), /private URL/);
+  controller.abort();
+  await assert.rejects(send(), /verification/);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const check = assistantQuota.load('user', false);
+  t.mock.timers.tick(15_000);
+  await check;
+  assert.deepEqual(log.map(([level, label, { durationMs, ...data }]) => {
+    assert.ok(Number.isFinite(durationMs));
+    return [level, label, data];
+  }), [
+    ['info', 'AI assistant draft completed', { status: 200, attempts: 2 }],
+    ['error', 'AI assistant draft failed', { stage: 'http', code: 'busy', status: 429 }],
+    ['error', 'AI assistant draft failed', { stage: 'http', code: 'unknown', status: 500 }],
+    ['error', 'AI assistant draft failed', { stage: 'response', code: 'unavailable', status: 200 }],
+    ['error', 'AI assistant draft failed', { stage: 'http', code: 'invalid_json', status: 502 }],
+    ['error', 'AI assistant draft failed', { stage: 'network', code: 'network' }],
+    ['error', 'AI assistant quota failed', { stage: 'verification', code: 'timeout' }],
+  ]);
+});
 
 test('flag, App Check, consent, private fields, account changes and invalid responses', async t => {
   for (const key of ['EXPO_PUBLIC_TASK_ASSISTANT', 'EXPO_PUBLIC_RECOGNITION_RECAPTCHA_KEY']) {
@@ -90,6 +173,44 @@ test('flag, App Check, consent, private fields, account changes and invalid resp
   auth.currentUser = null;
   await assert.rejects(pending, /verification/);
   assert.equal(calls.length, 4);
+});
+
+test('chat forwards only bounded message context, keeps the named class, and negotiates older servers', async t => {
+  const { requestTaskAssistant } = load('services/taskAssistantService.js', {
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planit-hub' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { getAccountRequestHeaders: async () => ({}) },
+  });
+  const calls = [];
+  const item = { operation: 'addClass', text: 'Physics', date: null, start: null, end: null,
+    previousStart: null, room: null, subjectName: 'Physics' };
+  t.mock.method(global, 'fetch', async (_, options) => {
+    calls.push(JSON.parse(options.body));
+    if (calls.length === 2) return { status: 400, ok: false, json: async () => ({ error: 'invalid' }) };
+    return { ok: true, json: async () => ({ quota, tasks: [item], revisesDraft: true }) };
+  });
+  const entry = { text: 'Put physics on Monday', today: '2026-12-16', state: 'draft' };
+  const command = { messages: ['In the morning'], replyLanguage: 'en', adult: true, consent: true,
+    context: [{ ...entry, chatId: 'private', draft: 'edited privately' }] };
+  const send = patch => requestTaskAssistant('user', new AbortController().signal, { ...command, ...patch });
+  const result = await send();
+  assert.equal(result.tasks[0].subjectName, 'Physics');
+  assert.equal(result.revisesDraft, true);
+  assert.deepEqual(calls[0].context, [entry]);
+  assert.equal(calls[0].consent, 'task-chat-v3');
+  assert.equal(calls[0].replyLanguage, 'en');
+  await send();
+  const { context, replyLanguage, ...rest } = calls[1];
+  assert.deepEqual(calls[2], { ...rest, consent: 'task-drafts-v1' });
+  const history = Array.from({ length: 12 }, (_, i) => ({ ...entry, text: ('Chapter ' + i).padEnd(500, '.') }));
+  await send({ context: history });
+  assert.deepEqual(calls[3].context, history);
+  await send({ contextConsent: 'task-chat-v2' });
+  assert.equal(calls[4].consent, 'task-chat-v2');
+  for (const patch of [{ mode: 'demo' }, { context: [...history, ...history] },
+    { context: history, contextConsent: 'task-chat-v2' },
+    { context: [{ ...entry, text: 'name@example.com' }] }]) await assert.rejects(send(patch), /rejected/);
+  assert.equal(calls.length, 5);
 });
 
 test('schedule styling accepts style-only replies and the 0.3.1 compatibility fields', async t => {
@@ -215,6 +336,39 @@ test('the chat sends the app language, preserves localized subject fields and va
   assert.equal(result.tasks[0].subjectMention, 'географии');
   item.subjectName = 'a'.repeat(81);
   await assert.rejects(send(), /unavailable/);
+});
+
+test('a named addClass can use the expanded subject from text when the nickname is in the current message', async t => {
+  const { requestTaskAssistant } = load('services/taskAssistantService.js', {
+    '../config/firebase': { auth: { currentUser: authUser }, app: { options: { projectId: 'planit-hub' } } },
+    '../config/scheduleRecognition': { taskAssistantEnabled: true },
+    './accountAccessService': { getAccountRequestHeaders: async () => ({}) },
+  });
+  const { prepareClassDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const message = 'Постав матешу на понеділок пж, з 10 по 13';
+  const item = { operation: 'addClass', text: 'Математика', subjectName: null, subjectMention: 'матешу',
+    date: '2026-12-21', start: '10:00', end: '13:00', previousStart: null, room: null };
+  let reply;
+  t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ quota, tasks: [reply] }) }));
+  const send = async (patch = {}, text = message) => {
+    reply = { ...item, ...patch };
+    const result = await requestTaskAssistant('user', new AbortController().signal, {
+      adult: true, consent: true, messages: [text], appLanguage: 'uk', subjects: ['Хімія'],
+    });
+    return result.tasks[0];
+  };
+  const schedule = { ...studio, subjects: [{ id: 'chemistry', name: 'Хімія' }], schedule: Array.from({ length: 7 }, () => ({})) };
+  const draft = prepareClassDraft(await send(), schedule);
+  assert.equal(draft.createSubject, true);
+  const { next } = reviewClassDrafts(schedule, [draft]);
+  assert.deepEqual(next.subjects.map(subject => subject.name), ['Хімія', 'Математика']);
+  assert.equal(next.dateLessons[0].lessons[0].subjectId, next.subjects[1].id);
+  for (const patch of [{ operation: 'changeTime' }, { subjectMention: null }, { subjectMention: 'мат' },
+    { text: 'Заняття' }, { text: 'Add a class' }, { text: 'а'.repeat(81) }]) {
+    assert.equal((await send(patch)).subjectName, undefined);
+  }
+  assert.equal((await send({ subjectMention: 'пару' }, 'Постав пару на понеділок')).subjectName, undefined);
+  await assert.rejects(send({ text: 'name@example.com' }), /unavailable/);
 });
 
 test('only a description of each file leaves the device, and a reply may answer with file summaries alone', async t => {
@@ -464,11 +618,12 @@ async function renderAssistant(t, sandbox = false, scheduleId, {
   };
   assistantService.assistantQuota = load('services/aiQuota.js', {}).createAiQuota(assistantService.requestTaskAssistant);
   const Screen = load('pages/Settings/components/Premium/TaskAssistant.jsx', {
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async () => true }) },
     '../../AccountAccessContext': { useAccountAccess() {
       const [adult, setAdult] = React.useState(confirmed);
       return { adult, age: { pending: false, setConfirmed: setAdult } };
     } },
-    'react-native': { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable', ScrollView: 'Scroll',
+    'react-native': { Platform: { OS: os }, Text: 'Text', View: 'View', Image: 'Thumbnail', Pressable: 'Pressable', ScrollView: 'Scroll',
       Animated: { View: 'AnimatedView', Value: class {} }, AccessibilityInfo: {},
       Keyboard: { dismiss() {} }, useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), StyleSheet: { create: styles => styles },
       Linking: { openURL: async url => navigation.push(url) },
@@ -583,6 +738,69 @@ test('the chat shows the server balance and reset, and exhausted requests stay q
   })));
 });
 
+test('a fresh allowance releases a message queued until reset and keeps its original request ID', async t => {
+  const resetAt = Date.now() + 3_600_000;
+  for (const limit of [null, 8]) {
+    const storage = sessionStorage();
+    let balance = { used: 3, limit: 3, resetAt };
+    const chat = await renderAssistant(t, true, 'studio', { confirmed: true, storage,
+      loadQuota: async () => ({ quota: balance, sandbox: true }),
+      respond: async ({ requestId }) => {
+        if (balance.limit === 3) throw Object.assign(Error('exhausted'), { quota: balance });
+        return { requestId, tasks: drafts, quota: { ...balance, used: 4 } };
+      },
+    });
+    await sendMessage(chat, 'Read');
+    const [queued] = storage.current().queue;
+    assert.equal(queued.retryAt, resetAt);
+    await act(async () => chat.button('Chat settings').onPress());
+    const refresh = () => act(async () => chat.button('Refresh AI usage').onPress());
+    await refresh();
+    assert.equal(chat.requests.filter(Boolean).length, 1);
+    balance = { used: 3, limit, resetAt, ...(limit && { bonusUntil: resetAt }) };
+    await refresh();
+    assert.deepEqual(chat.requests.filter(Boolean).map(item => item.requestId), [queued.id, queued.id]);
+    assert.deepEqual(storage.current().queue, []);
+    const { root } = chat.tree;
+    assert.equal(root.findAllByProps({ children: 'Response limit reached' }).length, 0);
+    if (limit === null) {
+      assert.equal(root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
+      assert.ok(root.findByProps({ children: 'Unlimited · Used 4' }));
+      assert.equal(root.findByProps({ label: 'Unlimited · Used 4' }).props.desc, undefined);
+    } else {
+      assert.equal(root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityLabel, 'Responses left · 4 of 8');
+    }
+  }
+});
+
+test('the compact assistant shows unlimited access without a numeric progress bar or a false upgrade prompt', async t => {
+  const { Layout } = await loadChatLayout(t, 'ios', { top: 47, bottom: 34, left: 0, right: 0 }, () => true);
+  const { tree } = await renderAssistant(t, false, undefined, {
+    os: 'ios', Layout, confirmed: true, loadQuota: async () => ({ quota: { limit: null, used: 120, resetAt: null } }),
+  });
+  assert.equal(tree.root.findByProps({ children: 'Unlimited' }).props.accessibilityLabel, 'Unlimited · Used 120');
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
+  assert.equal(tree.root.findAllByProps({ children: 'Response limit reached' }).length, 0);
+});
+
+test('only a usable allowance for the same account can release a scheduled quota retry early', async () => {
+  const assistantQuota = load('services/aiQuota.js', {}).createAiQuota(async () => ({ quota }));
+  const { nextAssistantRequest } = load('services/taskAssistantQueue.js', {
+    './taskAssistantService': { assistantQuota }, './taskAssistantStorage': {},
+  });
+  const due = Date.now() + 3_600_000;
+  const waiting = { error: 'exhausted', retryAt: due };
+  const queue = [{ error: 'app_check', retryAt: due }, { error: 'exhausted', retryAt: null }, waiting];
+  await assistantQuota.load('other', false);
+  assert.equal(nextAssistantRequest(queue, 'user'), undefined);
+  await assistantQuota.load('user', false);
+  assert.equal(nextAssistantRequest(queue, 'user'), waiting);
+  assistantQuota.publish('user', false, { ...quota, resetAt: Date.now() - 1 });
+  assert.equal(nextAssistantRequest(queue, 'user'), undefined);
+  assistantQuota.pause('user');
+  assert.equal(nextAssistantRequest(queue, 'user'), undefined);
+});
+
 test('schedule changes share the pending check, balance and last charged reply', async t => {
   const pending = Promise.withResolvers();
   const chat = await renderAssistant(t, true, undefined, { confirmed: true, loadQuota: () => pending.promise,
@@ -601,6 +819,40 @@ test('schedule changes share the pending check, balance and last charged reply',
   assert.equal(meter().now, 0);
   assert.equal(chat.requests.filter(command => !command).length, 1);
   assert.equal(chat.requests.filter(Boolean).length, 1);
+});
+
+test('an admin quota change supersedes a pending balance and expires at the bonus deadline', async t => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const reads = [];
+  const source = load('services/aiQuota.js', {}).createAiQuota((owner, signal) => {
+    const pending = Promise.withResolvers();
+    reads.push({ signal, ...pending });
+    return pending.promise;
+  });
+  const old = source.load('user', false);
+  const granted = source.load('user', false, false, 1);
+  assert.equal(reads[0].signal.aborted, true);
+  reads[1].resolve({ quota: { ...quota, limit: 6, bonusUntil: now + 1000 } });
+  await granted;
+  reads[0].resolve({ quota });
+  await old;
+  assert.equal(source.snapshot().quota.limit, 6);
+  assert.equal(source.snapshot().reset, now + 1000);
+  t.mock.timers.tick(1001);
+  const refreshed = source.load('user', false, false, 1);
+  assert.equal(source.snapshot().quota, undefined);
+  reads[2].resolve({ quota });
+  await refreshed;
+  const newer = source.load('user', false, false, 2);
+  reads[3].resolve({ quota: { ...quota, limit: null } });
+  await newer;
+  const reply = source.publish('user', false, quota, 1);
+  assert.equal(source.snapshot().quota.limit, null);
+  reads[4].resolve({ quota: { ...quota, limit: null, used: 1 } });
+  await reply;
+  assert.equal(source.snapshot().quota.limit, null);
+  assert.equal(source.snapshot().quota.used, 1);
 });
 
 test('AI balances isolate owners and tiers, discard late reads and expire at the earliest device reset', async t => {
@@ -673,6 +925,86 @@ test('a delayed quota refresh cannot overwrite a newer reply, and a failed check
   const failed = await renderAssistant(t, true, 'studio', { loadQuota: async () => { throw Error('unavailable'); } });
   assert.ok(failed.tree.root.findByProps({ children: 'Couldn’t check your limit. Try refreshing.' }));
   assert.equal(failed.tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
+});
+
+test('a service pause prevents automatic resubmission and preserves a draft for manual retry', async t => {
+  const storage = sessionStorage();
+  let paused = true;
+  const chat = await renderAssistant(t, true, 'studio', { storage, confirmed: true,
+    respond: async command => {
+      if (paused) throw Error('paused');
+      return { quota, requestId: command.requestId, tasks: drafts };
+    } });
+  await sendMessage(chat, 'Review notes');
+  const [request] = storage.current().queue;
+  assert.equal(request.error, 'paused');
+  assert.equal(request.retryAt, null);
+  assert.ok(chat.tree.root.findByProps({ children: 'The assistant was paused. Retry this request when it’s available again.' }));
+  assert.ok(chat.tree.root.findByProps({ children: 'The assistant is temporarily unavailable. Try again later.' }));
+  await chat.online(false);
+  paused = false;
+  await chat.online(true);
+  assert.equal(chat.requests.filter(Boolean).length, 1);
+  await act(async () => chat.button('Try again').onPress());
+  assert.deepEqual(chat.requests.filter(Boolean).map(item => item.requestId), [request.id, request.id]);
+  assert.deepEqual(storage.current().queue, []);
+});
+
+test('an accepted reply finishes during a pause and cannot reopen the service', async t => {
+  const storage = sessionStorage();
+  const answer = Promise.withResolvers();
+  const check = Promise.withResolvers();
+  let signal;
+  const chat = await renderAssistant(t, true, 'studio', { storage, confirmed: true,
+    loadQuota: () => check.promise,
+    respond: async ({ requestId }, controller) => {
+      signal = controller;
+      await answer.promise;
+      return { requestId, quota, tasks: [{ text: 'Delayed draft', date: null }] };
+    },
+  });
+  await sendMessage(chat, 'Study');
+  await act(async () => check.reject(Error('paused')));
+  assert.equal(signal.aborted, false);
+  await act(async () => answer.resolve());
+  assert.equal(storage.current().drafts[0].text, 'Delayed draft');
+  assert.ok(chat.tree.root.findByProps({ children: 'The assistant is temporarily unavailable. Try again later.' }));
+  assert.equal(chat.tree.root.findAllByProps({ accessibilityRole: 'progressbar' }).length, 0);
+});
+
+test('a paused quota survives failed refreshes and late replies until a successful check', async () => {
+  const pending = Promise.withResolvers();
+  let attempts = 0;
+  const source = load('services/aiQuota.js', {}).createAiQuota(() => ++attempts === 2 ? pending.promise : { quota });
+  await source.load('user', false);
+  source.pause('another');
+  assert.equal(source.snapshot().quota, quota);
+  source.pause('user');
+  const refresh = source.load('user', false, true);
+  assert.equal(source.snapshot().error, 'paused');
+  source.publish('user', false, quota);
+  pending.reject(Error('offline'));
+  await refresh;
+  assert.equal(source.snapshot().quota, undefined);
+  assert.equal(source.snapshot().error, 'paused');
+  await source.load('user', false);
+  assert.equal(source.snapshot().quota, quota);
+  assert.equal(source.snapshot().error, null);
+});
+
+test('a paused assistant shows its status until the owner resumes the service and usage refreshes', async t => {
+  let paused = true;
+  const chat = await renderAssistant(t, true, 'studio', { confirmed: true, loadQuota: async () => {
+    if (paused) throw Error('paused');
+    return { quota };
+  } });
+  assert.ok(chat.tree.root.findByProps({ children: 'The assistant is temporarily unavailable. Try again later.' }));
+  assert.equal(chat.tree.root.findAllByProps({ children: 'Couldn’t check your limit. Try refreshing.' }).length, 0);
+  paused = false;
+  await act(async () => chat.button('Refresh AI usage').onPress());
+  assert.equal(chat.tree.root.findAllByProps({ children: 'The assistant is temporarily unavailable. Try again later.' }).length, 0);
+  await sendMessage(chat, 'Review notes');
+  assert.equal(chat.requests.filter(Boolean).length, 1);
 });
 
 test('App Check failures keep the draft retryable and a quota refresh never resends it', async t => {
@@ -803,9 +1135,11 @@ test('adding reviewed tasks commits one change and rejects the entire batch on a
 
 test('failed save keeps all drafts for retry and successful review opens the destination planner without another request', async t => {
   let attempts = 0;
+  const logs = [];
   const { tree, saved, requests, button, input, confirmAge, navigation } = await renderAssistant(t, true, 'studio', {
     studio, items: [{ text: 'Math', date: null }, { text: 'Unrelated task', date: null }],
     onAdd: () => ++attempts > 1,
+    mocks: { '../../../../utils/appLog': { recordLog: (...args) => logs.push(args) } },
   });
   await act(async () => input().onChangeText('Math\nUnrelated task'));
   await confirmAge();
@@ -814,6 +1148,7 @@ test('failed save keeps all drafts for retry and successful review opens the des
   assert.ok(tree.root.findByProps({ children: 'Linked to classes · 1 of 2' }));
   await act(async () => button('Add 2 tasks').onPress());
   assert.equal(saved.length, 0);
+  assert.deepEqual(logs, [['error', 'AI assistant apply draft failed']]);
   assert.equal(tree.root.findAllByType('Input').length, 3);
   assert.ok(tree.root.findByProps({ accessibilityLabel: 'What should change?' }));
   const save = button('Add 2 tasks').onPress;
@@ -1075,7 +1410,7 @@ test('a translated title keeps the original course alias until its title is edit
 });
 
 test('offline messages in different app languages keep separate requests', () => {
-  const { enqueueMessage } = load('services/taskAssistantQueue.js', { './taskAssistantService': {} });
+  const { enqueueMessage } = load('services/taskAssistantQueue.js', { './taskAssistantService': {}, './taskAssistantStorage': {} });
   const first = enqueueMessage([], 'ДЗ по географии', 'live', ['studio'], 'uk');
   const second = enqueueMessage(first, 'Read chapter two', 'live', ['studio'], 'en');
   assert.deepEqual(second.map(item => item.appLanguage), ['uk', 'en']);
@@ -1623,6 +1958,34 @@ test('review checks resulting assignments across moves and edits and ignores del
   assert.ok(deleted.stale && deleted.blocked);
 });
 
+test('assistant moves preserve completed deadlines when a manual date replaces a class', () => {
+  const { prepareTaskDraft, reviewTaskDrafts, buildTaskBatch } = load('utils/taskDraftReview.js', {});
+  const { createTaskDraftResolver } = load('utils/taskDraftLinking.js', {});
+  const due = new Date(2026, 11, 14, 8, 30).getTime();
+  const done = { id: 'a', text: 'Read', completed: true, updatedAt: 1, completedAt: due + 60000,
+    lessonRef: { scheduleId: 's', date: '2026-12-14', lessonIndex: 0, subjectId: 'math', start: '07:00' } };
+  const schedule = { id: 's', repeat: 1, start_time: '08:30', duration: 45,
+    schedule: [{ week1: ['math'] }], subjects: [{ id: 'math', name: 'Math' }],
+    tasks: [done, { ...done, id: 'b', text: 'Write', completedDeadline: due - 60000 }] };
+  const manualRef = { scheduleId: schedule.id, date: '2026-12-15' };
+  const drafts = schedule.tasks.map(({ text }) => ({
+    ...prepareTaskDraft({ operation: 'move', target: text, text, date: manualRef.date }, schedule.tasks, 'en'),
+    manualRef, relink: true,
+  }));
+  const rows = reviewTaskDrafts(drafts, schedule.tasks, createTaskDraftResolver(schedule, new Date(2026, 11, 14)));
+  assert.ok(rows.every(row => !row.blocked));
+  const { tasks, edits } = buildTaskBatch(schedule, rows, 2);
+  let data = { schedules: [schedule] };
+  const actions = load('hooks/useTaskActions.js', {
+    react: { useCallback: callback => callback },
+    '../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+    '../services/attachmentService': { normalizeAttachmentDraftList: () => [] },
+  }).default();
+  assert.equal(actions.addTasks(schedule.id, tasks, edits), true);
+  assert.deepEqual(data.schedules[0].tasks.map(task => task.lessonRef.date), [manualRef.date, manualRef.date]);
+  assert.deepEqual(data.schedules[0].tasks.map(task => task.completedDeadline), [due, due - 60000]);
+});
+
 test('create, edit and move apply together, preserve existing details and never overwrite a concurrent change', () => {
   const { prepareTaskDraft, reviewTaskDrafts, buildTaskBatch } = load('utils/taskDraftReview.js', {});
   const { createTaskDraftResolver } = load('utils/taskDraftLinking.js', {});
@@ -1672,6 +2035,288 @@ async function openChat(chat, label) {
   await act(async () => chat.button('Chat history').onPress());
   await act(async () => chat.button(label).onPress());
 }
+
+async function sendLive(chat, message) {
+  await act(async () => chat.tree.root.findByProps({ accessibilityLabel: 'What should change?' }).props.onChangeText(message));
+  const send = chat.button('Send to OpenAI');
+  assert.equal(send.disabled, false);
+  await act(async () => send.onPress());
+}
+
+test('the first OpenAI send needs explicit permission, even after a legacy introduction', async t => {
+  const storage = sessionStorage();
+  await storage.setItem('task_assistant:user:studio', JSON.stringify({ introduced: 'task-chat-v3' }));
+  const pending = Promise.withResolvers();
+  const confirm = t.mock.fn(() => pending.promise);
+  const alert = t.mock.fn();
+  const options = { storage, confirmed: true, isOnline: false, mocks: {
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm, alert }) },
+  } };
+  const chat = await renderAssistant(t, false, 'studio', options);
+  const details = 'More about privacy';
+  await act(async () => chat.button(details).onPress());
+  const { message } = alert.mock.calls[0].arguments[0];
+  for (const part of ['8,000', 'text excerpts', '30 days', 'background', 'speech service']) assert.ok(message.includes(part));
+  assert.equal(confirm.mock.callCount(), 0);
+  await sendLive(chat, 'Read chapter two');
+  await act(async () => chat.button('Send to OpenAI').onPress());
+  assert.equal(confirm.mock.callCount(), 1);
+  const prompt = confirm.mock.calls[0].arguments[0];
+  assert.equal(prompt.confirmLabel, 'Agree and send');
+  assert.match(prompt.message, /OpenAI.*\n\n.*background/);
+  assert.deepEqual(storage.current().queue, []);
+  await act(async () => pending.resolve(false));
+  assert.equal(chat.input().value, 'Read chapter two');
+  assert.deepEqual(storage.current().queue, []);
+  assert.equal(storage.current().introduced, null);
+  confirm.mock.mockImplementation(async () => true);
+  await act(async () => chat.button('Send to OpenAI').onPress());
+  assert.deepEqual(storage.current().queue[0].messages, ['Read chapter two']);
+  assert.equal(chat.tree.root.findAllByProps({ label: details }).length, 0);
+  await act(async () => chat.button('Chat settings').onPress());
+  assert.ok(chat.button(details));
+  await act(async () => chat.tree.unmount());
+  const next = await renderAssistant(t, false, 'studio', options);
+  await sendLive(next, 'Read chapter three');
+  assert.equal(confirm.mock.callCount(), 2);
+  await next.switchTarget('school');
+  await sendLive(next, 'Review notes');
+  assert.equal(confirm.mock.callCount(), 3);
+});
+
+test('declining dictation keeps the microphone off and accepting it does not authorize OpenAI', async t => {
+  const dictate = t.mock.fn(async () => ({ results: ['Study math'] }));
+  const confirm = t.mock.fn(async () => false);
+  const storage = sessionStorage();
+  const chat = await renderAssistant(t, false, 'studio', { storage, confirmed: true, os: 'android', mocks: {
+    expo: nativeSpeech(dictate),
+    '../../../../context/AppDialogContext': { useAppDialog: () => ({ confirm }) },
+  } });
+  await act(async () => chat.button('Dictate').onPress());
+  assert.equal(dictate.mock.callCount(), 0);
+  assert.match(confirm.mock.calls[0].arguments[0].message, /Android.*class names/);
+  confirm.mock.mockImplementation(async ({ confirmLabel }) => confirmLabel === 'Dictate');
+  await act(async () => chat.button('Dictate').onPress());
+  assert.equal(dictate.mock.callCount(), 1);
+  assert.equal(storage.current().voiceNotice, true);
+  await act(async () => chat.button('Send to OpenAI').onPress());
+  assert.equal(confirm.mock.calls[2].arguments[0].confirmLabel, 'Agree and send');
+  assert.equal(storage.current().transcript, 'Study math');
+  assert.deepEqual(chat.requests.filter(Boolean), []);
+});
+
+test('a class accepts short time and day corrections in one review without a second AI request', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16, 14).getTime() });
+  const storage = sessionStorage();
+  let saved;
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, storage, os: 'android',
+    studio: { ...studio, subjects: [] },
+    items: [{ operation: 'addClass', text: 'Фізика', subjectName: 'Фізика', date: null, start: null, end: null }],
+    onAdd: (id, tasks, edits, plan) => { saved = plan.next; },
+  });
+  await sendLive(chat, 'Поставь физику с 5 по 7 пожалуйста');
+  assert.equal(chat.button('Save').disabled, true);
+  assert.ok(chat.tree.root.findByProps({ children: 'What day is this class?' }));
+  const initial = storage.current().drafts[0];
+  assert.deepEqual([initial.createSubject, initial.newName, initial.start, initial.end], [true, 'Фізика', '05:00', '07:00']);
+  await act(async () => chat.tree.root.findByProps({ accessibilityLabel: 'Room' }).props.onChangeText('1-13'));
+  await chat.online(false);
+  await sendLive(chat, 'С 5 по 7 говорю');
+  await sendLive(chat, 'на понеділок');
+  const session = storage.current();
+  assert.deepEqual(session.turns.map(turn => turn.status), ['revised', 'revised', undefined]);
+  assert.deepEqual(session.drafts, [{ ...initial, room: '1-13', date: '2026-12-21' }]);
+  assert.deepEqual(session.queue, []);
+  assert.deepEqual(session.reviews, []);
+  assert.equal(chat.requests.filter(Boolean).length, 1);
+  assert.equal(saved, undefined);
+  assert.equal(chat.button('Save').disabled, false);
+  await act(async () => chat.button('Save').onPress());
+  assert.equal(saved.subjects[0].name, 'Фізика');
+  assert.equal(saved.dateLessons[0].lessons[0].room, '1-13');
+  assert.equal(storage.current().drafts, null);
+});
+
+test('a proposed timetable stays in one review until the user saves all classes', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16, 14).getTime() });
+  const names = ['Математика', 'Фізика', 'Історія', 'Хімія', 'Біологія'];
+  let saved;
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true,
+    studio: { ...studio, subjects: [{ id: 'chemistry', name: 'Хімія' }], schedule: Array.from({ length: 7 }, () => ({})) },
+    items: names.map((text, index) => ({ operation: 'addClass', text, subjectName: text, date: '2026-12-' + (21 + index),
+      start: '10:00', end: '11:20', scope: 'once' })),
+    onAdd: (id, tasks, edits, plan) => { saved = plan.next; },
+  });
+  await sendLive(chat, 'забий розклад парами, не важливо якими і коли, просто забий');
+  assert.equal(saved, undefined);
+  assert.equal(chat.button('Save').disabled, false);
+  await act(async () => chat.button('Save').onPress());
+  assert.equal(saved.subjects.length, names.length);
+  assert.deepEqual(saved.dateLessons.map(day => saved.subjects.find(s => s.id === day.lessons[0].subjectId).name), names);
+});
+
+test('a language request stays in the chat, and an extra class keeps the first review', async t => {
+  const storage = sessionStorage();
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, storage, studio,
+    respond: async ({ requestId, context }) => ({ requestId, quota, revisesDraft: !!context, tasks: [{ operation: 'addClass', text: 'Math',
+      subjectName: 'Math', date: '2026-12-21', start: null, end: null }] }),
+  });
+  await sendLive(chat, 'What');
+  await sendLive(chat, 'English pls');
+  assert.ok(chat.tree.root.findByProps({ children: 'I’ll reply in English in this chat.' }));
+  assert.equal(chat.requests.filter(Boolean).length, 0);
+  await sendLive(chat, 'Hey dickhead put math on Monday');
+  assert.deepEqual(chat.requests.at(-1).messages, ['put math on Monday']);
+  assert.equal(chat.requests.at(-1).context, undefined);
+  assert.equal(chat.requests.at(-1).replyLanguage, 'en');
+  assert.ok(chat.tree.root.findByProps({ children: 'What time does the class start?' }));
+  const first = storage.current().requestId;
+  await sendLive(chat, 'И ещё на вторник с 22 по 23');
+  assert.deepEqual(chat.requests.at(-1).context, [{ text: 'put math on Monday', today: chat.requests[1].today, state: 'draft' }]);
+  assert.equal(storage.current().requestId, first);
+  assert.equal(storage.current().reviews[0].drafts[0].start, '22:00');
+  await openChat(chat, 'New chat');
+  await sendLive(chat, 'Add physics');
+  assert.equal(chat.requests.at(-1).context, undefined);
+  assert.equal(chat.requests.at(-1).replyLanguage, undefined);
+  await openChat(chat, 'What');
+  assert.equal(storage.current().replyLanguage, 'en');
+});
+
+test('a revision replaces only an untouched draft and a retry freezes its original context', async t => {
+  const storage = sessionStorage();
+  let attempts = 0;
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, storage, respond: async ({ requestId }) => {
+    if (++attempts === 3) throw Error('unavailable');
+    return { requestId, quota, tasks: [{ text: 'Read chapter two', date: attempts === 1 ? null : '2026-12-21' }],
+      revisesDraft: attempts > 1 };
+  } });
+  await sendLive(chat, 'Read chapter two');
+  await sendLive(chat, 'Make it next Monday');
+  assert.equal(storage.current().turns[0].status, 'revised');
+  assert.equal(storage.current().drafts[0].date, '2026-12-21');
+  assert.deepEqual(storage.current().reviews, []);
+  await sendLive(chat, 'Actually on Friday');
+  const attempt = chat.requests.at(-1);
+  assert.deepEqual(attempt.context.map(turn => turn.text), ['Read chapter two', 'Make it next Monday']);
+  assert.deepEqual(storage.current().queue[0].context, attempt.context);
+  await act(async () => chat.input().onChangeText('Private manual edit'));
+  await act(async () => chat.button('Try again').onPress());
+  assert.deepEqual(chat.requests.at(-1), attempt);
+  assert.equal(storage.current().drafts[0].text, 'Private manual edit');
+  assert.equal(storage.current().reviews.length, 1);
+});
+
+test('a queued follow-up takes context from its own chat after reopening, without replaying attachments or local edits', async t => {
+  const storage = sessionStorage();
+  const options = { confirmed: true, storage, items: [{ text: 'Read chapter two', date: null }] };
+  const chat = await renderAssistant(t, false, 'studio', options);
+  await sendLive(chat, 'Read chapter two');
+  await act(async () => chat.input().onChangeText('Edited locally'));
+  await chat.online(false);
+  await sendLive(chat, 'Also chapter three');
+  await sendLive(chat, 'Help');
+  await sendLive(chat, 'Add a report');
+  assert.equal(storage.current().queue.length, 2);
+  await openChat(chat, 'New chat');
+  await sendLive(chat, 'Write an essay');
+  await act(async () => chat.tree.unmount());
+  const resumed = await renderAssistant(t, false, 'studio', options);
+  const [second, third, fresh] = resumed.requests.filter(Boolean);
+  assert.deepEqual(second.context.map(item => item.text), ['Read chapter two']);
+  assert.deepEqual(third.context.map(item => item.text), ['Read chapter two', 'Also chapter three']);
+  assert.equal(fresh.context, undefined);
+  assert.doesNotMatch(JSON.stringify(resumed.requests), /Edited locally/);
+});
+
+test('context keeps the newest complete messages by size and stops at a privacy boundary', async () => {
+  const { assistantContext } = load('utils/assistantConversation.js', {});
+  const item = { id: 'new', messages: ['One', 'Two', 'Three', 'Four', 'Five'], version: 'task-chat-v3', scheduleIds: ['studio'] };
+  const earlier = Array.from({ length: 25 }, (_, index) => ({
+    id: String(index), messages: ['Read chapter ' + index], today: '2026-12-16',
+    scheduleIds: ['studio'], reply: [{ text: 'Private' }],
+  }));
+  const context = async (turns, patch = {}) => (await assistantContext({ turns: [...turns, item] }, { ...item, ...patch })).context;
+  assert.deepEqual((await context(earlier)).map(entry => entry.text), earlier.map(entry => entry.messages[0]));
+  const long = earlier.map(turn => ({ ...turn, messages: [turn.messages[0].padEnd(700, 'я')] }));
+  const recent = await context(long);
+  assert.deepEqual(recent.map(entry => entry.text), long.slice(-10).map(entry => entry.messages[0]));
+  assert.ok(JSON.stringify(recent).length <= 8000);
+  const batch = { ...long[0], messages: ['Older'.padEnd(800, 'x'), 'Keep this too'] };
+  assert.deepEqual((await context([batch, ...long.slice(-10)])).map(entry => entry.text),
+    ['Keep this too', ...recent.map(entry => entry.text)]);
+  assert.equal(await context(earlier, { version: 'task-chat-v2' }), undefined);
+  assert.equal(await context(earlier, { version: 'task-drafts-v1' }), undefined);
+  assert.equal(await context(earlier, { repeat: true }), undefined);
+  for (const patch of [{ status: 'discarded' }, { status: 'cancelled' }, { status: 'rejected' }, { today: undefined },
+    { results: [{ undone: true }] }, { scheduleIds: ['other'] }, { files: [{ name: 'private.pdf' }] },
+    { messages: ['name@example.org'] }]) assert.equal(await context([...earlier, { ...earlier[0], ...patch }]), undefined);
+});
+
+test('chat context crosses archived pages without opening them in the UI', async t => {
+  const storage = sessionStorage();
+  const { saveAssistantSession, loadAssistantSession } = load('services/taskAssistantStorage.js', {
+    '@react-native-async-storage/async-storage': storage,
+  });
+  const initial = await loadAssistantSession('user', 'studio');
+  const turns = Array.from({ length: 48 }, (_, i) => ({
+    id: 'old' + i, messages: ['Read chapter ' + i], scheduleIds: ['studio'], today: '2026-12-15', status: 'empty',
+  }));
+  const saved = await saveAssistantSession('user', 'studio', { ...initial, turns, launch: 'first-launch' });
+  await saveAssistantSession('user', 'studio', saved);
+  assert.equal(storage.current().archive, 2);
+  const chat = await renderAssistant(t, false, 'studio', { confirmed: true, storage });
+  await sendLive(chat, 'Also read chapter 49');
+  assert.deepEqual(chat.requests.at(-1).context.map(item => item.text), turns.map(turn => turn.messages[0]));
+  assert.equal(storage.current().turns.length, 17);
+});
+
+test('a cancelled request is not put back in the queue when its history finishes loading', async () => {
+  let finish;
+  const page = new Promise(resolve => { finish = resolve; });
+  const reads = [];
+  const { deliverNext, enqueueMessage } = load('services/taskAssistantQueue.js', {
+    './taskAssistantService': {},
+    './taskAssistantStorage': { loadAssistantPage: (...args) => { reads.push(args); return page; } },
+  });
+  const queue = enqueueMessage([], 'Move it', 'live', ['studio'], 'en', undefined, undefined, 'current');
+  const state = { session: { chatId: 'current', archive: 1, queue, turns: [{ id: queue[0].id }] } };
+  const store = { snapshot: () => state, update: patch => Object.assign(state, patch),
+    change: () => assert.fail('A cancelled request must not be saved again') };
+  const job = deliverNext(store, 'user', { id: 'studio' }, 'en');
+  assert.deepEqual(reads, [['user', 'studio', 1, 'current']]);
+  state.session = { ...state.session, queue: [] };
+  finish([{ id: 'old', today: '2026-12-16', scheduleIds: ['studio'], messages: ['Read'], status: 'empty' }]);
+  await job;
+  assert.equal(state.sending, null);
+  assert.deepEqual(state.session.queue, []);
+});
+
+test('reopening the queue preserves frozen history and renews the old chat notice', async () => {
+  const storage = sessionStorage();
+  const { saveAssistantSession, loadAssistantSession } = load('services/taskAssistantStorage.js', {
+    '@react-native-async-storage/async-storage': storage,
+  });
+  const entry = { text: 'Math on Tuesday', today: '2026-12-16', state: 'draft' };
+  const old = { id: 'old', version: 'task-chat-v2', today: entry.today, messages: ['At 9'], attempts: 1, context: [entry] };
+  const current = { ...old, id: 'new', version: 'task-chat-v3', context: Array(15).fill(entry) };
+  await saveAssistantSession('user', 'studio', { queue: [old, current], introduced: old.version, voiceIntro: old.version });
+  const session = await loadAssistantSession('user', 'studio');
+  assert.deepEqual(session.queue, [old, current]);
+  assert.equal(session.introduced, null);
+  assert.notEqual(session.voiceIntro, current.version);
+  await saveAssistantSession('user', 'studio', { queue: [{ ...old, context: current.context }] });
+  await assert.rejects(loadAssistantSession('user', 'studio'), /invalid-queue/);
+});
+
+test('class requests leave names out of teacher fields and keep negations and course titles intact', () => {
+  const { assistantMessageText } = load('utils/assistantConversation.js', {});
+  assert.equal(assistantMessageText('Йоу, пупсик, можешь поставить на понедельник химию, с 13 по 15, преподаватель Иванов Иван. Аудитория 1-13.'),
+    'можешь поставить на понедельник химию, с 13 по 15. Аудитория 1-13.');
+  assert.equal(assistantMessageText('Ало хуесос дырявый, поставь физику с 5 по 7 пожалуйста'), 'поставь физику с 5 по 7 пожалуйста');
+  for (const text of ['Hey do not put math on Monday', 'Write to the teacher', 'Add English on Monday',
+    'Привіт, не став фізику', 'Add a teacher training class on Friday']) assert.equal(assistantMessageText(text), text);
+});
 
 test('a fresh launch starts empty and a previous reply opens as an independent offline copy', async t => {
   const storage = sessionStorage();
@@ -1999,7 +2644,9 @@ test('account cleanup waits for pending edits and rejects late writes without cl
 
 function fileMocks(t, drafts, { analyze = async () => ({ kind: 'pdf', pages: 3, excerpt: 'Lab 3. Measure the pendulum.' }), pick } = {}) {
   const released = t.mock.fn(async () => {});
-  const library = files => files.map(({ id, name, mimeType, size }) => ({ id, fileId: id, name, mimeType, size, storageMode: 'local' }));
+  const library = files => files.map(({ id, name, mimeType, size, imagePreview }) => ({
+    id, fileId: id, name, mimeType, size, storageMode: 'local', ...(imagePreview && { imagePreview }),
+  }));
   const attachments = {
     pickAttachmentFiles: pick || (async () => ({ attachments: drafts, errors: [] })),
     pickAttachmentPhotos: async () => ({ attachments: [], errors: [] }), captureAttachmentPhoto: async () => ({ attachments: [], errors: [] }),
@@ -2018,6 +2665,8 @@ test('attached files are read on the device, can be checked and sent with or wit
   const storage = sessionStorage();
   const lab = { id: 'lab', name: 'lab3.pdf', mimeType: 'application/pdf', size: 1200 };
   const { released, mocks } = fileMocks(t, [lab, { id: 'scan', name: 'scan.png', mimeType: 'image/png', size: 900 }]);
+  const confirm = t.mock.fn(async () => false);
+  mocks['../../../../context/AppDialogContext'] = { useAppDialog: () => ({ confirm }) };
   const chat = await renderAssistant(t, false, 'studio', { storage, confirmed: true, mocks });
   const { button, tree } = chat;
   assert.equal(button('Send to OpenAI').disabled, true);
@@ -2035,6 +2684,12 @@ test('attached files are read on the device, can be checked and sent with or wit
   await act(async () => button('lab3.pdf').onPress());
   await act(async () => excerpt().onChangeText('Lab 3 instructions'));
   await act(async () => button('Send to OpenAI').onPress());
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.equal(storage.current().attached[0].excerpt, 'Lab 3 instructions');
+  assert.deepEqual(storage.current().queue, []);
+  assert.deepEqual(chat.requests.filter(Boolean), []);
+  confirm.mock.mockImplementation(async () => true);
+  await act(async () => button('Send to OpenAI').onPress());
   const sent = chat.requests.at(-1);
   assert.deepEqual(sent.messages, ['']);
   assert.deepEqual(sent.files.map(({ message, name, excerpt, pages }) => ({ message, name, excerpt, pages })),
@@ -2042,6 +2697,42 @@ test('attached files are read on the device, can be checked and sent with or wit
   assert.deepEqual(storage.current().attached, []);
   assert.deepEqual(storage.current().turns[0].files, [{ message: 0, name: 'lab3.pdf', mimeType: 'application/pdf' }]);
   assert.equal(released.mock.callCount(), 1, 'a sent file stays until the reply is reviewed');
+});
+
+test('a photo without text keeps a local thumbnail and offers schedule import after the task and class actions', async t => {
+  const storage = sessionStorage();
+  const uri = 'data:image/jpeg;base64,/9j/2Q==';
+  const photo = { id: 'pic', name: 'pic.webp', mimeType: 'image/webp', size: 900, imagePreview: { uri } };
+  const { mocks } = fileMocks(t, [photo], { analyze: async () => ({ kind: 'image' }) });
+  let modal;
+  const { tree, button, requests } = await renderAssistant(t, false, 'studio', {
+    storage, confirmed: true,
+    respond: async ({ requestId }) => ({ requestId, quota, tasks: [], files: [{ ref: 'f1', summary: 'Unknown.' }] }),
+    mocks: { ...mocks, '../../../../config/scheduleRecognition': { showScheduleRecognition: true },
+      '../../../../components/modals/ImportScheduleModal': { default: props => { modal = props; return null; } } },
+  });
+  await act(async () => button('Attach files').onPress());
+  await act(async () => button('Files').onPress());
+  assert.equal(tree.root.findByType('Thumbnail').props.source.uri, uri);
+  await act(async () => button('pic.webp').onPress());
+  assert.ok(tree.root.findByProps({ children: 'No text was found in this photo.' }));
+  assert.ok(tree.root.findByProps({ children: 'For this photo, OpenAI will only receive the file name, type and size.' }));
+  await act(async () => tree.root.findByType('Thumbnail').props.onError());
+  assert.equal(tree.root.findAllByType('Thumbnail').length, 0);
+  assert.ok(tree.root.findByType('Image'));
+  await act(async () => button('Send to OpenAI').onPress());
+  const { describeFiles } = load('utils/assistantFiles.js', {});
+  assert.deepEqual(describeFiles(requests.at(-1).files), [{ ref: 'f1', message: 0, kind: 'image', name: 'pic.webp', size: 900 }]);
+  assert.deepEqual(storage.current().turns[0].files, [{ message: 0, name: 'pic.webp', mimeType: 'image/webp' }]);
+  assert.equal(tree.root.findByType('Thumbnail').props.source.uri, uri);
+  assert.ok(tree.root.findByProps({ children: 'No text was found in this photo.' }));
+  assert.equal(tree.root.findAllByProps({ children: 'Unknown.' }).length, 0);
+  const actions = tree.root.findAllByType('Button').map(node => node.props.label);
+  assert.deepEqual(actions.slice(actions.indexOf('New task'), actions.indexOf('Create schedule') + 1),
+    ['New task', 'Add to a class', 'Create schedule']);
+  assert.equal(button('Create schedule').variant, 'ghost');
+  await act(async () => button('Create schedule').onPress());
+  assert.deepEqual(modal.initialSources, [{ uri: 'copy:pic', photo: true }]);
 });
 
 test('demo mode and a full message keep files out, and a cancelled read keeps earlier files only', async t => {
@@ -2108,6 +2799,7 @@ test('a reply places files on tasks and classes, suggests a schedule and leaves 
   assert.equal(storage.current().drafts[1].subjectId, 'physics');
   assert.ok(tree.root.findByProps({ children: 'Files appear in every “Physics” class.' }));
   assert.ok(tree.root.findByProps({ children: 'Looks like a timetable. Create a new schedule from it?' }));
+  assert.equal(button('Create schedule').variant, 'primary');
   assert.ok(tree.root.findByProps({ children: 'Couldn’t tell what’s in this file.' }));
 
   await act(async () => button('Attach “notes.txt”').onPress());
@@ -2268,6 +2960,7 @@ test('Android shows the first dictation in the only composer and discards cancel
 
 test('Android streams into the composer and keeps recognition failures in PlanIt', async t => {
   const withSequence = t.mock.fn(voiceMotion.withSequence);
+  const logs = [];
   const listeners = {};
   let pending;
   const speech = {
@@ -2281,6 +2974,7 @@ test('Android streams into the composer and keeps recognition failures in PlanIt
   };
   const startActivityAsync = t.mock.fn();
   const form = await renderAssistant(t, true, 'studio', { os: 'android', mocks: {
+    '../../../../utils/appLog': { recordLog: (...args) => logs.push(args) },
     'react-native-reanimated': { ...voiceMotion, withSequence },
     expo: { requireOptionalNativeModule: () => speech }, 'expo-intent-launcher': { startActivityAsync },
   } });
@@ -2322,6 +3016,8 @@ test('Android streams into the composer and keeps recognition failures in PlanIt
     assert.equal(form.input().value, 'Unsent');
     assert.equal(startActivityAsync.mock.callCount(), 0);
   }
+  assert.deepEqual(logs, ['voice_unavailable', 'voice_permission', 'voice_language_unavailable']
+    .map(code => ['error', 'AI assistant dictation failed', { code }]));
   assert.deepEqual(form.requests, [undefined]);
 });
 
@@ -2407,7 +3103,8 @@ test('iOS streams only to the composer, scopes hints to selected schedules and r
     cancel: t.mock.fn(),
   };
   await storage.setItem('task_assistant:user:studio', JSON.stringify({
-    launch: 'first-launch', voiceIntro: 'task-drafts-v1', text: 'Unsent', aliases: [{ subjectId: 'math', name: 'Algebra' }],
+    launch: 'first-launch', voiceIntro: 'task-drafts-v1', voiceNotice: true, text: 'Unsent',
+    aliases: [{ subjectId: 'math', name: 'Algebra' }],
   }));
   const form = await renderAssistant(t, true, 'studio', {
     os: 'ios', studio, storage, confirmed: true, schoolSubjects: [{ name: 'Private subject' }],
@@ -2816,6 +3513,67 @@ test('a room and a shift can be edited together without losing an unfinished shi
   assert.equal(chat.requests.filter(Boolean).length, 1);
 });
 
+test('class time ranges preserve literal hours and exclude dates, slots, assignments and ambiguous times', () => {
+  const { classTimeRange } = load('utils/assistantClasses.js', {});
+  for (const text of ['Поставь физику с 5 по 7 пожалуйста', 'Додай фізику з 5 до 7', 'Put math from 5 to 7 on Monday']) {
+    assert.deepEqual(classTimeRange(text), { start: '05:00', end: '07:00' });
+  }
+  assert.deepEqual(classTimeRange('Поставь на понедельник химию, с 13 по 15, преподаватель Иванов. Аудитория 1-13.'),
+    { start: '13:00', end: '15:00' });
+  assert.deepEqual(classTimeRange('Math 9:15–11:05'), { start: '09:15', end: '11:05' });
+  for (const text of ['з 5 до 7 січня', 'с 5 по 7 мая', 'from 5 to 7 pm', 'from 5 to 7:60', 'from 5 to 24',
+    'з 7 до 7', 'з 7 до 5', 'с 5 по 7 вечера', 'вечером с 5 до 7', 'сторінки з 5 до 7', 'Math slots from 5 to 7',
+    'Read pages from 5 to 7', 'с 5 по 7 пару', 'не з 5 до 7', 'not from 5 to 7', 'from 5 to 7 or 8 to 10',
+    'з 5 до 7 і з 9 до 11', 'from 5 to 7.05', '5-7', 'at 13:30']) {
+    assert.equal(classTimeRange(text), null, text);
+  }
+});
+
+test('class draft clarifications apply only standalone dates and complete time ranges', () => {
+  const { classDraftClarification } = load('utils/assistantClasses.js', {});
+  const parse = text => classDraftClarification(text, '2026-12-16');
+  assert.deepEqual(parse('С 5 по 7 говорю'), { start: '05:00', end: '07:00' });
+  assert.deepEqual(parse('з 5 до 7, будь ласка!'), { start: '05:00', end: '07:00' });
+  assert.deepEqual(parse('на понеділок'), { date: '2026-12-21' });
+  assert.deepEqual(parse('на вторник'), { date: '2026-12-22' });
+  assert.deepEqual(parse('во вторник с 22 по 23'), { date: '2026-12-22', start: '22:00', end: '23:00' });
+  assert.equal(parse('И ещё на вторник с 22 по 23'), null);
+  assert.equal(parse('на следующий вторник'), null);
+  assert.deepEqual(parse('19 грудня'), { date: '2026-12-19' });
+  assert.deepEqual(parse('tomorrow'), { date: '2026-12-17' });
+  assert.deepEqual(parse('о 9:15'), { start: '09:15' });
+  assert.deepEqual(parse('at 13:30'), { start: '13:30' });
+  assert.deepEqual(parse('завтра з 9:30 до 11'), { date: '2026-12-17', start: '09:30', end: '11:00' });
+  assert.deepEqual(parse('from 5 to 7 on Monday'), { date: '2026-12-21', start: '05:00', end: '07:00' });
+  for (const text of ['Поставь физику с 5 по 7', 'add math tomorrow', 'from 5 to 7, room 201', 'завтра чи післязавтра',
+    'завтра о 5', 'tomorrow 11:99', 'tomorrow?', 'from 6 to 5', '5-7', 'з 5 до 7 числа', '31.02.2027']) {
+    assert.equal(parse(text), null, text);
+  }
+});
+
+test('class drafts propose a new subject only for an explicit unmatched subject on addClass', () => {
+  const { prepareClassDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const schedule = { ...studio, subjects: [], schedule: Array.from({ length: 7 }, () => ({})) };
+  const input = { operation: 'addClass', text: 'Фізика', subjectName: 'Фізика', subjectMention: 'физику',
+    date: null, start: '05:00', end: '07:00' };
+  const draft = prepareClassDraft(input, schedule);
+  assert.equal(draft.createSubject, true);
+  assert.equal(draft.newName, 'Фізика');
+  assert.equal(reviewClassDrafts(schedule, [draft]).rows[0].hint, 'check_date');
+  const review = reviewClassDrafts(schedule, [{ ...draft, date: '2026-12-17' }]);
+  assert.equal(review.next.subjects[0].name, 'Фізика');
+  assert.equal(schedule.subjects.length, 0);
+  const known = prepareClassDraft(input, studio);
+  assert.equal(known.subjectId, 'physics');
+  assert.ok(!known.createSubject);
+  const duplicate = prepareClassDraft(input, { subjects: [...studio.subjects, { id: 'more', name: 'Фізика' }] });
+  assert.equal(duplicate.subjectId, null);
+  assert.ok(!duplicate.createSubject);
+  for (const patch of [{ operation: 'changeTime' }, { subjectName: null }, { subjectName: ' ' }, { subjectName: 'a'.repeat(81) }]) {
+    assert.ok(!prepareClassDraft({ ...input, ...patch }, schedule).createSubject);
+  }
+});
+
 test('missing dates, ambiguous classes and overlapping proposals require clarification', async t => {
   const { prepareClassDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
   const schedule = { ...studio, id: 'studio' };
@@ -2926,10 +3684,15 @@ test('pending work updates the badge without opening dialogs on refresh or on a 
   await act(async () => { tree = create(screen()); });
   assert.deepEqual(calls, []);
   session.drafts = [{ text: 'Math' }];
+  session.reviews = [{ requestId: 'second' }];
   session.queue = [{ error: 'unavailable', retryAt: Date.now() + 5000 }, { error: 'empty' }];
   await act(async () => tree.update(screen()));
   await act(async () => tree.update(screen()));
-  assert.deepEqual(calls, [['user', 'school', 2]]);
+  assert.deepEqual(calls, [['user', 'school', 1]]);
+  session.chats = [{ chatId: 'other', drafts: [{ text: 'Physics' }] }];
+  session.queue.push({ chatId: 'other', error: 'invalid' });
+  await act(async () => tree.update(screen()));
+  assert.deepEqual(calls, [['user', 'school', 1], ['user', 'school', 0], ['user', 'school', 2]]);
   await act(async () => tree.unmount());
   assert.deepEqual(calls.at(-1), ['user', 'school', 0]);
 });
@@ -3640,6 +4403,92 @@ test('one-time days replace only their date, keep class positions and can be res
   assert.deepEqual(later.dateLessons.map(entry => entry.date), ['2027-01-04'], 'days older than a week are dropped');
 });
 
+test('one-time edits skip a vanished spring interval and never move a linked task into it', t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 2, 27).getTime() });
+  const { prepareClassDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { buildLessonOccurrences } = load('utils/scheduleTime.js', {});
+  const original = { ...structuredClone(studio), id: 'school', repeat: 1,
+    schedule: Array.from({ length: 7 }, () => ({ week1: [] })) };
+  original.schedule[5].week1.push({ subjectId: 'math', timeMode: 'custom', startTime: '03:10', endTime: '03:40' });
+  original.tasks = [{ id: 'task', lessonRef: { scheduleId: 'school', subjectId: 'math', date: '2026-03-28', lessonIndex: 0 } }];
+  const change = { text: 'Math', operation: 'addClass', date: '2026-03-29', start: '03:10', end: '03:40' };
+  for (const input of [change, { ...change, operation: 'moveClass', fromDate: '2026-03-28' }]) {
+    const draft = prepareClassDraft(input, original);
+    const review = reviewClassDrafts(original, [draft]);
+    assert.equal(review.rows[0].hint, 'class_time_skipped');
+    assert.equal(review.next, original);
+    assert.equal(review.next.tasks[0].lessonRef.date, '2026-03-28');
+  }
+  for (const [start, end] of [['02:45', '04:15'], ['04:00', '04:30']]) {
+    const draft = prepareClassDraft({ ...change, start, end }, original);
+    const updated = reviewClassDrafts(original, [draft]).next;
+    assert.equal(buildLessonOccurrences(updated, { from: change.date, horizonDays: 1 }).length, 1);
+  }
+});
+
+test('a late one-time class cannot overlap the start of a legacy overnight class', () => {
+  const { planOneTimeClass } = load('utils/oneTimeClasses.js', {});
+  const schedule = structuredClone(studio);
+  schedule.schedule[3].week2 = [{ subjectId: 'physics', timeMode: 'custom', startTime: '23:10', endTime: '00:15' }];
+  const add = { operation: 'addClass', date: '2026-12-17', lesson: { subjectId: 'math' }, start: '23:20', end: '23:45' };
+  const now = new Date(2026, 11, 16);
+  assert.equal(planOneTimeClass(schedule, add, now), null);
+  assert.equal(planOneTimeClass(schedule, { ...add, start: '22:25', end: '23:10' }, now).dateLessons.length, 1);
+});
+
+test('a move reserves both one-time dates without evicting another change or moving a task alone', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16).getTime() });
+  const { prepareClassDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { MAX_ONE_TIME_DAYS, restoreRegularDay } = load('utils/oneTimeClasses.js', {});
+  const { formatLocalDateKey } = load('utils/scheduleTime.js', {});
+  const schedule = {
+    ...structuredClone(studio), id: 'studio',
+    tasks: [{ id: 'task', lessonRef: { scheduleId: 'studio', subjectId: 'physics', date: '2026-12-17',
+      dayIndex: 3, weekKey: 'week2', lessonIndex: 0, seriesId: 'series', start: '10:00', end: '11:15' } }],
+    dateLessons: Array.from({ length: MAX_ONE_TIME_DAYS - 1 }, (_, index) => ({
+      date: formatLocalDateKey(new Date(2027, 0, index + 1)), lessons: [],
+    })),
+  };
+  const move = prepareClassDraft({ text: 'Завтра пара з фізики переноситься на післязавтра', date: '2026-12-16' }, schedule);
+  const blocked = reviewClassDrafts(schedule, [move]);
+  assert.equal(blocked.rows[0].hint, 'one_time_limit');
+  assert.equal(blocked.rows[0].blocked, true);
+  assert.equal(blocked.next, schedule);
+  assert.equal(schedule.tasks[0].lessonRef.date, '2026-12-17');
+
+  const free = restoreRegularDay(schedule, schedule.dateLessons[0].date);
+  const moved = reviewClassDrafts(free, [move]).next;
+  assert.equal(moved.dateLessons.length, MAX_ONE_TIME_DAYS);
+  assert.deepEqual(moved.dateLessons[0].lessons, [null]);
+  assert.equal(moved.dateLessons[1].lessons.at(-1).subjectId, 'physics');
+  assert.equal(moved.tasks[0].lessonRef.date, '2026-12-18');
+  assert.deepEqual(moved.dateLessons.slice(2), schedule.dateLessons.slice(1));
+});
+
+test('full one-time schedules allow existing dates to change and expired dates to be reclaimed', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16).getTime() });
+  const { prepareClassDraft, reviewClassDrafts } = load('utils/assistantClasses.js', {});
+  const { MAX_ONE_TIME_DAYS, setOneTimeDay } = load('utils/oneTimeClasses.js', {});
+  const { formatLocalDateKey } = load('utils/scheduleTime.js', {});
+  const schedule = { ...structuredClone(studio), dateLessons: Array.from({ length: MAX_ONE_TIME_DAYS }, (_, index) => ({
+    date: formatLocalDateKey(new Date(2027, 0, index + 1)), lessons: [],
+  })) };
+  const change = prepareClassDraft({ text: 'Зміни аудиторію для фізики завтра на 204', date: '2026-12-16' }, schedule);
+  assert.equal(change.operation, 'changeRoom');
+  const blocked = reviewClassDrafts(schedule, [change]);
+  assert.equal(blocked.rows[0].hint, 'one_time_limit');
+  assert.equal(blocked.next, schedule);
+  const lessons = [{ subjectId: 'physics' }];
+  const modified = setOneTimeDay(schedule, '2027-01-01', lessons);
+  assert.equal(modified.dateLessons[0].lessons, lessons);
+  const available = { ...schedule, dateLessons: [{ date: '2026-12-01', lessons: [] }, ...schedule.dateLessons.slice(1)] };
+  const changed = reviewClassDrafts(available, [change]).next;
+  assert.equal(changed.dateLessons.length, MAX_ONE_TIME_DAYS);
+  assert.equal(changed.dateLessons[0].date, '2026-12-17');
+  assert.equal(changed.dateLessons[0].lessons[0].room, '204');
+});
+
 test('live copies keep one-time days with known subjects only', () => {
   const { projectLiveSchedule } = load('utils/scheduleValidation.js', {});
   const source = { ...structuredClone(studio), name: 'Design', dateLessons: [
@@ -3904,7 +4753,7 @@ test('a partial result is split without silently dropping the other message or c
   assert.deepEqual(storage.current().queue, []);
   assert.equal(storage.current().turns[0].status, 'empty');
   assert.deepEqual(storage.current().turns.map(turn => turn.messages), [['Something unclear'], ['Finish lab']]);
-  assert.ok(form.tree.root.findByProps({ children: 'Try “Move physics tomorrow 15 minutes later” or “Mark the report as done”.' }));
+  assert.ok(form.tree.root.findByProps({ children: 'What should I change? Include the task or class and when it’s due.' }));
   assert.deepEqual(storage.current().prompts, ['Finish lab']);
   assert.equal(form.saved.length, 0);
 });

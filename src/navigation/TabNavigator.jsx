@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/unstable';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -46,6 +47,7 @@ import useNavigationPlacement from '../hooks/useNavigationPlacement';
 import useWindowClass from '../hooks/useWindowClass';
 import { getSettingsBackdropTab, isSettingsDialog } from '../layouts/SettingsPresentationContext';
 import { t } from '../utils/i18n';
+import { canEditLiveSchedule } from '../../functions/src/livePermissions.cjs';
 import Schedule from '../pages/Schedule/Schedule';
 import { triggerHaptic } from '../utils/haptics';
 import { getDisplayCornerRadius } from '../utils/displayCornerRadius';
@@ -151,10 +153,12 @@ function SettingsStack({ screenProps, navigation, route }) {
         <Stack.Screen name="DeviceManagement" getComponent={() => require('../pages/Settings/components/managers/DeviceManagement').default} />
         <Stack.Screen name="NotificationsScreen" getComponent={() => require('../pages/Settings/components/NotificationsScreen').default} />
         <Stack.Screen name="FileLibrary" getComponent={() => require('../pages/Settings/components/FileLibraryScreen').default} />
-        <Stack.Screen name="Premium" getComponent={() => require('../pages/Settings/components/Premium/PremiumScreen').default} />
-        <Stack.Screen name="WeeklyPlanner" getComponent={() => require('../pages/Settings/components/Premium/PremiumTool').default} />
-        <Stack.Screen name="TaskAssistant" getComponent={() => require('../pages/Settings/components/Premium/PremiumTool').default} />
-        <Stack.Screen name="Administration" getComponent={() => require('../pages/Settings/components/Administration/Administration').default} />
+        {orbitEnabled && <>
+          <Stack.Screen name="Premium" getComponent={() => require('../pages/Settings/components/Premium/PremiumScreen').default} />
+          <Stack.Screen name="WeeklyPlanner" getComponent={() => require('../pages/Settings/components/Premium/PremiumTool').default} />
+          <Stack.Screen name="TaskAssistant" getComponent={() => require('../pages/Settings/components/Premium/PremiumTool').default} />
+          <Stack.Screen name="Administration" getComponent={() => require('../pages/Settings/components/Administration/Administration').default} />
+        </>}
         <Stack.Screen name="AccountSettings" getComponent={() => require('../pages/Settings/components/AccountSettings/AccountSettings').default} />
         <Stack.Screen name="DeleteAccount" options={accountFormOptions} getComponent={() => require('../pages/Settings/components/AccountSettings/components/DeleteAccountScreen').default} />
         <Stack.Screen name="ChangeName" options={accountFormOptions} getComponent={() => require('../pages/Settings/components/AccountSettings/components/ChangeNameScreen').default} />
@@ -212,8 +216,9 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
     ? t('settings.navigation_screen.settings_tab', lang) : settingsTabLabel;
   const assistantTabLabel = t('task_assistant.tab', lang);
   const createLabel = t('common.add', lang);
+  const canAddClass = !schedule?.liveCode || (schedule.version > 0 && canEditLiveSchedule(schedule, 'addClass'));
   const createLabels = {
-    ScheduleTab: t('schedule.lesson_editor.new_lesson', lang),
+    ScheduleTab: t(canAddClass ? 'schedule.lesson_editor.new_lesson' : 'tasks.add_task', lang),
     TasksTab: t('tasks.add_task', lang),
     AssistantTab: t('task_assistant.new_chat', lang),
   };
@@ -408,13 +413,13 @@ function AppTabs({ screenProps, onNotificationsPopoverVisibilityChange, onLayout
       : await dialog.choose({
         title: createLabel,
         options: [
-          { label: createLabels.ScheduleTab, value: 'ScheduleTab' },
+          ...(canAddClass ? [{ label: createLabels.ScheduleTab, value: 'ScheduleTab' }] : []),
           { label: t('tasks.editor.new_task', lang), value: 'TasksTab' },
           ...(taskAssistantEnabled ? [{ label: t('task_assistant.new_ai_chat', lang), value: 'AssistantTab' }] : []),
         ],
       });
-    if (target === 'ScheduleTab' && schedule?.liveCode && !(schedule.editAccess === 'editor' && schedule.version > 0)) {
-      return dialog.alert({ title: t('share.read_only', lang), message: t('share.live_copy_hint', lang) });
+    if (target === 'ScheduleTab' && !canAddClass) {
+      return navigation.navigate('TasksTab', { createTaskIntent: { requestId: Date.now(), scheduleId: schedule.id } });
     }
     if (target) navigation.navigate(target, { createRequest: Date.now() });
   };

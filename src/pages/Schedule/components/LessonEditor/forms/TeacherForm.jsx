@@ -48,6 +48,7 @@ const getAutoComplete = (type) => {
 export default function TeacherEditor({
   teacherId,
   localTeacherData,
+  allowContacts = true,
   initialContactId,
   initialContact,
   onSaveLocal,
@@ -76,7 +77,7 @@ export default function TeacherEditor({
 
   useEffect(() => {
     if (!localTeacherData) return;
-    const normalizedContacts = normalizeTeacherContacts(localTeacherData, createLocalContactId);
+    const normalizedContacts = allowContacts ? normalizeTeacherContacts(localTeacherData, createLocalContactId) : [];
     const appearance = getTeacherAppearance(localTeacherData);
     initialForm.current = [localTeacherData.name || "", appearance.icon, appearance.color, normalizedContacts];
     setName(localTeacherData.name || "");
@@ -94,7 +95,7 @@ export default function TeacherEditor({
     setExpandedContactId(requestedContact?.id || null);
     setNameError(false);
     setErrors({});
-  }, [initialContact, initialContactId, localTeacherData, teacherId]);
+  }, [allowContacts, initialContact, initialContactId, localTeacherData, teacherId]);
 
   useEffect(() => {
     onDirtyChange?.(initialForm.current !== null && hasScheduleDataChanged(initialForm.current, [name, icon, color, contacts]));
@@ -183,14 +184,16 @@ export default function TeacherEditor({
 
     const cleanContacts = normalizeTeacherContacts({ contacts: preparedContacts }, createLocalContactId);
     onSaveLocal({
-      ...localTeacherData,
+      ...(allowContacts ? localTeacherData : localTeacherData?.shortName && { shortName: localTeacherData.shortName }),
       id: teacherId,
       name: trimmedName,
       icon: normalizeContactIcon(icon, "user"),
       color,
-      phone: cleanContacts.find((contact) => contact.type === "phone")?.value || "",
-      email: cleanContacts.find((contact) => contact.type === "email")?.value || "",
-      contacts: cleanContacts,
+      ...(allowContacts && {
+        phone: cleanContacts.find((contact) => contact.type === "phone")?.value || "",
+        email: cleanContacts.find((contact) => contact.type === "email")?.value || "",
+        contacts: cleanContacts,
+      }),
     });
   };
 
@@ -407,7 +410,7 @@ export default function TeacherEditor({
           ) : null}
         </View>
 
-        <View style={styles.formGroup}>
+        {allowContacts && <View style={styles.formGroup}>
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>
             {t("schedule.lesson_editor.teacher_contacts_label", lang)}
           </Text>
@@ -423,7 +426,7 @@ export default function TeacherEditor({
             themeColors={themeColors}
             fullWidth
           />
-        </View>
+        </View>}
 
         <View style={styles.formGroup}>
           <Text style={[styles.label, { color: themeColors.textColor2 }]}>

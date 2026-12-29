@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import test from 'node:test';
+import sharp from 'sharp';
 import { isoCBOR } from '@simplewebauthn/server/helpers';
 import { retirePublicId } from '../src/accountAccess.js';
-import { configureOwner, handleOwnerAccess, ownerStage } from '../src/ownerAccess.js';
+import { configureAnnouncementBoard, configureOwner, handleOwnerAccess, ownerStage } from '../src/ownerAccess.js';
 
 const apps = { web: 'web', ios: 'ios', android: 'android', fingerprints: [Array(32).fill('0A').join(':')] };
 const origin = 'https://planit.example.org';
@@ -98,10 +99,12 @@ function fixture() {
       download: async () => { throw new Error('offline'); },
     }),
   };
-  const call = async (body, claims = {}, headers = {}) => {
+  const deployed = { assistant: true, recognition: true, announcements: true };
+  const call = async (body, claims = {}, headers = {}, moderation) => {
     const response = { status(code) { this.code = code; return this; }, json(value) { return { code: this.code ?? 200, ...value }; } };
     const request = { body, headers, get: name => ({ Origin: origin, Authorization: 'Bearer owner-token', 'X-Firebase-AppCheck': 'fresh', ...headers })[name] };
-    return handleOwnerAccess(request, response, { db, bucket, origin, apps, salt: 'test',
+    return handleOwnerAccess(request, response, { db, bucket, origin, apps, salt: 'test', moderation,
+      deployed,
       verifyIdentity: async () => ({ ...identity, ...claims }),
       verifyApp: async token => ({ appId: token === 'fresh' ? apps.web : token, alreadyConsumed: token === 'used' }),
     });
@@ -133,8 +136,297 @@ function fixture() {
     const first = await call({ action, publicId, ticket, ...parameters });
     return first.options ? finish(authenticator(first.options)) : first;
   };
-  return { db, data, bucket, call, finish, prepare, enroll, activate, open, action, authenticator };
+  return { db, data, deployed, bucket, call, finish, prepare, enroll, activate, open, action, authenticator };
 }
+
+const boardPath = 'public_announcements/current';
+const sampleNotice = () => ({
+  link: 'website', days: 7, translations: {
+    uk: { title: 'Нове в PlanIt', body: 'У п’ятницю оновимо розклад.' },
+    en: { title: 'New in PlanIt', body: 'We’ll update the schedule on Friday.' },
+  },
+});
+
+async function systemFixture() {
+  const env = fixture();
+  const { data, call, activate, open, finish, authenticator } = env;
+  await activate();
+  await configureAnnouncementBoard(env.db, 'enable', ownId);
+  const ticket = await open();
+  const checks = [];
+  const review = (draft, options = {}) => call({ action: 'reviewAnnouncement', draft, ticket }, {}, {}, {
+    apiKey: 'test', fetchImpl: async (url, request) => {
+      assert.match(url, /\/v1\/moderations$/);
+      assert.equal(request.redirect, 'error');
+      const { input } = JSON.parse(request.body);
+      checks.push(input);
+      return { ok: true, json: async () => ({ results: [{ flagged: false }] }) };
+    }, ...options,
+  });
+  const change = async (action, params) => {
+    const start = await call({ action, ticket, ...params });
+    assert.ok(start.options, JSON.stringify(start));
+    return finish(authenticator(start.options));
+  };
+  return { ...env, ticket, review, checks, change };
+}
+
+test('review checks both translations and only the normalized image, and publication and withdrawal need separate keys', async () => {
+  const { data, review, call, ticket, checks, finish, authenticator, change } = await systemFixture();
+  const draft = sampleNotice();
+  draft.image = (await sharp({ create: { width: 1280, height: 640, channels: 3, background: 'red' } })
+    .jpeg().withMetadata().toBuffer()).toString('base64');
+  draft.translations.uk.alt = 'Червоний фон';
+  draft.translations.en.alt = 'Red background';
+  const { preview } = await review(draft);
+  const { id, draft: approved } = preview;
+  const jpeg = await sharp(Buffer.from(approved.image, 'base64')).metadata();
+  assert.equal(jpeg.exif, undefined);
+  assert.equal(jpeg.width, 960);
+  assert.equal(checks.length, 2);
+  for (const [index, copy] of Object.values(draft.translations).entries()) {
+    assert.equal(checks[index][0].text, [copy.title, copy.body, copy.alt].join('\n'));
+    assert.equal(checks[index][1].image_url.url, 'data:image/jpeg;base64,' + approved.image);
+  }
+  const publish = { action: 'publishAnnouncement', ticket, announcementId: id };
+  assert.equal((await call({ ...publish, draft })).code, 400);
+  assert.equal((await call(publish, { uid: 'user' })).code, 403);
+  assert.equal((await call(publish, {}, { 'X-Firebase-AppCheck': 'used' })).code, 403);
+  const { options } = await call(publish);
+  assert.equal(data.has(boardPath), false);
+  const credential = authenticator(options);
+  assert.equal((await call({ action: 'finish', credential })).error, 'locked');
+  const { board } = await finish(credential);
+  assert.equal(board.items.length, 1);
+  assert.equal(board.items[0].id, id);
+  assert.deepEqual(board.items[0].translations, draft.translations);
+  assert.equal(board.items[0].expiresAt - board.items[0].createdAt, 7 * 86400000);
+  assert.equal(data.get(boardPath).expiresAt.getTime(), board.items[0].expiresAt);
+  assert.equal(data.get('announcement_images/' + id).image, approved.image);
+  assert.equal(data.get('_internalAnnouncementDrafts/' + id).draft, undefined);
+  assert.doesNotMatch(JSON.stringify(data.get(boardPath)), /sessionId|ticket|owner|jpeg|image"|uid/);
+  assert.equal((await finish(credential)).code, 403);
+  assert.equal((await change('publishAnnouncement', { announcementId: id })).error, 'announcement_stale');
+  const result = await change('withdrawAnnouncement', { announcementId: id });
+  assert.deepEqual(result.board.items, []);
+  assert.ok(data.get(boardPath).expiresAt.getTime() <= Date.now());
+  assert.equal(data.get('announcement_images/' + id).image, undefined);
+  const events = [...data].filter(([key]) => key.startsWith('_internalOwnerAudit/')).map(([, event]) => event);
+  for (const action of ['reviewAnnouncement', 'publishAnnouncement', 'withdrawAnnouncement']) {
+    assert.ok(events.some(entry => entry.action === action && entry.outcome === 'success' && entry.announcementId === id));
+  }
+  assert.ok(!JSON.stringify(events).includes(draft.translations.en.body));
+  assert.ok(!JSON.stringify(events).includes(approved.image));
+});
+
+test('malformed content, unknown destinations, unauthorized reviews and moderation failures cannot produce a preview', async () => {
+  const { call, ticket, review, checks, data } = await systemFixture();
+  const valid = sampleNotice();
+  const request = { action: 'reviewAnnouncement', draft: valid, ticket };
+  assert.equal((await call(request)).code, 400, 'the ordinary owner endpoint cannot perform a review');
+  assert.equal((await call({ action: 'unlock' }, {}, {}, {})).code, 400);
+  assert.equal((await call(request, { uid: 'user' }, {}, {})).code, 403);
+  assert.equal((await call(request, {}, { 'X-Firebase-AppCheck': 'used' }, {})).code, 403);
+  for (const patch of [
+    { link: 'https://example.org' }, { days: 0 }, { days: 365 }, { url: 'https://example.org' },
+    { translations: { en: valid.translations.en } }, { image: 'data:image/svg+xml,foo' },
+    ...['', ' ', 'a'.repeat(601), '<script>', 'planit://settings', 'evil.test', 'mail@site.org', 'a\u202eb',
+      'https:invalid', '192.0.2.1', 'bad。example', 'call +380 00 000 0000', 'a\u200bb'].map(body =>
+      ({ translations: { ...valid.translations, uk: { title: 'Title', body } } })),
+  ]) assert.equal((await review({ ...valid, ...patch })).code, 400);
+  assert.equal(checks.length, 0);
+  const flagged = await review(valid, { fetchImpl: async (url, { body }) => ({
+    ok: true, json: async () => ({ results: [{ flagged: body.includes(valid.translations.uk.title) }] }),
+  }) });
+  assert.equal(flagged.error, 'announcement_rejected');
+  for (const response of [{ ok: false }, { ok: true, json: async () => ({ results: [] }) }]) {
+    assert.equal((await review(valid, { fetchImpl: async () => response })).code, 503);
+  }
+  assert.equal((await review(valid, { apiKey: '' })).error, 'announcements_disabled');
+  assert.equal([...data.keys()].some(path => path.startsWith('_internalAnnouncementDrafts/')), false);
+  assert.equal(data.has(boardPath), false);
+});
+
+test('an expired preview cannot be published even before Firestore deletes it', async () => {
+  const { data, review, change } = await systemFixture();
+  const draft = sampleNotice();
+  draft.translations.uk.title = 'PlanIt: зміни у розкладі';
+  const { preview } = await review(draft);
+  const id = preview.id;
+  data.get('_internalAnnouncementDrafts/' + id).expiresAt = new Date(0);
+  assert.equal((await change('publishAnnouncement', { announcementId: id })).error, 'announcement_stale');
+  assert.equal(data.has(boardPath), false);
+});
+
+test('a file with a JPEG prefix but no valid image never reaches moderation', async () => {
+  const { review, checks } = await systemFixture();
+  const draft = { ...sampleNotice(), image: '/9j/AAAA' };
+  draft.translations.uk.alt = 'Анонс';
+  draft.translations.en.alt = 'News';
+  assert.equal((await review(draft)).error, 'announcement_image_invalid');
+  assert.equal(checks.length, 0);
+});
+
+test('the active limit is checked again on publication and expired entries are pruned on the next write', async () => {
+  const { review, change, data, checks } = await systemFixture();
+  const { preview } = await review(sampleNotice());
+  const createdAt = Date.now() - 1000;
+  const expiresAt = createdAt + 86400000;
+  const items = Object.fromEntries(Array.from({ length: 4 }, () => [randomUUID(), {
+    translations: sampleNotice().translations, hasImage: false, link: 'none', createdAt, expiresAt,
+  }]));
+  data.set(boardPath, { items, expiresAt: new Date(expiresAt) });
+  assert.equal((await review(sampleNotice())).error, 'announcements_full');
+  assert.equal(checks.length, 2);
+  const params = { announcementId: preview.id };
+  assert.equal((await change('publishAnnouncement', params)).error, 'announcements_full');
+  const id = Object.keys(items)[0];
+  const past = data.get(boardPath).items[id];
+  past.createdAt -= 86400000;
+  past.expiresAt -= 86400000;
+  assert.equal((await change('publishAnnouncement', params)).board.items.length, 4);
+  assert.equal(data.get(boardPath).items[id], undefined);
+});
+
+test('only an operator can grant announcement access to the current enrolled owner', async () => {
+  const { db, activate, call, open, data } = fixture();
+  await assert.rejects(configureAnnouncementBoard(db, 'enable', ownId), /active_owner_required/);
+  await activate();
+  await assert.rejects(configureAnnouncementBoard(db, 'enable', targetId), /active_owner_required/);
+  const ticket = await open();
+  const settings = { action: 'systemSettings', ticket };
+  assert.deepEqual((await call(settings)).board, { enabled: false, items: [] });
+  assert.equal((await call({ action: 'enableAnnouncements', ticket })).code, 400);
+  const attempt = await call({ action: 'reviewAnnouncement', draft: sampleNotice(), ticket }, {}, {}, { apiKey: 'unused' });
+  assert.equal(attempt.error, 'announcements_disabled');
+  await configureAnnouncementBoard(db, 'enable', ownId);
+  assert.equal((await call(settings)).error, 'locked');
+  assert.equal((await call({ ...settings, ticket: await open() })).board.enabled, true);
+  assert.equal(data.has(boardPath), false);
+  await configureOwner(db, ownId, 'disable');
+  await activate();
+  assert.equal((await call({ ...settings, ticket: await open() })).board.enabled, false);
+});
+
+test('the public document expires with its last active message and never holds publication permissions', async () => {
+  const { review, change, data } = await systemFixture();
+  const first = await review({ ...sampleNotice(), days: 30 });
+  const id = first.preview.id;
+  await change('publishAnnouncement', { announcementId: id });
+  const second = await review({ ...sampleNotice(), days: 1 });
+  await change('publishAnnouncement', { announcementId: second.preview.id });
+  const full = data.get(boardPath);
+  assert.deepEqual(Object.keys(full).sort(), ['expiresAt', 'items']);
+  assert.equal(full.expiresAt.getTime(), full.items[id].expiresAt);
+  await change('withdrawAnnouncement', { announcementId: id });
+  assert.equal(data.get(boardPath).expiresAt.getTime(), full.items[second.preview.id].expiresAt);
+});
+
+test('an operator can shut down the inbox without the panel, erase active entries and invalidate outstanding approvals', async () => {
+  const { db, call, data, ticket, review, change, finish, open, authenticator } = await systemFixture();
+  const first = await review(sampleNotice());
+  await change('publishAnnouncement', { announcementId: first.preview.id });
+  await assert.rejects(configureAnnouncementBoard(db, 'enable', ownId), /already_enabled/);
+  assert.equal(Object.keys(data.get(boardPath).items).length, 1);
+  const second = await review(sampleNotice());
+  const params = { announcementId: second.preview.id };
+  const { options } = await call({ action: 'publishAnnouncement', ticket, ...params });
+  const signed = authenticator(options);
+  await configureAnnouncementBoard(db, 'disable');
+  assert.deepEqual(data.get(boardPath).items, {});
+  assert.equal(data.get(ownerPath).canPublishAnnouncements, false);
+  assert.equal((await call({ action: 'systemSettings', ticket })).error, 'locked');
+  assert.equal((await finish(signed)).code, 403);
+  await configureAnnouncementBoard(db, 'enable', ownId);
+  assert.deepEqual(data.get(boardPath).items, {});
+  assert.equal(data.get(ownerPath).canPublishAnnouncements, true);
+  const newTicket = await open();
+  const pending = await call({ action: 'publishAnnouncement', ticket: newTicket, ...params });
+  assert.equal((await finish(authenticator(pending.options))).error, 'announcement_stale');
+  assert.deepEqual(data.get(boardPath).items, {});
+  const changes = [...data.values()].filter(item => item.source === 'cli').map(item => item.action);
+  assert.deepEqual(changes.slice(-2), ['disableAnnouncements', 'enableAnnouncements']);
+  await configureOwner(db, ownId, 'disable');
+  await configureAnnouncementBoard(db, 'disable');
+  assert.deepEqual(data.get(boardPath).items, {});
+  await assert.rejects(configureAnnouncementBoard(db, 'publish'), /invalid_board_action/);
+});
+
+test('moderation cannot save a preview after the owner session is locked', async () => {
+  const { call, review, data, ticket } = await systemFixture();
+  const waiting = Promise.withResolvers();
+  const resumed = Promise.withResolvers();
+  const job = review(sampleNotice(), { fetchImpl: async () => {
+    waiting.resolve();
+    await resumed.promise;
+    return { ok: true, json: async () => ({ results: [{ flagged: false }] }) };
+  } });
+  await waiting.promise;
+  assert.equal((await call({ action: 'lock', ticket })).locked, true);
+  resumed.resolve();
+  assert.equal((await job).error, 'locked');
+  assert.equal([...data.keys()].some(key => key.startsWith('_internalAnnouncementDrafts/')), false);
+});
+
+test('review limits and deployment gates keep publishing closed without blocking withdrawals', async () => {
+  const { data, deployed, call, ticket, review, change, checks } = await systemFixture();
+  const { preview } = await review(sampleNotice());
+  const params = { announcementId: preview.id };
+  await change('publishAnnouncement', params);
+  data.get(ownerPath).announcementReviews = Array(12).fill(Date.now());
+  assert.equal((await review(sampleNotice())).error, 'announcement_review_limit');
+  assert.equal(checks.length, 2);
+  deployed.announcements = false;
+  const settings = await call({ action: 'systemSettings', ticket });
+  assert.equal(settings.board.enabled, false);
+  assert.equal(settings.board.items.length, 1);
+  assert.equal((await change('publishAnnouncement', params)).error, 'announcements_disabled');
+  assert.deepEqual((await change('withdrawAnnouncement', params)).board, { enabled: false, items: [] });
+  assert.deepEqual(data.get(boardPath).items, {});
+  deployed.recognition = false;
+  data.set('_internalRecognition/settings', { enabled: true });
+  assert.equal((await call({ action: 'systemSettings', ticket })).ai.recognition, 'disabled');
+});
+
+test('a reviewed draft cannot cross sessions, outlast a disabled board, or bypass the rolling publication cap', async () => {
+  const { data, review, call, authenticator, open } = await systemFixture();
+  const { preview } = await review(sampleNotice());
+  const ticket = await open();
+  const publish = async () => {
+    const { options } = await call({ action: 'publishAnnouncement', ticket, announcementId: preview.id });
+    return call({ action: 'finish', ticket, credential: authenticator(options) });
+  };
+  assert.equal((await publish()).error, 'announcement_stale');
+  data.get(ownerPath).canPublishAnnouncements = false;
+  assert.equal((await publish()).error, 'announcements_disabled');
+  data.get(ownerPath).canPublishAnnouncements = true;
+  data.get(ownerPath).publications = Array(3).fill(Date.now());
+  assert.equal((await publish()).error, 'publication_limit');
+  assert.equal(data.has(boardPath), false);
+});
+
+test('AI controls require a verified change, preserve quotas, reject stale state and never enable an unconfigured service', async () => {
+  const { call, data, change, ticket } = await systemFixture();
+  const assistant = '_internalTaskAssistant/settings';
+  const recognition = '_internalRecognition/settings';
+  const existing = { enabled: true, dailyLimitMicros: 42, limits: { free: 3, premium: 8 } };
+  data.set(assistant, existing);
+  const read = { action: 'systemSettings', ticket };
+  assert.deepEqual((await call(read)).ai, { assistant: 'running', recognition: 'disabled' });
+  const request = { action: 'pauseAi', ticket, service: 'assistant' };
+  assert.equal((await call({ ...request, enabled: true })).code, 400);
+  assert.equal((await call({ ...request, service: 'unknown' })).code, 400);
+  assert.equal((await call({ ...request, ticket: 'x'.repeat(43) })).error, 'locked');
+  assert.equal((await change('resumeAi', { service: 'recognition' })).error, 'ai_state_changed');
+  assert.equal(data.has(recognition), false);
+  assert.deepEqual((await change('pauseAi', { service: 'assistant' })).ai, { assistant: 'paused' });
+  assert.deepEqual(data.get(assistant), { ...existing, updatedAt: data.get(assistant).updatedAt, paused: true });
+  assert.equal((await change('pauseAi', { service: 'assistant' })).error, 'ai_state_changed');
+  assert.deepEqual((await change('resumeAi', { service: 'assistant' })).ai, { assistant: 'running' });
+  data.set(recognition, { enabled: false, paused: true });
+  assert.equal((await change('resumeAi', { service: 'recognition' })).error, 'ai_state_changed');
+  assert.equal(data.get(recognition).enabled, false);
+});
 
 test('only a matching UID and console-pinned passkey can activate one owner', async () => {
   const { db, data, call, enroll } = fixture();
@@ -216,11 +508,48 @@ test('individual changes preserve unrelated state, reject self-lockout and respe
   assert.ok((await action('restrict')).status.restrictedUntil > Date.now());
   assert.equal((await action('restore')).status.restrictedUntil, 0);
   assert.equal(data.get('account_security/user').minAuthTime, 42);
+  assert.equal(data.get('account_security/user').quotaRevision, 4);
   assert.equal(data.get(ownerPath).history.length, 6);
   data.get(ownerPath).attempts = [];
   data.get(ownerPath).history = Array(10).fill({ action: 'grant', at: Date.now() });
   assert.equal((await action('grant')).code, 429);
   assert.equal(data.get(userPath).entitlements.unlimitedRecognition, false);
+});
+
+test('diagnostics disclose only the reviewed account’s live report and keep its content out of audit and status', async () => {
+  const { data, activate, open, call, action } = fixture();
+  await activate();
+  const ticket = await open();
+  const request = { action: 'diagnostics', publicId: targetId, ticket };
+  assert.equal((await call({ ...request, uid: 'user' })).code, 400);
+  assert.equal((await call({ ...request, ticket: 'x'.repeat(43) })).error, 'locked');
+  assert.equal((await call(request, {}, { 'X-Firebase-AppCheck': 'used' })).error, 'verification');
+  assert.equal((await call(request)).error, 'review_required');
+  await action('status');
+  assert.equal((await call({ ...request, publicId: ownId })).error, 'review_required');
+  const empty = { code: 200, publicId: targetId, diagnostics: null };
+  assert.deepEqual(await call(request), empty);
+  const sharedAt = Date.now();
+  const report = {
+    entries: [{ at: sharedAt, level: 'warn', message: 'Diagnostic-only warning' }],
+    platform: 'ios', version: '1.2.3', sharedAt, expiresAt: sharedAt + 86_400_000,
+  };
+  data.set('_internalDiagnostics/user', { ...report, expiresAt: new Date(report.expiresAt) });
+  assert.doesNotMatch(JSON.stringify(await action('status')), /Diagnostic-only warning/);
+  const review = data.get(ownerPath).review;
+  assert.deepEqual(await call(request), { ...empty, diagnostics: report });
+  assert.deepEqual(data.get(ownerPath).review, review);
+  assert.equal(data.get(userPath).accessHistory, undefined);
+  const audit = [...data].filter(([key]) => key.startsWith('_internalOwnerAudit/')).map(([, value]) => value);
+  assert.ok(audit.some(event => event.action === 'diagnostics' && event.publicId === targetId && event.outcome === 'success'));
+  assert.doesNotMatch(JSON.stringify([...audit, data.get(ownerPath)]), /Diagnostic-only warning/);
+  const expired = sharedAt - 1;
+  data.set('_internalDiagnostics/user', { ...report, sharedAt: expired - 86_400_000, expiresAt: new Date(expired) });
+  assert.deepEqual(await call(request), empty);
+  data.set('deleted_accounts/user', {});
+  assert.equal((await call(request)).error, 'not_found');
+  data.get(ownerPath).review.expiresAt = expired;
+  assert.equal((await call(request)).error, 'review_required');
 });
 
 test('reported photos are reviewed, removed and blocked only through signed owner changes', async () => {
@@ -285,17 +614,30 @@ test('gifted Orbit days wait for paid access to end and lifetime access leaves r
   const subscriptionUntil = now + 20 * day;
   const paid = { subscriptionUntil, subscriptionStore: 'play_store', renewing: true };
   data.get(userPath).entitlements = { ...paid };
+  data.get(userPath).subscriptionStartedAt = now - 10 * day;
+  const subscription = { source: 'subscription', store: 'play_store', startedAt: now - 10 * day, until: subscriptionUntil };
   const grant = (name, days) => action(name, targetId, { days });
-  assert.equal((await action('status')).status.premiumUntil, 0);
-  assert.equal((await grant('setPremium', 30)).status.premiumUntil, subscriptionUntil + 30 * day);
+  const { status } = await action('status');
+  assert.equal(status.premiumUntil, 0);
+  assert.deepEqual(status.terms, [subscription]);
+  assert.equal(data.get(ownerPath).review.terms, undefined);
+  const gift = (await grant('setPremium', 30)).status;
+  assert.equal(gift.premiumUntil, subscriptionUntil + 30 * day);
+  assert.deepEqual(gift.terms, [subscription, {
+    source: 'manual', store: null, startedAt: subscriptionUntil, until: subscriptionUntil + 30 * day,
+  }]);
   assert.equal(data.get(userPath).manualStartedAt, subscriptionUntil);
   assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: subscriptionUntil + 30 * day });
   assert.equal((await grant('extendPremium', 7)).status.premiumUntil, subscriptionUntil + 37 * day);
   assert.equal((await grant('setPremium', 5)).status.premiumUntil, subscriptionUntil + 5 * day);
-  assert.equal((await action('lifetime')).status.premiumUntil, 'lifetime');
+  const lifetime = (await action('lifetime')).status;
+  assert.equal(lifetime.premiumUntil, 'lifetime');
+  assert.deepEqual(lifetime.terms, [subscription, { source: 'lifetime', store: null, startedAt: now, until: 'lifetime' }]);
   assert.equal(data.get(userPath).manualStartedAt, now);
   assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: 'lifetime' });
-  assert.equal((await action('removePremium')).status.premiumUntil, 0);
+  const removed = (await action('removePremium')).status;
+  assert.equal(removed.premiumUntil, 0);
+  assert.deepEqual(removed.terms, [subscription]);
   assert.equal(data.get(userPath).manualStartedAt, null);
   assert.deepEqual(data.get(userPath).entitlements, { ...paid, manualPremiumUntil: 0 });
   assert.equal(data.get(userPath).orbitWelcome, undefined);
@@ -352,9 +694,70 @@ test('a custom daily bonus is bounded, recorded and cannot stack', async () => {
   const { status } = await action('bonus', targetId, { count: 8 });
   assert.equal(status.bonusCount, 8);
   assert.equal(status.history[0].count, 8);
+  assert.equal(status.history[0].service, 'recognition');
   assert.equal((await action('bonus')).code, 403);
   assert.equal(data.get(userPath).entitlements.recognitionBonusCount, 8);
   assert.equal((await action('removeBonus')).status.bonusCount, 0);
+});
+
+test('assistant changes require their own signature and keep recognition grants independent', async t => {
+  const now = 1800000000000;
+  t.mock.method(Date, 'now', () => now);
+  const { action, activate, data, call, open, authenticator, finish } = fixture();
+  await activate();
+  const ticket = await open();
+  const service = 'assistant';
+  const security = 'account_security/user';
+  data.set(security, { minAuthTime: 42, accessRevision: 8, quotaRevision: 2 });
+  data.get(userPath).entitlements = { unlimitedRecognition: true, manualPremiumUntil: 'lifetime' };
+  const start = (await action('status')).status;
+  assert.equal(start.unlimited, true);
+  assert.equal(start.assistantUnlimited, false);
+  assert.equal(start.assistantBonusUntil, 0);
+  assert.equal((await action('bonus', targetId, { service, count: 11 })).code, 400);
+  assert.equal((await action('grant', targetId, { service: 'other' })).code, 400);
+  assert.equal((await action('lifetime', targetId, { service })).code, 400);
+  const { options } = await call({ action: 'bonus', ticket, publicId: targetId, service, count: 4 });
+  const credential = authenticator(options);
+  assert.equal((await call({ action: 'finish', ticket, service, credential })).code, 400);
+  assert.equal(data.get(userPath).entitlements.assistantBonusCount, undefined);
+  const { status } = await finish(credential);
+  assert.equal(status.assistantBonusCount, 4);
+  assert.equal(status.assistantBonusUntil, now + 86400000);
+  assert.equal(status.bonusCount, 0);
+  assert.deepEqual(status.history[0], { at: now, action: 'bonus', count: 4, service });
+  assert.equal(auditEntries(data).at(-1).service, service);
+  assert.equal(auditEntries(data).at(-1).after.assistantBonusCount, 4);
+  assert.equal(data.get(userPath).entitlements.assistantBonusCount, 4);
+  assert.equal((await action('bonus', targetId, { service, count: 2 })).code, 403);
+  assert.equal((await action('removeBonus', targetId, { service })).status.assistantBonusUntil, 0);
+  assert.equal((await action('grant', targetId, { service })).status.assistantUnlimited, true);
+  assert.equal(data.get(userPath).entitlements.unlimitedAssistant, true);
+  assert.equal((await action('bonus', targetId, { service, count: 4 })).code, 403);
+  const revoked = (await action('revoke', targetId, { service })).status;
+  assert.equal(revoked.assistantUnlimited, false);
+  assert.equal(revoked.unlimited, true);
+  assert.equal(revoked.premiumUntil, 'lifetime');
+  assert.deepEqual(data.get(security), { minAuthTime: 42, accessRevision: 8, quotaRevision: 6 });
+  assert.deepEqual(data.get(userPath).entitlements, {
+    unlimitedRecognition: true, manualPremiumUntil: 'lifetime', unlimitedAssistant: false,
+    assistantBonusUntil: 0, assistantBonusCount: 0,
+  });
+});
+
+test('an expired assistant bonus invalidates a pending change before it can be applied', async t => {
+  let now = 1800000000000;
+  t.mock.method(Date, 'now', () => now);
+  const { action, activate, data, call, open, authenticator, finish } = fixture();
+  await activate();
+  const ticket = await open();
+  data.get(userPath).entitlements = { assistantBonusCount: 3, assistantBonusUntil: now + 1000 };
+  assert.equal((await action('status')).status.assistantBonusCount, 3);
+  const { options } = await call({ action: 'removeBonus', publicId: targetId, ticket, service: 'assistant' });
+  now += 1000;
+  assert.equal((await finish(authenticator(options))).error, 'review_required');
+  assert.equal((await action('status')).status.assistantBonusCount, 0);
+  assert.equal(data.has('account_security/user'), false);
 });
 
 test('only the originally registered key can replace a lost fingerprint, and console activation remains mandatory', async () => {
@@ -449,6 +852,23 @@ test('failed write verification closes the panel and cannot be retried with the 
   assert.equal((await action('status')).error, 'locked');
   assert.equal(data.get(userPath).entitlements, undefined);
   assert.equal(data.get(ownerPath).review, undefined);
+});
+
+test('viewing sections has a separate rolling limit and cannot spend the allowance for signed changes', async t => {
+  let now = 1800000000000;
+  t.mock.method(Date, 'now', () => now);
+  const { activate, open, action, call } = fixture();
+  await activate();
+  const ticket = await open();
+  for (let i = 0; i < 30; i++) {
+    const section = i % 2 ? 'systemSettings' : 'audit';
+    assert.equal((await call({ action: section, ticket })).code, 200);
+  }
+  assert.equal((await call({ action: 'members', ticket })).code, 429);
+  assert.equal((await action('status')).code, 200);
+  assert.equal((await action('grant')).status.unlimited, true);
+  now += 60000;
+  assert.equal((await call({ action: 'audit', ticket })).code, 200);
 });
 
 test('failed passkey attempts share the rolling challenge limit', async t => {
@@ -548,6 +968,60 @@ test('Orbit members require an unlocked owner session and a valid public cursor'
   assert.equal((await call(request)).error, 'locked');
 });
 
+test('Orbit member previews use only published account photos and keep paths and tokens private', async () => {
+  const { db, data, bucket, call, activate, open } = fixture();
+  await activate();
+  const ticket = await open();
+  const until = Date.now() + 60_000;
+  const accounts = new Map([
+    ['customer', targetId], ['hidden', 'CCCC-4444'], ['missing', 'DDDD-5555'], ['mismatch', 'EEEE-6666'],
+  ]);
+  const docs = Array.from(accounts, ([id, publicId]) => ({
+    id, data: () => ({ publicId, entitlements: { trialUntil: until }, billingId: 'private' }),
+  }));
+  db.collection = name => {
+    assert.equal(name, '_internalAccounts');
+    const where = field => {
+      const rows = field === 'entitlements.trialUntil' ? docs : [];
+      const query = {
+        where: () => query, orderBy: () => query, limit: () => query,
+        get: async () => ({ docs: rows, size: rows.length, empty: !rows.length }),
+      };
+      return query;
+    };
+    return { where };
+  };
+  bucket.name = 'planit.test';
+  const image = await sharp({ create: { width: 512, height: 512, channels: 3, background: 'blue' } }).jpeg().toBuffer();
+  const reads = [];
+  bucket.file = path => ({ download: async () => {
+    reads.push(path);
+    if (path.startsWith('avatars/missing/')) throw new Error('offline');
+    return [image];
+  } });
+  const path = uid => 'avatars/' + uid + '/00000000-0000-4000-8000-000000000000.jpg';
+  const url = uid => 'https://firebasestorage.googleapis.com/v0/b/planit.test/o/'
+    + encodeURIComponent(path(uid)) + '?alt=media&token=secret';
+  const photos = { customer: url('customer'), hidden: '', missing: url('missing'), mismatch: url('customer') };
+  db.getAll = async (...refs) => {
+    if (refs[0].startsWith('deleted_accounts/')) return refs.map(() => ({ exists: false }));
+    assert.deepEqual(refs.pop(), { fieldMask: ['photoURL'] });
+    assert.deepEqual(refs, [...accounts.keys()].map(id => 'account_profiles/' + id));
+    return Object.entries(photos).map(([id, photoURL]) => ({ id, data: () => ({ photoURL }) }));
+  };
+  const { members } = await call({ action: 'members', ticket });
+  assert.deepEqual(members.items.map(item => item.publicId), [...accounts.values()]);
+  assert.deepEqual(reads, [path('customer'), path('missing')]);
+  const [first, ...others] = members.items;
+  assert.deepEqual(first.terms, [{ source: 'trial', store: null, startedAt: null, until }]);
+  assert.match(first.avatarPreview, /^data:image\/jpeg;base64,/);
+  const { width, height } = await sharp(Buffer.from(first.avatarPreview.split(',')[1], 'base64')).metadata();
+  assert.deepEqual([width, height], [160, 160]);
+  assert.ok(others.every(item => item.avatarPreview === undefined));
+  assert.doesNotMatch(JSON.stringify(members), /customer|hidden|missing|mismatch|avatars\/|token=|private/);
+  assert.doesNotMatch(JSON.stringify([...data.values()]), /data:image|token=secret/);
+});
+
 test('assistant limits require an unlocked owner and signed challenge bound to the exact settings', async () => {
   const { data, call, activate, open, finish, authenticator } = fixture();
   const settings = '_internalTaskAssistant/settings';
@@ -588,6 +1062,7 @@ test('account quota reset is Dev-only and leaves project budget and other users 
     await action('status');
     assert.equal((await action('resetAssistant')).code, project === 'planitflow-dev' ? 200 : 403);
     assert.equal(data.has(key), project !== 'planitflow-dev');
+    assert.equal(data.get('account_security/user')?.quotaRevision, project === 'planitflow-dev' ? 1 : undefined);
     assert.deepEqual(data.get(budget), { used: 90 });
   }
 });

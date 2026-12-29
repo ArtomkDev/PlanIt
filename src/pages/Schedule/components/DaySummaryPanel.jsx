@@ -8,23 +8,14 @@ import { getReadableTextColor } from "../../../config/themes";
 import { SPACE, TYPE } from "../../../config/uiTokens";
 import { useNowTick } from "../../../hooks/useNowTick";
 import { plannerNow } from "../../../utils/plannerClock";
-import { createDateAtTime } from "../../../utils/scheduleTime";
+import { getLessonTimeRange } from "../../../utils/scheduleTime";
 import { getLessonColors } from "../../../utils/scheduleColors";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { t } from "../../../utils/i18n";
 import { formatDurationLabel, formatLessonLocation } from "../../../utils/scheduleDisplay";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 // Further away, the start time on the card says enough.
 const COUNTDOWN_LIMIT_MINUTES = 120;
-
-
-const getLessonBounds = (date, lesson) => {
-  const start = createDateAtTime(date, lesson.timeInfo?.start)?.getTime();
-  const end = createDateAtTime(date, lesson.timeInfo?.end)?.getTime();
-  if (start == null || end == null) return null;
-  return { start, end: end < start ? end + DAY_MS : end };
-};
 
 // Today: the class in progress or the next one. Other days: the first class.
 export const getDayFocus = (date, lessons, now) => {
@@ -32,11 +23,11 @@ export const getDayFocus = (date, lessons, now) => {
   const isToday = date.toDateString() === new Date(now).toDateString();
   if (!isToday) return { lesson: lessons[0], state: "first" };
   for (const lesson of lessons) {
-    const bounds = getLessonBounds(date, lesson);
-    if (!bounds || now >= bounds.end) continue;
-    return now >= bounds.start
-      ? { lesson, state: "now", minutes: Math.ceil((bounds.end - now) / 60000) }
-      : { lesson, state: "next", minutes: Math.ceil((bounds.start - now) / 60000) };
+    const { start, end } = getLessonTimeRange(date, lesson.timeInfo);
+    if (!start || !end || end <= start || now >= end) continue;
+    return now >= start
+      ? { lesson, state: "now", minutes: Math.ceil((end - now) / 60000) }
+      : { lesson, state: "next", minutes: Math.ceil((start - now) / 60000) };
   }
   return { state: "done" };
 };
@@ -49,17 +40,23 @@ export default function DaySummaryPanel({
 }) {
   const clock = useTimeFormat();
   const timeline = dayData?.timeline || [];
-  const lessons = timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson);
+  const lessons = useMemo(() => timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson), [timeline]);
   // The day ends with its longest class, which is not always the one that starts last.
-  const lastEnd = lessons.reduce((latest, lesson) => {
-    const end = getLessonBounds(date, lesson)?.end;
-    return end > latest.at ? { at: end, time: lesson.timeInfo.end } : latest;
-  }, { at: 0 }).time;
+  const lastEnd = useMemo(() => lessons.reduce((latest, lesson) => {
+    const { start, end } = getLessonTimeRange(date, lesson.timeInfo);
+    return start && end > start && end > latest.at ? { at: end, time: lesson.timeInfo.end } : latest;
+  }, { at: 0 }).time, [date, lessons]);
   const now = new Date(plannerNow());
   const isToday = date.toDateString() === now.toDateString();
   // As in the day itself, time before the first class counts only today.
-  const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
-  const freeTime = timeline.filter((entry, index) => entry.type === "free" && (isToday || index > firstLessonIndex));
+  const freeTime = useMemo(() => {
+    const firstLessonIndex = timeline.findIndex((entry) => entry.type === "lesson");
+    return timeline.flatMap((entry, index) => {
+      if (entry.type !== "free" || (!isToday && index <= firstLessonIndex)) return [];
+      const { start, end } = getLessonTimeRange(date, entry);
+      return start && end > start ? [{ ...entry, duration: (end - start) / 60000 }] : [];
+    });
+  }, [date, timeline, isToday]);
   const tick = useNowTick(date, isToday && lessons.length > 0, 60000);
   const focus = getDayFocus(date, lessons, (tick ?? now).getTime());
   const subjects = useMemo(

@@ -57,6 +57,7 @@ ios/
 # ----------------------
 android/.gradle/
 android/build/
+/modules/planit-icon-motion/android/build/
 android/app/build/
 android/local.properties
 android/*.iml

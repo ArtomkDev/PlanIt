@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ArrowClockwise, ClockCounterClockwise, Plus, Trash } from 'phosphor-react-native';
 import { useAppDialog } from '../../context/AppDialogContext';
@@ -13,7 +13,9 @@ import TabSwitcher from '../ui/TabSwitcher';
 export function collaborationError(error, action) {
   switch (error?.message) {
     case 'app_check':
-      return 'task_assistant.app_check';
+      return ['recaptcha', 'throttled', 'timeout'].includes(error.reason)
+        ? 'settings.account_settings.owner.app_check_' + error.reason
+        : 'task_assistant.app_check';
     case 'limit_reached':
       return action === 'requestEdit' ? 'share.collaboration.request_limit' : 'share.collaboration.limit_reached';
     case 'stale_version':
@@ -38,7 +40,7 @@ function classContext(event, lang) {
   return [event.week && t('common.week', lang, { week: event.week }), day, event.detail].filter(Boolean).join(' · ');
 }
 
-export default function LiveScheduleHistory({ uid, code, scheduleId, owner = false, lang, themeColors }) {
+export default function LiveScheduleHistory({ uid, code, scheduleId, owner = false, canCreate = owner, canUndo = false, lang, themeColors }) {
   const dialog = useAppDialog();
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState('backups');
@@ -46,6 +48,8 @@ export default function LiveScheduleHistory({ uid, code, scheduleId, owner = fal
   const [failure, setFailure] = useState(null);
   const [working, setWorking] = useState(null);
   const lock = useRef(false);
+  // The app-wide confirmation can outlive this schedule's history panel.
+  useLayoutEffect(() => () => { lock.current = false; }, []);
   const archived = !code && owner && !!scheduleId;
   if (!code && !archived) return null;
   const archives = history?.archives || [];
@@ -79,9 +83,11 @@ export default function LiveScheduleHistory({ uid, code, scheduleId, owner = fal
         destructive: true,
       })) return;
       if (backup || action === 'createBackup') {
+        if (!lock.current) return;
         await changeLiveSchedule(uid, { action, ...target, sourceVersion: history.sourceVersion, ...(backup && { backupId: backup.id }) });
         updated = true;
       }
+      if (!lock.current) return;
       const more = action === 'more';
       const page = await changeLiveSchedule(uid, { action: 'collaboration', ...target, ...(more && { cursor: history.nextCursor }) });
       setHistory(more ? { ...history, events: history.events.concat(page.events), nextCursor: page.nextCursor } : page);
@@ -101,7 +107,7 @@ export default function LiveScheduleHistory({ uid, code, scheduleId, owner = fal
   const row = { themeColors, showCaret: false };
   const backupRow = backup => {
     const time = stamp(backup.at);
-    const canRestore = owner || backup.canRestore === true;
+    const canRestore = owner || (canUndo && backup.canRestore === true);
     return <SettingsRow {...row} key={backup.id} label={time} wrapRightContent
       desc={[copy(backup.automatic ? 'automatic' : 'manual'), actor(backup.actor), version(backup.version)].join(' · ')}
       rightContent={canRestore && <View style={styles.controls}>
@@ -144,7 +150,7 @@ export default function LiveScheduleHistory({ uid, code, scheduleId, owner = fal
       <TabSwitcher style={styles.tabs} tabs={[{ id: 'backups', label: copy('backups') }, { id: 'events', label: copy('audit') }]}
         activeTab={tab} onTabPress={setTab} themeColors={themeColors} containerBackgroundColor={themeColors.backgroundColor2} />
       {tab === 'backups' ? <SettingsGroup themeColors={themeColors}>
-        {!archived && <SettingsRow {...row} label={copy(saved ? 'saved' : 'createBackup')} icon={saved ? undefined : Plus}
+        {!archived && canCreate && <SettingsRow {...row} label={copy(saved ? 'saved' : 'createBackup')} icon={saved ? undefined : Plus}
           desc={copy(owner ? 'scope' : 'editor_scope')} onPress={saved ? undefined : () => run('createBackup')}
           disabled={busy} loading={working === 'createBackup'} />}
         {history.backups.length ? history.backups.map(backupRow) : <SettingsRow {...row} label={copy('no_backups')} />}

@@ -25,7 +25,11 @@ Module._extensions['.js'] = (targetModule, filename) => {
   targetModule._compile(transformed, filename);
 };
 
-const { createScheduleBackup, sanitizeSharedSchedule, sanitizeImportedSchedule, sanitizeSharedScheduleForPreview } = require('../src/utils/scheduleValidation.js');
+const {
+  createScheduleBackup, projectLiveSchedule, sanitizeSharedSchedule, sanitizeImportedSchedule, sanitizeSharedScheduleForPreview,
+} = require('../src/utils/scheduleValidation.js');
+const { planOneTimeClass } = require('../src/utils/oneTimeClasses.js');
+const { getScheduleDayLessons } = require('../src/utils/scheduleTime.js');
 const { buildScheduleExport, getScheduleExportCalendarRange } = require('../src/utils/scheduleExport.js');
 Module._extensions['.js'] = originalLoader;
 Module._load = originalModuleLoad;
@@ -320,11 +324,158 @@ test('backup round trip preserves cycle timing, task dates and links without fil
   assert.doesNotMatch(JSON.stringify(backup), /private-file|private-task-file|attachments/);
 });
 
+test('backups retain one-time cancellations, moved classes and task bindings at their new time', () => {
+  const original = {
+    ...baseSchedule, id: 'source', subjects: [{ id: 'math', name: 'Math' }],
+    schedule: [{ week1: ['math'] }],
+    dateLessons: [{ date: '2026-08-26', lessons: [null] }, { date: '2026-08-31', lessons: [] }],
+    tasks: [{ id: 'report', text: 'Lab report', subjectId: 'math', lessonRef: {
+      scheduleId: 'source', subjectId: 'math', dayIndex: 0, weekKey: 'week1', lessonIndex: 0, date: '2026-08-24',
+    } }],
+  };
+  const changed = planOneTimeClass(original, {
+    operation: 'moveClass', fromDate: '2026-08-24', date: '2026-08-26', lessonIndex: 0, start: '11:15', end: '12:30',
+  }, new Date(2026, 7, 23));
+  const before = JSON.stringify(changed);
+  const backup = createScheduleBackup(changed);
+  const restored = sanitizeImportedSchedule(JSON.parse(JSON.stringify(backup)));
+  assert.equal(JSON.stringify(changed), before);
+  assert.notEqual(restored.id, changed.id);
+  for (const schedule of [backup, restored]) {
+    assert.deepEqual(getScheduleDayLessons(schedule, '2026-08-24'), [null]);
+    assert.deepEqual(getScheduleDayLessons(schedule, '2026-08-26'), [null, {
+      subjectId: 'math', timeMode: 'custom', startTime: '11:15', endTime: '12:30',
+    }]);
+    assert.deepEqual(getScheduleDayLessons(schedule, '2026-08-31'), []);
+    assert.equal(getScheduleDayLessons(schedule, '2026-09-07')[0].subjectId, 'math');
+    assert.deepEqual(schedule.tasks[0].lessonRef, {
+      scheduleId: schedule.id, subjectId: 'math', dayIndex: 2, weekKey: 'week1', lessonIndex: 1,
+      date: '2026-08-26', start: '11:15', end: '12:30',
+    });
+  }
+});
+
+test('backups distinguish a moved class from the next class of the same series on that date', () => {
+  const ref = { scheduleId: 'source', subjectId: 'math', seriesId: 'series', dayIndex: 0, weekKey: 'week1' };
+  const original = {
+    ...baseSchedule, id: 'source', subjects: [{ id: 'math', name: 'Math' }],
+    schedule: [{ week1: [{ subjectId: 'math', recurrence: { id: 'series', mode: 'all', weeks: [1] } }] }],
+    tasks: ['2026-08-24', '2026-08-31'].map(date => ({
+      id: date, text: 'Report', subjectId: 'math', lessonRef: { ...ref, date, lessonIndex: 0 },
+    })),
+  };
+  const moved = planOneTimeClass(original, {
+    operation: 'moveClass', fromDate: '2026-08-24', date: '2026-08-31', lessonIndex: 0, start: '10:00', end: '11:00',
+  }, new Date(2026, 7, 23));
+  const source = { ...moved, tasks: [
+    ...moved.tasks,
+    { id: 'unknown', text: 'Unknown', subjectId: 'math', lessonRef: { ...ref, date: '2026-08-31' } },
+    { id: 'missing', text: 'Missing', subjectId: 'math', lessonRef: { ...ref, date: '2026-08-31', lessonIndex: 9 } },
+  ] };
+  assert.deepEqual(source.tasks.slice(0, 2).map(task => task.lessonRef.lessonIndex), [1, 0]);
+  const backup = createScheduleBackup(source);
+  const restored = sanitizeImportedSchedule(JSON.parse(JSON.stringify(backup)));
+  const live = projectLiveSchedule(source, 'shared', true);
+  for (const schedule of [backup, restored, live]) {
+    const common = { ...ref, scheduleId: schedule.id, date: '2026-08-31' };
+    const dateOnly = { scheduleId: schedule.id, subjectId: 'math', date: '2026-08-31' };
+    assert.deepEqual(schedule.tasks.map(task => task.lessonRef), [
+      { ...common, lessonIndex: 1, start: '10:00', end: '11:00' },
+      { ...common, lessonIndex: 0, start: '08:30', end: '09:15' },
+      dateOnly, dateOnly,
+    ]);
+  }
+});
+
+test('date-only task refs retain valid deadline times without exposing private fields or reviving classes', () => {
+  const times = [
+    { start: '00:00', end: '00:45' }, { start: '23:59', end: '00:30' }, { start: '09:05', end: '10:60' },
+    { start: '24:00', end: '11:00' }, { start: '09:05 private' }, { start: ['09:05'] }, { end: '10:00' },
+    { start: '09:05', lessonIndex: 8 }, { start: '09:05', seriesId: 'gone' },
+    { start: '09:05', scheduleId: 'foreign' }, { start: '09:05', date: '2026-02-30' },
+  ];
+  const source = {
+    ...baseSchedule, id: 'source', subjects: [{ id: 'math', name: 'Math' }], schedule: [{ week1: ['math'] }],
+    tasks: times.map((fields, index) => ({
+      id: String(index), text: 'Report', subjectId: 'math', reminderMinutes: [15], actualMinutes: 30,
+      attachments: [{ id: 'private-file' }],
+      lessonRef: { scheduleId: 'source', date: '2026-08-24', note: 'private', ...fields },
+    })),
+  };
+  const backup = createScheduleBackup(source);
+  const restored = sanitizeImportedSchedule(JSON.parse(JSON.stringify(backup)));
+  const live = projectLiveSchedule(source, 'shared', true);
+  for (const result of [backup, restored, live]) {
+    const date = { scheduleId: result.id, subjectId: 'math', date: '2026-08-24' };
+    assert.deepEqual(result.tasks.map(task => task.lessonRef), [
+      { ...date, start: '00:00', end: '00:45' }, { ...date, start: '23:59', end: '00:30' },
+      { ...date, start: '09:05' }, date, date, date, date, date, date, undefined, undefined,
+    ]);
+  }
+  assert.equal(sanitizeSharedSchedule(source).tasks, undefined);
+  assert.equal(projectLiveSchedule(source, 'shared', false).tasks, undefined);
+  assert.doesNotMatch(JSON.stringify(live.tasks), /private|attachments|reminderMinutes|actualMinutes/);
+});
+
+test('one-time classes in a personal backup use known references and omit private file data', () => {
+  const input = {
+    ...baseSchedule, id: 'source', subjects: [{ id: 'lab', name: 'Lab' }],
+    teachers: [{ id: 'teacher', name: 'Ada' }],
+    links: [{ id: 'course', name: 'Course', url: 'https://example.org/course' }],
+    dateLessons: [
+      { date: '2026-02-31', lessons: ['lab'] },
+      { date: '2026-09-01', lessons: [null,
+        { subjectId: 'lab', teachers: ['teacher', 'missing'], note: 'Lab notes', links: ['course', 'missing'],
+          attachments: [{ id: 'private-file' }], privateData: 'private' },
+        { subjectId: 'missing', teacher: 'unknown', gradient: 'missing' },
+      ] },
+    ],
+  };
+  const backup = createScheduleBackup(input);
+  const restored = sanitizeImportedSchedule(JSON.parse(JSON.stringify(backup)));
+  for (const result of [backup, restored, sanitizeImportedSchedule({ ...input, planitBackupVersion: 1 })]) {
+    assert.equal(result.subjects[0].id, 'lab');
+    assert.equal(result.teachers[0].id, 'teacher');
+    assert.deepEqual(result.dateLessons, [{ date: '2026-09-01', lessons: [
+      null, { subjectId: 'lab', teachers: ['teacher'], links: ['course'], note: 'Lab notes' }, { subjectDeleted: true, teachers: [] },
+    ] }]);
+  }
+  assert.equal(sanitizeSharedSchedule(input).dateLessons, undefined);
+  assert.equal(sanitizeImportedSchedule(input).dateLessons, undefined);
+  const live = projectLiveSchedule(input, 'shared', false);
+  assert.doesNotMatch(JSON.stringify(live.dateLessons), /private|attachments|links|note/);
+});
+
+test('explicitly cleared class teachers and links never revert to the subject defaults after import', () => {
+  const lessons = [
+    { subjectId: 'lab', teachers: [], links: [] },
+    { subjectId: 'lab', teachers: ['missing'], links: ['missing'] },
+    { subjectId: 'lab' },
+  ];
+  const input = {
+    ...baseSchedule, id: 'source', subjects: [{ id: 'lab', name: 'Lab', teachers: ['ada'], links: ['course'] }],
+    teachers: [{ id: 'ada', name: 'Ada' }], links: [{ id: 'course', name: 'Course', url: 'https://example.org/course' }],
+    schedule: [{ week1: lessons }], dateLessons: [{ date: '2026-08-25', lessons }],
+  };
+  const restored = sanitizeImportedSchedule(createScheduleBackup(input));
+  const document = buildScheduleExport(restored, 'en');
+  for (const rows of [document.weeks[0].days[0].lessons, document.oneTimeDays.get('2026-08-25')]) {
+    assert.deepEqual(rows.map(row => [row.teacher, row.links.length]), [['', 0], ['', 0], ['Ada', 1]]);
+  }
+  const shared = sanitizeSharedSchedule(input, { shareTeachers: false, shareLinks: false });
+  assert.equal(shared.schedule[0].week1[0].teachers, undefined);
+  assert.equal(shared.schedule[0].week1[0].links, undefined);
+  const live = projectLiveSchedule(input, 'shared', false);
+  assert.deepEqual(live.dateLessons[0].lessons[0].teachers, []);
+  assert.equal(live.dateLessons[0].lessons[0].links, undefined);
+});
+
 test('empty backups restore and unknown versions are rejected', () => {
   const backup = createScheduleBackup({ id: 'empty', name: 'Порожній', repeat: 1 }, 200);
   const restored = sanitizeImportedSchedule(backup, 200);
   assert.deepEqual(restored.tasks, []);
   assert.deepEqual(restored.schedule, []);
+  assert.equal(restored.dateLessons, undefined);
   assert.throws(() => sanitizeImportedSchedule({ ...backup, planitBackupVersion: 2 }), /invalid_shared_schedule/);
 });
 

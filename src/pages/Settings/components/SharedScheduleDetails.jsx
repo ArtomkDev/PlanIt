@@ -73,7 +73,7 @@ export default function SharedScheduleDetails({ navigation, route }) {
         : current && result.error ? <View style={styles.state}>
           <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(result.error, lang)}</Text>
           <AppButton variant="ghost" themeColors={colors} label={t('common.retry', lang)} onPress={() => setAttempt(value => value + 1)} />
-        </View> : !item ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}><BlymLoader /></View> : <>
+        </View> : !item ? <View accessibilityRole="progressbar" accessibilityLabel={t('schedule.loading', lang)} style={styles.state}><BlymLoader /></View> : <React.Fragment key={item.id}>
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={[styles.name, { color: colors.textColor }]}>{item.scheduleName || t('share.open_title', lang)}</Text>
             <View style={[styles.badge, { backgroundColor: active ? colors.accentColor + '18' : colors.backgroundColor3 }]}>
@@ -107,20 +107,20 @@ export default function SharedScheduleDetails({ navigation, route }) {
             <SettingsRow label={t('share.manager_created', lang)} value={dateLabel(item.createdAt)} valuePosition="below" themeColors={colors} showCaret={false} />
             {!item.live && <SettingsRow label={t('share.manager_expires', lang)} value={dateLabel(item.expiresAt)} valuePosition="below" themeColors={colors} showCaret={false} />}
           </SettingsGroup>
-          {LiveScheduleMembers && <LiveScheduleMembers key={item.id} uid={userId} scheduleId={item.scheduleId}
+          {LiveScheduleMembers && <LiveScheduleMembers uid={userId} scheduleId={item.scheduleId}
             code={item.id} requireSignIn={item.requireSignIn ?? !!item.live} requireApproval={item.requireApproval} lang={lang} themeColors={colors} />}
           {!item.live && <View style={styles.previewHeading}>
             <Text accessibilityRole="header" style={[styles.previewTitle, { color: colors.textColor }]}>{t('share.manager_snapshot', lang)}</Text>
             <Text style={[styles.message, { color: colors.textColor2 }]}>{t('share.snapshot_hint', lang)}</Text>
           </View>}
           {item.previewError ? <Text accessibilityRole="alert" style={[styles.message, { color: colors.textColor }]}>{t(item.previewError, lang)}</Text>
-            : <SharedSchedulePreview key={item.id} schedule={item.scheduleData} lang={lang} themeColors={colors} />}
+            : <SharedSchedulePreview schedule={item.scheduleData} lang={lang} themeColors={colors} />}
           <SettingsGroup themeColors={colors}>
             <SettingsRow label={t(active ? 'share.deactivate_btn' : 'share.manager_remove', lang)} desc={t(item.live ? 'share.stop_hint' : active ? 'share.deactivate_desc' : 'share.manager_remove_desc', lang)}
               danger icon={Trash} themeColors={colors} disabled={actionsDisabled} loading={actions.pending?.action === 'delete'}
               onPress={() => actions.remove(item)} showCaret={false} />
           </SettingsGroup>
-        </>}
+        </React.Fragment>}
     </View>
   );
   return split

@@ -5,12 +5,15 @@ import { useNavigation } from '@react-navigation/native';
 import { updateProfile } from 'firebase/auth';
 
 import { auth } from '../../../../../config/firebase';
+import { refreshAccountProfile } from '../../../../../hooks/useAccountProfile';
+import { changeLiveSchedule } from '../../../../../services/liveScheduleService';
 import { useScheduleData } from '../../../../../context/ScheduleProvider';
 import { useAppDialog } from '../../../../../context/AppDialogContext';
 import AppButton from '../../../../../components/ui/AppButton';
 import useAppTheme from '../../../../../hooks/useAppTheme';
 import { getAccountFormStyles } from './accountFormStyles';
 import SettingsScreenLayout from '../../../../../layouts/SettingsScreenLayout';
+import { recordLog } from '../../../../../utils/appLog';
 import { t } from '../../../../../utils/i18n';
 
 export default function ChangeNameScreen() {
@@ -51,6 +54,10 @@ export default function ChangeNameScreen() {
 
     try {
       await updateProfile(user, { displayName: trimmedName });
+      refreshAccountProfile();
+      changeLiveSchedule(user.uid, { action: 'syncProfile' }).catch(error => {
+        if (auth.currentUser === user) recordLog('warn', 'Schedule member refresh deferred', { status: error?.status });
+      });
       await user.reload();
       if (!mountedRef.current) return;
       

@@ -32,10 +32,7 @@ export const getCalendarDayKey = (dateInput) => {
 
 export const addCalendarDays = (dateInput, offset) => {
   const date = normalizeCalendarDate(dateInput);
-  if (!date) return null;
-
-  date.setDate(date.getDate() + offset);
-  return date;
+  return date && dateFromCalendarDayNumber(getCalendarDayNumber(date) + offset);
 };
 
 export const getCalendarDayDistance = (fromInput, toInput) => {
@@ -68,8 +65,9 @@ export const isUrgentDayPosition = (window, position) => [window.center, window.
 
 export const createDayWindow = (date, center = 0, revision = 0, previousPages = []) => {
   const timestamp = normalizeCalendarDate(date).getTime();
+  const day = getCalendarDayNumber(timestamp);
   const pages = REQUIRED_PAGE_OFFSETS.map((offset) => {
-    const pageTimestamp = addCalendarDays(timestamp, offset).getTime();
+    const pageTimestamp = dateFromCalendarDayNumber(day + offset).getTime();
     const position = center + offset;
     return previousPages.find((page) => (
       page.timestamp === pageTimestamp && page.position === position

@@ -41,6 +41,7 @@ import MorphingLoader from '../components/ui/MorphingLoader';
 import TermsCheckbox from '../components/privacy/TermsCheckbox';
 import PlanItWordmark from '../components/ui/PlanItWordmark';
 import { setManualLogin } from '../utils/authFlags';
+import { recordLog } from '../utils/appLog';
 import { triggerHaptic } from '../utils/haptics';
 import { getLegalDocumentBrowserUrl } from '../utils/legalDocumentLinks';
 import { hasLegalAcceptance, recordLegalAcceptance } from '../services/legalAcceptanceService';
@@ -56,6 +57,11 @@ import {
   isPasswordAllowed,
 } from './passwordPolicy';
 import { getSocialAuthErrorKey } from './appleAuthUtils';
+
+const logAuthFailure = (operation, error) => {
+  const code = /^(auth|account-email)\/[a-z-]+$/.test(error?.code) ? error.code : 'unknown';
+  recordLog('error', `Auth ${operation} failed`, { code });
+};
 
 if (
   Platform.OS === 'android' && 
@@ -726,6 +732,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
         handleNavigate('verify');
       }
     } catch (error) {
+      logAuthFailure('sign-in', error);
       triggerHaptic("error");
       setManualLogin(false);
       let errorKey = 'auth.errors.wrong_credentials';
@@ -755,6 +762,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       setResendCooldown(60);
       triggerHaptic("success");
     } catch (error) {
+      logAuthFailure('sign-up', error);
       if (error.code === 'auth/email-already-in-use') {
         return showFieldErrors({ email: 'auth.errors.email_in_use' });
       }
@@ -802,6 +810,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
       setPasswordResetCooldown(60);
       setSuccessMessage('auth.forgot_password.success_msg');
     } catch (error) {
+      logAuthFailure('password-reset', error);
       if (error.code === 'account-email/invalid-email') {
         showFieldErrors({ email: 'auth.errors.invalid_email' });
         return;
@@ -820,6 +829,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
   const handleSocialAuthError = useCallback((error) => {
     const errorKey = getSocialAuthErrorKey(error);
     if (!errorKey) return;
+    logAuthFailure('social-sign-in', error);
     setFormError(errorKey);
   }, []);
 
@@ -857,6 +867,7 @@ const AuthScreen = ({ onGuestLogin, onReturnToGuest, navigation, route }) => {
         triggerHaptic("success");
         setResendCooldown(60);
       } catch (error) {
+        logAuthFailure('verification-email', error);
         triggerHaptic("error");
         if (error.code === 'account-email/too-many-requests') {
           setResendCooldown(60);

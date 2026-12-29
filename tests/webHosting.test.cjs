@@ -200,6 +200,7 @@ test('application URLs use short public paths and restore the requested screen',
   const routes = {
     '/': ['ScheduleTab'],
     '/tasks': ['TasksTab'],
+    '/assistant': ['AssistantTab'],
     '/settings': ['SettingsTab', 'SettingsOverview'],
     '/settings/account': ['SettingsTab', 'AccountSettings'],
     '/settings/admin': ['SettingsTab', 'Administration'],
@@ -241,7 +242,14 @@ test('in-app intents and unrelated schedule ids stay out of application URLs', (
     routes: [{ name: 'MainLayout', state: { routes: [{ name: 'Tabs', state: { routes: [{ name, params }] } }] } }],
   });
   assert.equal(getPathFromState(tabsState('TasksTab', { createTaskIntent: { requestId: 1 } }), navigationConfig), '/tasks');
+  assert.equal(getPathFromState(tabsState('AssistantTab', { voiceRequest: 1, createRequest: 2, scheduleId: 'private' }), navigationConfig), '/assistant');
   assert.equal(getPathFromState(tabsState('ScheduleTab', { lessonViewIntent: { requestId: 1 } }), navigationConfig), '/');
+  const plannerPath = '/settings/orbit/planner';
+  for (const params of [{ fromSchedule: true }, { fromTasks: true, scheduleIds: ['private'] }]) {
+    const state = getStateFromPath(plannerPath, navigationConfig);
+    focusedRoutes(state).at(-1).params = params;
+    assert.equal(getPathFromState(state, navigationConfig), plannerPath);
+  }
   const settings = fs.readFileSync(require.resolve('../src/pages/Settings/Settings.jsx'), 'utf8');
   assert.match(settings, /navigation\.navigate\(item\.screen, item\.params\)/);
 });
@@ -306,14 +314,15 @@ test('leaving guest mode waits for durability and keeps the editor accessible on
 test('SPA routes accept nested navigation but exclude missing assets and reserved Firebase helpers', () => {
   const globalHeaders = hosting.headers.find(rule => rule.source === '**').headers;
   assert.ok(globalHeaders.some(header => header.key === 'Referrer-Policy' && header.value === 'no-referrer'));
-  const routes = hosting.rewrites.map(rule => new RegExp(rule.regex));
-  const rewrites = path => routes.some(regex => regex.test(path));
-  for (const path of ['/auth', '/password-reset', '/legal/privacy', '/share/SHARE123', '/tasks', '/welcome', '/settings', '/settings/account/password',
-    '/settings/schedule/05e0f0d1-ce94-4ddc-bd0c-64c8ac912999', '/MainLayout/Tabs/SettingsTab/AboutApp']) {
-    assert.equal(rewrites(path), true, path);
+  const destination = path => hosting.rewrites.find(rule => new RegExp(rule.regex).test(path))?.destination;
+  for (const path of ['/auth', '/password-reset', '/legal/privacy', '/share/SHARE123', '/tasks', '/assistant', '/assistant/',
+    '/welcome', '/settings', '/settings/account/password', '/settings/schedule/05e0f0d1-ce94-4ddc-bd0c-64c8ac912999',
+    '/MainLayout/Tabs/SettingsTab/AboutApp']) {
+    assert.equal(destination(path), '/index.html', path);
   }
-  for (const path of ['/assets/missing.png', '/assets/missing', '/_expo/static/js/web/missing.js', '/MainLayout/missing.css', '/favicon.ico', '/__/auth/handler', '/__/firebase/init.json']) {
-    assert.equal(rewrites(path), false, path);
+  for (const path of ['/assets/missing.png', '/assets/missing', '/_expo/static/js/web/missing.js', '/assistant/missing',
+    '/MainLayout/missing.css', '/favicon.ico', '/__/auth/handler', '/__/firebase/init.json']) {
+    assert.equal(destination(path), undefined, path);
   }
 });
 
@@ -327,10 +336,10 @@ test('Hosting restricts app scripts and prevents caching account and sharing lin
   const hash = createHash('sha256').update(inlineScript).digest('base64');
   const sensitive = ['/auth', '/auth/', '/password-reset', '/password-reset/', '/settings/admin', '/settings/admin/',
     '/share/SHARE123', '/share/SHARE123/'];
-  for (const path of ['/', '/index.html', '/settings/account/password', '/tasks', ...sensitive]) {
+  for (const path of ['/', '/index.html', '/settings/account/password', '/tasks', '/assistant', '/assistant/', ...sensitive]) {
     const headers = customHeaders(path);
     assert.equal(headers['Strict-Transport-Security'], 'max-age=31536000');
-    const directives = headers['Content-Security-Policy'].split('; ');
+    const directives = headers['Content-Security-Policy']?.split('; ');
     assert.deepEqual(directives, [
       "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'self'",
       `script-src 'self' 'sha256-${hash}' https://apis.google.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://www.googletagmanager.com/gtag/js https://cdn.paddle.com/paddle/v2/paddle.js`,

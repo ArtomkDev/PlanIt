@@ -4,6 +4,8 @@ import { getScheduleDisplayName } from './scheduleDisplay';
 import { t } from './i18n';
 import { pickLiveOwnFields, withLiveCache, withLiveOwnFields } from './liveScheduleData';
 
+export const TOMBSTONE_MIN_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+
 const MAX_CLOUD_SCHEDULE_NAME_LENGTH = 120;
 const SYNC_META_KEYS = new Set([
   'version',
@@ -52,6 +54,19 @@ export const getCloudSubscriptionUserId = ({
 const getVersion = (entity) => Number(entity?.version) || 0;
 const getBaseVersion = (entity) => Number(entity?.baseVersion ?? entity?.version) || 0;
 
+export const isUnpublishedDeletion = (item) => (
+  item.isDeleted && item.version === 0 && item.baseVersion === 0 && !item.liveCode
+  && item.id && typeof item.name === 'string' && Array.isArray(item.schedule)
+  && Number.isFinite(item.deletedAt) && item.deletedAt > 0
+);
+
+// A confirmed missing document acknowledges the deletion. Keep the only
+// restorable copy on this device without sending the draft to the server.
+export const retainUnpublishedDeletion = (item, now = Date.now()) => {
+  if (!isUnpublishedDeletion(item) || now - item.deletedAt >= TOMBSTONE_MIN_RETENTION_MS) return null;
+  return isSyncEntityDirty(item) ? { ...item, lastSynced: item.lastModified } : item;
+};
+
 const markEntityDirty = (previous, next, now) => {
   if (previous?.liveCode) {
     // On a subscription only the follower's own fields change; the server writes the rest.
@@ -64,7 +79,7 @@ const markEntityDirty = (previous, next, now) => {
     };
   }
   if (!next) return next;
-  if (!previous) {
+  if (!previous || (isUnpublishedDeletion(previous) && !next.isDeleted)) {
     return {
       ...next,
       version: 0,
@@ -117,7 +132,9 @@ export const markScheduleDataDirty = (previousData, nextData, now = Date.now()) 
   (previousData.schedules || []).forEach((schedule) => {
     if (!schedule?.id || nextIds.has(schedule.id)) return;
     if (schedule.isDeleted) {
-      if (schedule.lastSynced && isSyncEntityDirty(schedule)) schedules.push(schedule);
+      if (schedule.lastSynced && (isSyncEntityDirty(schedule) || retainUnpublishedDeletion(schedule, now))) {
+        schedules.push(schedule);
+      }
       return;
     }
     schedules.push(markEntityDirty(schedule, {
@@ -238,7 +255,10 @@ export const resolveSyncConflict = (localData, cloudData) => {
     }
     if (!cloud) {
       if (local.isDeleted) {
-        if (isSyncEntityDirty(local)) {
+        const retained = retainUnpublishedDeletion(local);
+        if (retained) {
+          mergedSchedules.set(id, retained);
+        } else if (isSyncEntityDirty(local) && !isUnpublishedDeletion(local)) {
           mergedSchedules.set(id, local);
           needsPushToCloud = true;
         }

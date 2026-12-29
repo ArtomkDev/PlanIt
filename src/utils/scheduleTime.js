@@ -4,6 +4,21 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const MAX_SCHEDULE_WEEKS = 12;
 export const MAX_LESSON_SLOTS = 48;
+export const MAX_CONCURRENT_LESSONS = 3;
+
+export const getScheduleTimeZone = (now = Date.now(), horizonDays = MAX_SCHEDULE_WEEKS * 7) => {
+  try {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone) return zone;
+  } catch {
+    // Older native runtimes may not expose the system zone name.
+  }
+  // Two zones may agree at both ends of a cycle but change clocks on different dates.
+  const offsets = [];
+  const days = Number.isFinite(horizonDays) ? Math.max(0, Math.ceil(horizonDays)) : MAX_SCHEDULE_WEEKS * 7;
+  for (let day = 0; day <= days; day++) offsets.push(new Date(Number(now) + day * DAY_MS).getTimezoneOffset());
+  return offsets.join(",");
+};
 
 export const normalizeScheduleRepeat = (value) => Math.min(
   MAX_SCHEDULE_WEEKS,
@@ -41,6 +56,25 @@ export const getDurationMinutes = (start, end) => {
   let diff = endMinutes - startMinutes;
   if (diff < 0) diff += 24 * 60;
   return diff;
+};
+
+// Both classes start on the same day. An overnight class ends after every HH:mm start on that day.
+const startsBeforeEnd = (left, right) => right.end < right.start || left.start < right.end;
+export const timesOverlap = (left, right) => startsBeforeEnd(left, right) && startsBeforeEnd(right, left);
+
+// A long class can cross several successive classes without sharing time with all of them at once.
+export const isLessonTimeFull = (candidate, occupied) => {
+  if (!candidate || occupied.length < MAX_CONCURRENT_LESSONS) return false;
+  const overlaps = occupied.filter(time => time && time.start !== time.end && timesOverlap(time, candidate));
+  if (overlaps.length < MAX_CONCURRENT_LESSONS) return false;
+  overlaps.sort((a, b) => a.start.localeCompare(b.start));
+  let active = [];
+  for (const time of overlaps) {
+    active = active.filter(other => startsBeforeEnd(time, other));
+    active.push(time);
+    if (active.length >= MAX_CONCURRENT_LESSONS) return true;
+  }
+  return false;
 };
 
 export const getBreakDuration = (breaksArray, index) => {
@@ -150,11 +184,11 @@ export const getSlotPastDayEnd = (schedule) => {
   return slot?.overflow ? slot : null;
 };
 
-export const buildLessonTimes = (startTime, duration, breaks, daySchedule, slotDurations) => {
-  if (!startTime || !duration || !Array.isArray(daySchedule)) return [];
+export const buildLessonTimes = (startTime, duration, breaks, daySchedule, slotDurations, preparedSlots) => {
+  if (!startTime || !duration || !Array.isArray(daySchedule) || !daySchedule.length) return [];
 
   const times = [];
-  const slots = buildScheduleSlots(startTime, duration, breaks, slotDurations);
+  const slots = preparedSlots ?? buildScheduleSlots(startTime, duration, breaks, slotDurations);
   let currentStart = startTime;
 
   for (let index = 0; index < daySchedule.length; index += 1) {
@@ -230,12 +264,13 @@ export const updateScheduleSlotTime = (timing, index, field, time) => {
 };
 
 // Resolve legacy positions before filtering or reordering so other lessons never move in time.
-export const materializeScheduleLessons = (schedule, lessons) => {
+export const materializeScheduleLessons = (schedule, lessons, preparedSlots) => {
+  if (!lessons.length) return [];
   const start = schedule?.start_time || "08:30";
   const duration = Number(schedule?.duration) || 45;
   const breaks = schedule?.breaks || [];
-  const slots = buildScheduleSlots(start, duration, breaks, schedule?.slotDurations);
-  const times = buildLessonTimes(start, duration, breaks, lessons, schedule?.slotDurations);
+  const slots = preparedSlots ?? buildScheduleSlots(start, duration, breaks, schedule?.slotDurations);
+  const times = buildLessonTimes(start, duration, breaks, lessons, schedule?.slotDurations, slots);
   return lessons.map((lesson, index) => {
     if (!lesson) return lesson;
     const data = typeof lesson === "object" ? lesson : { subjectId: String(lesson) };
@@ -259,66 +294,115 @@ export const materializeScheduleLessons = (schedule, lessons) => {
 
 export const normalizeScheduleTiming = (schedule) => {
   if (!Array.isArray(schedule?.schedule)) return schedule;
-  return {
-    ...schedule,
-    schedule: schedule.schedule.map((day) => Object.fromEntries(
-      Object.entries(day || {}).map(([key, lessons]) => [key,
-        /^week\d+$/.test(key) && Array.isArray(lessons) ? materializeScheduleLessons(schedule, lessons) : lessons,
-      ]),
-    )),
+  const slots = buildScheduleSlots(schedule.start_time || "08:30", Number(schedule.duration) || 45, schedule.breaks, schedule.slotDurations);
+  const resolved = lesson => {
+    if (!lesson) return true;
+    if (typeof lesson !== "object" || "defaultStartTime" in lesson || "defaultEndTime" in lesson) return false;
+    if (lesson.timeMode === "slot") {
+      return Number.isInteger(lesson.slotNumber) && lesson.slotNumber > 0 && lesson.slotNumber <= slots.length
+        && !("startTime" in lesson) && !("endTime" in lesson);
+    }
+    return lesson.timeMode === "custom" && lesson.startTime && lesson.endTime && !("slotNumber" in lesson);
   };
+  // Timing is normalized before and after a draft edit. Unchanged weeks can keep their lesson objects.
+  let grid = schedule.schedule;
+  schedule.schedule.forEach((day, index) => {
+    let next = day && typeof day === "object" && !Array.isArray(day) ? day : { ...day };
+    for (const [key, lessons] of Object.entries(next)) {
+      if (!/^week\d+$/.test(key) || !Array.isArray(lessons) || lessons.every(resolved)) continue;
+      if (next === day) next = { ...day };
+      next[key] = materializeScheduleLessons(schedule, lessons, slots);
+    }
+    if (next === day) return;
+    if (grid === schedule.schedule) grid = grid.slice();
+    grid[index] = next;
+  });
+  let dateLessons = schedule.dateLessons;
+  if (Array.isArray(dateLessons)) {
+    schedule.dateLessons.forEach((entry, index) => {
+      if (!Array.isArray(entry?.lessons) || !entry.lessons.some(lesson => lesson && !lesson.timeMode)) return;
+      if (dateLessons === schedule.dateLessons) dateLessons = dateLessons.slice();
+      dateLessons[index] = { ...entry, lessons: materializeScheduleLessons(schedule, entry.lessons, slots) };
+    });
+  }
+  if (grid === schedule.schedule && dateLessons === schedule.dateLessons) return schedule;
+  return { ...schedule, schedule: grid, ...(dateLessons !== schedule.dateLessons && { dateLessons }) };
 };
 
 // The first two classes that a change of slot times makes overlap. Classes that already stood side by side may stay so,
 // and `isPlaced(lesson)` leaves out a class whose own time was checked, or accepted beside another one, separately.
 export const findScheduleTimingConflict = (original, updated, isPlaced = () => false) => {
-  const getTimes = (schedule, lessons) => buildLessonTimes(
-    schedule?.start_time || "08:30",
-    Number(schedule?.duration) > 0 ? Number(schedule.duration) : 45,
-    schedule?.breaks,
-    lessons,
-    schedule?.slotDurations,
-  );
-  for (const [dayIndex, day] of (updated.schedule || []).entries()) {
-    for (const week of getScheduleWeekNumbers(updated.repeat)) {
-      const lessons = day?.[`week${week}`] || [];
-      if (!Array.isArray(lessons)) continue;
-      const originalLessons = original?.schedule?.[dayIndex]?.[`week${week}`] || [];
-      const originalTimes = getTimes(original, originalLessons);
-      // A class added or removed shifts the others, so a class is found by itself first and by its position after that.
-      const before = lessons.map((lesson, index) => {
-        const position = originalLessons.indexOf(lesson);
-        return originalTimes[position >= 0 ? position : index];
+  const timesFor = schedule => {
+    const start = schedule?.start_time || "08:30";
+    const duration = Number(schedule?.duration) > 0 ? Number(schedule.duration) : 45;
+    const slots = buildScheduleSlots(start, duration, schedule?.breaks, schedule?.slotDurations);
+    return lessons => buildLessonTimes(start, duration, schedule?.breaks, lessons, schedule?.slotDurations, slots)
+      .map(time => {
+        const from = parseTimeToMinutes(time.start);
+        const to = parseTimeToMinutes(time.end);
+        if (from === null || to === null) return null;
+        return { start: from, end: to < from ? to + DAY_MINUTES : to };
       });
-      const after = getTimes(updated, lessons);
-      const getOverlap = (first, second) => {
-        if (!first?.start || !first?.end || !second?.start || !second?.end) return null;
-        const start = Math.max(parseTimeToMinutes(first.start), parseTimeToMinutes(second.start));
-        const end = Math.min(parseTimeToMinutes(first.start) + getDurationMinutes(first.start, first.end),
-          parseTimeToMinutes(second.start) + getDurationMinutes(second.start, second.end));
-        return start < end ? { start, end } : null;
-      };
-      for (let index = 0; index < lessons.length; index += 1) {
-        if (!lessons[index] || isPlaced(lessons[index])) continue;
-        for (let other = index + 1; other < lessons.length; other += 1) {
-          if (!lessons[other] || isPlaced(lessons[other])) continue;
-          const overlap = getOverlap(after[index], after[other]);
-          if (!overlap || getOverlap(before[index], before[other])) continue;
-          return { dayIndex, week, start: formatMinutesToTime(overlap.start), end: formatMinutesToTime(overlap.end) };
+  };
+  const beforeTimes = timesFor(original);
+  const afterTimes = timesFor(updated);
+  const overlap = (first, second) => first && second
+    && Math.max(first.start, second.start) < Math.min(first.end, second.end);
+  const findOverlap = (originalLessons, lessons, skip) => {
+    if (!Array.isArray(lessons) || lessons.length < 2) return null;
+    const times = beforeTimes(originalLessons);
+    // Inserting or removing a class shifts positions in the weekly template.
+    const before = lessons.map((lesson, index) => {
+      if (originalLessons[index] === lesson) return times[index];
+      const position = originalLessons.indexOf(lesson);
+      return times[position >= 0 ? position : index];
+    });
+    const after = afterTimes(lessons);
+    const included = lessons.map(lesson => lesson && !skip?.(lesson));
+    for (let index = 0; index < lessons.length; index += 1) {
+      if (!included[index]) continue;
+      for (let other = index + 1; other < lessons.length; other += 1) {
+        if (included[other] && overlap(after[index], after[other]) && !overlap(before[index], before[other])) {
+          return {
+            start: formatMinutesToTime(Math.max(after[index].start, after[other].start)),
+            end: formatMinutesToTime(Math.min(after[index].end, after[other].end)),
+          };
         }
       }
+    }
+    return null;
+  };
+  for (const [dayIndex, day] of (updated.schedule || []).entries()) {
+    for (const week of getScheduleWeekNumbers(updated.repeat)) {
+      const key = `week${week}`;
+      const conflict = findOverlap(original?.schedule?.[dayIndex]?.[key] || [], day?.[key], isPlaced);
+      if (conflict) return { dayIndex, week, ...conflict };
+    }
+  }
+  // Changing a series does not imply consent to overlap the separate copy on a single date.
+  if (Array.isArray(updated.dateLessons)) {
+    for (const entry of updated.dateLessons) {
+      const date = entry?.date;
+      if (!date) continue;
+      const conflict = findOverlap(getScheduleDateLessons(original, date) || [], entry.lessons);
+      if (conflict) return { date, dayIndex: getScheduleDayIndex(date), week: calculateScheduleWeek(updated, date), ...conflict };
     }
   }
   return null;
 };
 
-export const buildDayTimeline = (schedule, lessons, lessonTimes) => {
+export const formatScheduleConflictDay = ({ date, dayIndex }, lang) => date
+  ? parseCalendarDateInput(date).toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric" })
+  : new Date(2024, 0, 1 + dayIndex).toLocaleDateString(lang, { weekday: "long" });
+
+export const buildDayTimeline = (schedule, lessons, lessonTimes, preparedSlots) => {
+  if (!lessons.length) return [];
   const start = schedule?.start_time || "08:30";
   const duration = Number(schedule?.duration) || 45;
   const breaks = schedule?.breaks || [];
   const hasExplicitSlots = Array.isArray(schedule?.slotDurations);
-  const slots = buildScheduleSlots(start, duration, breaks, schedule?.slotDurations);
-  const times = lessonTimes || buildLessonTimes(start, duration, breaks, lessons, schedule?.slotDurations);
+  const slots = preparedSlots ?? buildScheduleSlots(start, duration, breaks, schedule?.slotDurations);
+  const times = lessonTimes || buildLessonTimes(start, duration, breaks, lessons, schedule?.slotDurations, slots);
   const cards = lessons.flatMap((item, index) => !item || !times[index]?.start || !times[index]?.end ? [] : [{
     subjectId: getLessonSubjectId(item), index, timeInfo: times[index],
     slotNumber: getLessonSlotNumber(item, times[index], slots),
@@ -337,14 +421,16 @@ export const buildDayTimeline = (schedule, lessons, lessonTimes) => {
     const to = parseTimeToMinutes(card.timeInfo.end);
     if (from === null || to === null) continue;
     if (Number.isFinite(cursor) && from > cursor) {
-      const missingSlots = slots.filter((slot) => parseTimeToMinutes(slot.start) >= cursor && parseTimeToMinutes(slot.end) <= from).map((slot) => slot.number);
+      const gapStart = formatMinutesToTime(cursor);
+      const missingSlots = slots.filter((slot) => slot.start >= gapStart && slot.end <= card.timeInfo.start)
+        .map((slot) => slot.number);
       const breakIndex = previousCard ? (previousCard.slotNumber || previousCard.index + 1) - 1 : 0;
       const expectedBreak = hasExplicitSlots
         ? (Number(breaks?.[breakIndex]) || 0)
         : getBreakDuration(breaks, breakIndex);
       timeline.push({
         type: !previousCard || missingSlots.length || from - cursor > expectedBreak ? "free" : "break",
-        start: formatMinutesToTime(cursor), end: card.timeInfo.start,
+        start: gapStart, end: card.timeInfo.start,
         duration: from - cursor, missingSlots,
       });
     }
@@ -385,7 +471,7 @@ export const formatLocalDateKey = (value = new Date()) => {
 
 export { formatLocalDateKey as formatCalendarDate };
 
-const parseCalendarDateInput = (dateInput) => {
+export const parseCalendarDateInput = (dateInput) => {
   if (typeof dateInput === "string") {
     const value = dateInput.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -420,11 +506,13 @@ export const normalizeScheduleDate = (dateInput = new Date()) => {
   return normalized;
 };
 
+// The first hour on a daylight-saving transition day may be 01:00.
+export const scheduleDayAtOffset = (date, offset) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
+
 export const getLastMondayDate = (dateInput = new Date()) => {
   const date = normalizeScheduleDate(dateInput);
   const daysSinceMonday = (date.getDay() + 6) % 7;
-  date.setDate(date.getDate() - daysSinceMonday);
-  return date;
+  return scheduleDayAtOffset(date, -daysSinceMonday);
 };
 
 export const getLastMondayISODate = (dateInput = new Date()) => (
@@ -460,14 +548,15 @@ export const getScheduleDateLessons = (schedule, dateInput = new Date()) => {
   return Array.isArray(entry?.lessons) ? entry.lessons : null;
 };
 
+const getCycleLessons = (schedule, dayIndex, weekNumber) => {
+  const lessons = schedule.schedule[dayIndex]?.[`week${weekNumber}`];
+  return Array.isArray(lessons) ? lessons : [];
+};
+
 export const getScheduleDayLessons = (schedule, dateInput = new Date()) => {
   if (!Array.isArray(schedule?.schedule)) return [];
-  const dateLessons = getScheduleDateLessons(schedule, dateInput);
-  if (dateLessons) return dateLessons;
-  const dayIndex = getScheduleDayIndex(dateInput);
-  const weekKey = `week${calculateScheduleWeek(schedule, dateInput)}`;
-  const day = schedule.schedule[dayIndex];
-  return Array.isArray(day?.[weekKey]) ? day[weekKey] : [];
+  return getScheduleDateLessons(schedule, dateInput)
+    ?? getCycleLessons(schedule, getScheduleDayIndex(dateInput), calculateScheduleWeek(schedule, dateInput));
 };
 
 export const getLessonSubjectId = (lesson) => {
@@ -479,18 +568,21 @@ export const getLessonSubjectId = (lesson) => {
 export const prepareScheduleDays = (schedule) => {
   const emptyDay = { lessons: [], cards: [], lessonTimes: [], timeline: [] };
   const prepared = new Map();
+  const start = schedule?.start_time || "08:30";
+  const duration = schedule?.duration || 45;
+  const breaks = schedule?.breaks || [];
+  const slots = buildScheduleSlots(start, duration, breaks, schedule?.slotDurations);
+  const weeks = getScheduleWeekNumbers(schedule?.repeat);
   const oneTime = new Set(Array.isArray(schedule?.dateLessons) ? schedule.dateLessons.map((entry) => entry?.lessons) : []);
   const lists = [
-    ...(schedule?.schedule ?? []).flatMap((day) => getScheduleWeekNumbers(schedule?.repeat).map((week) => day?.[`week${week}`])),
+    ...(schedule?.schedule ?? []).flatMap((day) => weeks.map((week) => day?.[`week${week}`])),
     ...oneTime,
   ];
   for (const lessons of lists) {
     if (!Array.isArray(lessons) || prepared.has(lessons)) continue;
-    const lessonTimes = buildLessonTimes(
-      schedule.start_time || "08:30", schedule.duration || 45, schedule.breaks || [], lessons, schedule.slotDurations,
-    );
+    const lessonTimes = buildLessonTimes(start, duration, breaks, lessons, schedule.slotDurations, slots);
     const cards = lessons.map(() => null);
-    const timeline = buildDayTimeline(schedule, lessons, lessonTimes);
+    const timeline = buildDayTimeline(schedule, lessons, lessonTimes, slots);
     for (const entry of timeline) {
       if (entry.type === "lesson") cards[entry.lesson.index] = entry.lesson;
     }
@@ -508,39 +600,91 @@ export const getLessonData = (lesson) => (
   lesson && typeof lesson === "object" ? lesson : {}
 );
 
-export const createDateAtTime = (dateInput, timeStr) => {
-  const minutes = parseTimeToMinutes(timeStr);
-  if (minutes === null) return null;
-
+export const createDateAtMinute = (dateInput, minutes) => {
+  if (!Number.isInteger(minutes) || minutes < 0) return null;
   const date = normalizeScheduleDate(dateInput);
-  date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  if (!Number.isFinite(date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0))) return null;
+  // Clamp missing local times to the first valid minute after the clock change.
+  const skipped = date.getHours() * 60 + date.getMinutes() - minutes % DAY_MINUTES;
+  if (skipped > 0) {
+    const offset = date.getTimezoneOffset();
+    for (let step = 0; step < skipped; step += 1) {
+      const previous = date.getTime() - 60000;
+      if (new Date(previous).getTimezoneOffset() !== offset) break;
+      date.setTime(previous);
+    }
+  }
   return date;
+};
+
+export const createDateAtTime = (dateInput, timeStr) => createDateAtMinute(dateInput, parseTimeToMinutes(timeStr));
+
+export const getLessonTimeRange = (date, timeInfo) => {
+  const start = parseTimeToMinutes(timeInfo?.start);
+  const end = parseTimeToMinutes(timeInfo?.end);
+  // Decide which day owns the end before resolving either time across a clock change.
+  return {
+    start: createDateAtMinute(date, start),
+    end: createDateAtMinute(date, end !== null && end < start ? end + DAY_MINUTES : end),
+  };
+};
+
+const hasLesson = (lesson) => Boolean(getLessonSubjectId(lesson)) || lesson?.subjectDeleted === true;
+
+// Display resolved local minutes, while keeping the entered times for recurring classes and their links.
+export const getOccurrenceDisplayTimes = ({ startAt, endAt, timeInfo }, deviceClock) => {
+  const display = (date, time) => {
+    if (!date || !time) return time;
+    const local = deviceClock ? deviceClock.localDate(date) : date;
+    return formatMinutesToTime(local.getHours() * 60 + local.getMinutes());
+  };
+  return { start: display(startAt, timeInfo.start), end: display(endAt, timeInfo.end) };
 };
 
 export const getInitialScheduleDate = (schedule, now = new Date(), autoSelect = true) => {
   const today = normalizeScheduleDate(now);
-  if (!autoSelect) return today;
+  if (!autoSelect || !Array.isArray(schedule?.schedule)) return today;
 
-  // Include the same weekday in the next cycle when today's lessons have ended.
-  const horizon = normalizeScheduleRepeat(schedule?.repeat) * 7;
-  for (let offset = 0; offset <= horizon; offset += 1) {
-    const date = new Date(today);
-    date.setDate(today.getDate() + offset);
-    const lessons = getScheduleDayLessons(schedule, date);
-    const times = buildLessonTimes(schedule?.start_time || "08:30", schedule?.duration || 45,
-      schedule?.breaks || [], lessons, schedule?.slotDurations);
-    const hasLessons = lessons.some((lesson, index) => {
-      if (!getLessonSubjectId(lesson) && lesson?.subjectDeleted !== true) return false;
-      if (offset > 0) return true;
-      const start = createDateAtTime(date, times[index]?.start);
-      const end = createDateAtTime(date, times[index]?.end);
-      if (!start || !end) return false;
-      if (end < start) end.setDate(end.getDate() + 1);
-      return end.getTime() > now.getTime();
+  const hasRemainingLesson = (date, lessons) => {
+    if (!lessons.length) return false;
+    const times = buildLessonTimes(schedule.start_time || "08:30", schedule.duration || 45,
+      schedule.breaks || [], lessons, schedule.slotDurations);
+    return lessons.some((lesson, index) => {
+      if (!hasLesson(lesson)) return false;
+      const { start, end } = getLessonTimeRange(date, times[index]);
+      return start && end > start && end.getTime() > now.getTime();
     });
-    if (hasLessons) return date;
+  };
+  if (hasRemainingLesson(today, getScheduleDayLessons(schedule, today))) return today;
+
+  // Only a shortened day can lose a future class to a skipped local hour.
+  const lostToClockChange = (date, lessons) => (
+    scheduleDayAtOffset(date, 1) - date < DAY_MS && !hasRemainingLesson(date, lessons)
+  );
+
+  let next = null;
+  const overrides = new Set();
+  for (const entry of Array.isArray(schedule.dateLessons) ? schedule.dateLessons : []) {
+    if (!Array.isArray(entry?.lessons) || typeof entry.date !== "string" || overrides.has(entry.date)) continue;
+    const date = parseCalendarDateInput(entry.date);
+    if (!(date > today) || formatLocalDateKey(date) !== entry.date) continue;
+    overrides.add(entry.date);
+    if ((!next || date < next) && entry.lessons.some(hasLesson) && !lostToClockChange(date, entry.lessons)) next = date;
   }
-  return today;
+
+  // Each recurring day can skip whole cycles when a one-time change replaces it.
+  const cycleDays = parseScheduleCycleStart(schedule.starting_week) ? normalizeScheduleRepeat(schedule.repeat) * 7 : 7;
+  for (let offset = 1; offset <= cycleDays; offset += 1) {
+    let date = scheduleDayAtOffset(today, offset);
+    if (next && date >= next) break;
+    const recurring = getCycleLessons(schedule, getScheduleDayIndex(date), calculateScheduleWeek(schedule, date));
+    if (!recurring.some(hasLesson)) continue;
+    while ((overrides.size && overrides.has(formatLocalDateKey(date))) || lostToClockChange(date, recurring)) {
+      date = scheduleDayAtOffset(date, cycleDays);
+    }
+    if (!next || date < next) next = date;
+  }
+  return next ?? today;
 };
 
 export const buildLessonOccurrences = (schedule, options = {}) => {
@@ -572,15 +716,15 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
   }
   const hasSubjectFilter = filterSubjectId !== null && filterSubjectId !== undefined;
   const dayCache = new Map();
+  let slots;
 
   for (let offset = 0; offset < horizonDays && result.length < maxOccurrences; offset += 1) {
-    const date = new Date(startDate);
-    date.setDate(startDate.getDate() + offset);
+    const date = scheduleDayAtOffset(startDate, offset);
 
     const dayIndex = getScheduleDayIndex(date);
     const weekNumber = calculateScheduleWeek(schedule, date);
     const weekKey = `week${weekNumber}`;
-    const lessons = getScheduleDayLessons(schedule, date);
+    const lessons = getScheduleDateLessons(schedule, date) ?? getCycleLessons(schedule, dayIndex, weekNumber);
     if (!lessons.length) continue;
     if (hasSubjectFilter && !lessons.some((lesson) => getLessonSubjectId(lesson) === filterSubjectId)) {
       continue;
@@ -588,7 +732,8 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
 
     let preparedDay = dayCache.get(lessons);
     if (!preparedDay) {
-      const lessonTimes = buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations);
+      slots ??= buildScheduleSlots(startTime, duration, breaks, schedule.slotDurations);
+      const lessonTimes = buildLessonTimes(startTime, duration, breaks, lessons, schedule.slotDurations, slots);
       const orderedIndices = lessons.map((_, index) => index).sort((left, right) => (
         (lessonTimes[left]?.start || "").localeCompare(lessonTimes[right]?.start || "") || left - right
       ));
@@ -605,14 +750,9 @@ export const buildLessonOccurrences = (schedule, options = {}) => {
       const timeInfo = lessonTimes[index];
       if ((!subjectId && lesson?.subjectDeleted !== true) || !timeInfo?.start) continue;
 
-      const startAt = createDateAtTime(date, timeInfo.start);
-      if (!startAt) continue;
+      const { start: startAt, end: endAt } = getLessonTimeRange(date, timeInfo);
+      if (!startAt || (endAt && endAt <= startAt)) continue;
       if (!includePast && startAt.getTime() <= fromTime) continue;
-
-      const endAt = timeInfo.end ? createDateAtTime(date, timeInfo.end) : null;
-      if (endAt && endAt.getTime() < startAt.getTime()) {
-        endAt.setDate(endAt.getDate() + 1);
-      }
 
       const lessonData = getLessonData(lesson);
       result.push({

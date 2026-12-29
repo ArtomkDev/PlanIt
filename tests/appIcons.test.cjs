@@ -24,6 +24,7 @@ function load(file, mocks) {
       const native = ['ios', 'android'].includes(mocks['react-native']?.Platform.OS);
       return load(`../src/config/orbitIconPreviews${native ? '.native' : ''}.js`, {});
     }
+    if (name.endsWith('/storeEdition.cjs')) return require('../src/config/storeEdition.cjs');
     if (name.endsWith('/appIcons.cjs')) return { APP_ICONS, APP_ICON_PACKS };
     if (/\.(png|svg)$/.test(name)) return require.resolve(path.resolve(path.dirname(filename), name));
     assert.ok(name in mocks, name);

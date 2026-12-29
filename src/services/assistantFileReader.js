@@ -4,6 +4,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { unzipSync } from 'fflate';
 import { MAX_BYTES } from '../../functions/src/scheduleRecognition/contract.cjs';
 import { assistantFileKind, fileExcerpt, looksLikeTimetable } from '../utils/assistantFiles';
+import { recordLog } from '../utils/appLog';
+import { aiFailureCode } from './aiDiagnostics';
 import { ensureLocalAttachment } from './attachmentService';
 
 const TEXT_BYTES = 64 * 1024;
@@ -158,8 +160,9 @@ export async function analyzeAssistantFile(draft, { signal, setJob }) {
     if (Number.isInteger(pages) && pages > 0) info.pages = pages;
     if (duration >= 1) info.duration = Math.min(86_400, Math.round(duration));
     if (['image', 'pdf', 'document'].includes(kind) && looksLikeTimetable(text, draft.name)) info.timetable = true;
-  } catch {
+  } catch (error) {
     if (signal.aborted) throw new Error('aborted');
+    recordLog('warn', 'AI assistant file analysis failed', { code: scope.signal.aborted ? 'timeout' : aiFailureCode(error) });
   } finally {
     scope.done();
   }

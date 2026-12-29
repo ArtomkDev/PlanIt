@@ -196,7 +196,7 @@ async function mountScreen(t, options = {}) {
       isLiveCode: serviceHarness().service.isLiveCode,
       createSharedScheduleLink: serviceHarness().service.createSharedScheduleLink,
       fetchSharedSchedule: async () => options.fetch ? options.fetch() : payload(),
-      readSharedScheduleImport: async () => pending,
+      readSharedScheduleImport: async () => options.readImport ? options.readImport() : pending,
       prepareSharedScheduleImport: async (code, changes = {}) => (pending = { code, copyId: pending?.copyId || 'copy-id', ...pending, ...changes }),
       clearSharedScheduleImport: async () => { pending = null; },
       subscribeToSharedSchedule: (code, next, fail) => {
@@ -210,6 +210,7 @@ async function mountScreen(t, options = {}) {
     reset: () => { throw new Error('reset replaces the browser history entry'); }, navigate: (...args) => navigation.push(args),
     push: name => navigation.push(['push', name]), replace: name => navigation.push(['replace', name]),
     canGoBack: () => options.canGoBack === true, goBack: () => navigation.push(['back']),
+    isFocused: () => options.focused !== false,
   }, fallbackRoute: options.fallbackRoute || 'Auth', onGuestLogin: () => guestStarts.push(true) });
   await act(async () => { tree = create(render('SHARED123')); });
   t.after(async () => act(async () => tree.unmount()));
@@ -431,6 +432,34 @@ test('native logo navigation retains its existing back behavior', async t => {
   const logo = env.tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Back to PlanIt');
   await act(async () => logo.props.onPress());
   assert.deepEqual(env.navigation, [['back']]);
+});
+
+test('closing a preview twice while storage is pending adds only one browser history entry', async t => {
+  const env = await mountScreen(t);
+  await env.emit();
+  const close = env.tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Back to PlanIt').props.onPress;
+  await act(async () => Promise.all([close(), close()]));
+  assert.deepEqual(env.navigation, [['push', 'Auth']]);
+});
+
+test('an old preview cannot navigate or clear a pending import after a link switch or blur', async t => {
+  let finish;
+  const pending = { code: 'SHARED123', copyId: 'copy', stage: 'choosing' };
+  const options = { pending, readImport: () => new Promise(resolve => { finish = resolve; }) };
+  const env = await mountScreen(t, options);
+  const startClosing = () => env.tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === 'Back to PlanIt').props.onPress();
+  await env.emit();
+  let closing;
+  await act(async () => { closing = startClosing(); });
+  await env.update('OTHER123');
+  await act(async () => { finish(pending); await closing; });
+  assert.deepEqual(env.navigation, []);
+  assert.equal(env.pending(), pending);
+  await env.emit();
+  await act(async () => { closing = startClosing(); });
+  options.focused = false;
+  await act(async () => { finish(null); await closing; });
+  assert.deepEqual(env.navigation, []);
 });
 
 test('switching links ignores late responses and returning to the app rechecks access', async t => {
@@ -717,6 +746,7 @@ test('live copies always recheck verified membership, including when local conte
     'firebase/firestore': {}, '../config/firebase': { db: {}, auth },
     '../utils/idGenerator': { generateId: () => 'mine' },
     './accountAccessService': {
+      isCollaborationAction: () => false,
       postAccountRequest: async (uid, signal, endpoint, body) => {
         calls.push({ uid, endpoint, body });
         return access === 'active' ? { scheduleData: { ...fixture(), id: 'preview' }, access } : { access };
@@ -810,6 +840,7 @@ test('guest live previews use the public endpoint only and never resolve a subsc
   const service = load('src/services/liveScheduleService.js', {
     'firebase/firestore': {}, '../config/firebase': { db: {}, auth: { currentUser: null } },
     './accountAccessService': {
+      isCollaborationAction: () => false,
       previewPublicSchedule: async (signal, key) => {
         assert.equal(key, code);
         if (!publicPreview) throw Object.assign(new Error('not_found'), { status: 404 });

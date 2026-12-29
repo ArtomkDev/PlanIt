@@ -4,6 +4,7 @@ const Module = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const { execFileSync } = require('node:child_process');
 const { DEFAULT_PATTERN } = require('../src/config/classPatterns.js');
@@ -163,6 +164,53 @@ test('the phone and cloud agree on the break link when two hybrid classes start 
   assert.equal(next.start, pause.end);
 });
 
+test('a skipped hour can give two hybrid classes the same real start on the phone and server', t => {
+  const { buildLivePlan } = loadLiveClass();
+  const { liveClassPlan } = loadClassProjection();
+  const schedule = (id, startTime, endTime) => ({
+    id, name: id, subjects: [{ id, name: id }],
+    schedule: Array.from({ length: 7 }, (_, index) => ({
+      week1: index === 6 ? [{ id: 'weekly', subjectId: id, startTime, endTime }] : [],
+    })),
+  });
+  const schedules = [
+    schedule('before', '01:00', '02:30'), schedule('long', '03:15', '05:00'), schedule('short', '03:30', '04:45'),
+  ];
+  const device = { zone: 'Europe/Kyiv', lang: 'en', is24Hour: true };
+  const prefs = { hybrid: { enabled: true } };
+  const now = new Date('2026-03-29T00:45:00Z');
+  const [pause, next, overlap] = buildLivePlan(schedules, { ...device, now, notificationPreferences: prefs }).classes;
+  assert.equal(next.start, overlap.start);
+  assert.equal(next.subject, 'short');
+  assert.equal(pause.subject, next.subject);
+  setTestTimeZone(t, 'UTC');
+  const cloud = time => liveClassPlan(schedules, prefs, device, time).current.lesson;
+  assert.deepEqual(cloud(+now), pause);
+  assert.deepEqual(cloud(pause.end), next);
+  assert.deepEqual(cloud(next.end), overlap);
+});
+
+test('Android dismissals belong to active occurrences in one session, even when a weekly class ID repeats', () => {
+  const { buildLivePlan } = loadLiveClass();
+  const schedule = {
+    id: 'active', subjects: [{ id: 'math', name: 'Math' }],
+    schedule: [{ week1: [
+      { id: 'weekly', subjectId: 'math', startTime: '10:00', endTime: '11:00' },
+      { id: 'extra', subjectId: 'math', startTime: '10:15', endTime: '10:45' },
+    ] }],
+  };
+  const { classes } = buildLivePlan([schedule], { now: new Date(2026, 2, 30, 10, 20) });
+  const refs = classes.slice(0, 3).map(item => widgetLinking.parseWidgetLessonIntent(
+    new URL(item.url).searchParams.get('lessonViewIntent')).lessonRef);
+  assert.deepEqual(refs.map(ref => [ref.date, ref.lessonIndex]), [
+    ['2026-03-30', 0], ['2026-03-30', 1], ['2026-04-06', 0],
+  ]);
+  const receiver = fs.readFileSync(path.resolve(__dirname, '../plugins/android-widget/LiveClassReceiver.java'), 'utf8');
+  assert.match(receiver, /\.setAction\(dismissSession\)/);
+  assert.match(receiver, /dismissSession\.equals\(intent\.getAction\(\)\)/);
+  assert.match(receiver, /putStringSet\("dismissedUrls", activeDismissals\)/);
+});
+
 test('live classes use widget colors, local times and original slots, including across midnight', () => {
   const { buildLivePlan } = loadLiveClass();
   const buildLiveClasses = (schedule, options) => buildLivePlan([schedule], options);
@@ -224,6 +272,30 @@ test('iOS publishes one local calendar cycle with original indices and only disp
   assert.equal(buildWidgetCycle({ ...schedule, starting_week: null }, 'en').days.length, 7);
 });
 
+test('iOS keeps one-time cancellations and moved classes out of the repeating cycle', () => {
+  const { buildWidgetCycle } = loadIosWidget();
+  const schedule = { ...createSchedule(), id: 'college' };
+  const regular = buildWidgetCycle(schedule, 'en');
+  assert.equal(regular.dateLessons, undefined);
+  schedule.dateLessons = [
+    { date: '2026-03-30', lessons: [] },
+    { date: '2026-04-13', lessons: [null, {
+      subjectId: 'physics', startTime: '12:15', endTime: '13:00', note: 'private',
+      gradient: { angle: 45, colors: ['#314BD2', '#007D86'] },
+    }] },
+  ];
+  const cycle = buildWidgetCycle(schedule, 'en');
+  assert.deepEqual(cycle.days, regular.days);
+  assert.deepEqual(cycle.dateLessons['2026-03-30'], []);
+  const moved = cycle.dateLessons['2026-04-13'];
+  assert.equal(moved.length, 1);
+  assert.equal(moved[0].subject, 'Фізика');
+  assert.equal(moved[0].index, 1);
+  assert.equal(moved[0].start, 735);
+  assert.equal(cycle.gradients[moved[0].gradientIndex].angle, 45);
+  assert.doesNotMatch(JSON.stringify(cycle), /private/);
+});
+
 test('iOS keeps the subject gradient once per schedule with the editor angle and stop positions', () => {
   const schedule = createSchedule();
   schedule.gradients = [{
@@ -274,6 +346,36 @@ test('widget rows, small previews and live cards use the selected artwork over a
   assert.doesNotMatch(JSON.stringify(cycle), /frog|waves|#FFFF00/);
   const live = loadLiveClass().buildLivePlan([schedule], { now });
   assert.deepEqual(live.classes.slice(0, 3).map(card => card.gradient), [base, sky, sky]);
+});
+
+test('the class and its preceding break keep the visible cover palette on the phone and in APNs', () => {
+  const { buildLivePlan } = loadLiveClass();
+  const { liveClassPlan } = loadClassProjection();
+  const device = { zone: 'Europe/Kyiv', lang: 'uk', is24Hour: true };
+  const schedule = { id: 'college', duration: 80,
+    gradients: [{ id: 'green', colors: ['#005555', '#087653'] }],
+    subjects: [{ id: 'first' }, { id: 'os', name: 'Операційні системи', picture: 'hideAndSeek',
+      typeColor: 'gradient', colorGradient: 'green' }],
+    schedule: Array.from({ length: 7 }, () => ({ week1: [
+      { subjectId: 'first', startTime: '19:43', endTime: '21:03' },
+      { subjectId: 'os', startTime: '21:13', endTime: '22:33' },
+    ] })),
+  };
+  const slot = schedule.schedule[6].week1[1];
+  const palette = ['#241D42', '#342365', '#6040B8'];
+  for (const override of [{ gradient: 'green' }, { color: '#005555' }]) {
+    Object.assign(slot, override);
+    for (const minute of [5, 15]) {
+      const now = new Date(2026, 11, 27, 21, minute);
+      const local = buildLivePlan([schedule], { ...device, now }).classes[0];
+      const remote = liveClassPlan([schedule], {}, device, +now).current.lesson;
+      assert.deepEqual(remote, local);
+      assert.equal(local.subject, 'Операційні системи');
+      assert.equal(local.kind, minute === 5 ? 'break' : undefined);
+      assert.equal(local.color, palette[0]);
+      assert.deepEqual(local.gradient.stops.map(stop => stop.color).filter(c => palette.includes(c)), palette);
+    }
+  }
 });
 
 test('solid pattern bases, missing artwork and class overrides keep the expected widget color', () => {
@@ -406,9 +508,11 @@ test('the deployable server projection is identical to iOS and does not include 
     notes: 'private', attachments: ['private'], teacherName: 'private',
     gradient: { angle: 120, colors: ['#003399', '#5588AA'] },
   });
+  schedule.dateLessons = [{ date: '2026-10-25', lessons: [null, schedule.schedule[0].week2[0]] }];
   for (const lang of ['uk', 'en']) {
     const projection = server.exports.buildWidgetCycle(schedule, lang);
     assert.deepEqual(projection, local.buildWidgetCycle(schedule, lang));
+    assert.equal(projection.dateLessons['2026-10-25'][0].index, 1);
     assert.doesNotMatch(JSON.stringify(projection), /private/);
   }
 });
@@ -470,6 +574,10 @@ test('two Expo prebuilds embed one iOS widget extension with the shared App Grou
   execFileSync('tar', ['-xzf', template, '-C', root, '--strip-components=1', 'package/ios']);
   fs.cpSync(path.resolve(__dirname, '../targets/PlanItWidgets'), path.join(root, 'targets/PlanItWidgets'), { recursive: true });
   fs.cpSync(path.resolve(__dirname, '../assets/subject-patterns'), path.join(root, 'assets/subject-patterns'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'src/config'), { recursive: true });
+  for (const file of ['storeEdition.cjs', 'subjectIconPacks.cjs']) {
+    fs.copyFileSync(path.resolve(__dirname, '../src/config', file), path.join(root, 'src/config', file));
+  }
   const pod = path.join(root, 'modules/planit-widget/apple');
   fs.mkdirSync(pod, { recursive: true });
   const sharedActivity = require('../plugins/withClassActivity');
@@ -564,7 +672,16 @@ test('WidgetKit typechecks and handles colors, day navigation, DST, breaks and r
   const main = { ...createSchedule(), id: 'a+b & c' };
   main.schedule[0].week2[0].gradient = { angle: 30, colors: ['#314BD2', '#007D86'] };
   const cycle = buildWidgetCycle(main, 'uk');
-  cycle.alternatives = [buildWidgetCycle({ ...createSchedule(), id: 'pinned' }, 'uk')];
+  const pinned = { ...createSchedule(), id: 'pinned', dateLessons: [
+    { date: '2026-03-30', lessons: [] },
+    { date: '2026-04-13', lessons: [null, { subjectId: 'physics', startTime: '12:15', endTime: '13:00' }] },
+    { date: '2026-05-11', lessons: [] },
+    { date: '2026-05-25', lessons: [] },
+  ] };
+  const single = { ...createSchedule(), id: 'single', schedule: [], dateLessons: [
+    { date: '2026-10-25', lessons: [{ subjectId: 'math', startTime: '10:00', endTime: '11:00' }] },
+  ] };
+  cycle.alternatives = [buildWidgetCycle(pinned, 'uk'), buildWidgetCycle(single, 'uk')];
   const url = execFileSync(binary, [], { input: JSON.stringify(cycle), encoding: 'utf8' }).trim();
   assert.deepEqual(widgetLinking.parseWidgetLessonIntent(new URL(url).searchParams.get('lessonViewIntent')).lessonRef,
     { scheduleId: cycle.scheduleId, date: '2026-04-13', lessonIndex: 0 });
@@ -579,6 +696,82 @@ test('uses DST-safe calendar weeks and one injected clock snapshot', () => {
   assert.equal(result.items[0].isCurrent, true);
   assert.equal(result.items[0].minutesLeft, 30);
   assert.equal(result.nextTransitionAt, new Date(2026, 2, 30, 10, 45, 0, 0).getTime());
+});
+
+test('Android does not repeat a class or miss its next refresh when the clock goes back', () => {
+  const { core } = createWidgetHarness();
+  const schedule = { ...cleanSchedule(), start_time: '03:15', dateLessons: [{
+    date: '2026-10-25', lessons: [
+      { subjectId: 'math', startTime: '03:15', endTime: '03:45' },
+      { subjectId: 'physics', startTime: '04:30', endTime: '05:00' },
+    ],
+  }] };
+  const snapshot = now => core.buildScheduleWidgetSnapshot({ schedule, now: new Date(now) });
+  const first = snapshot('2026-10-25T03:25:00+03:00');
+  assert.equal(first.items[0].isCurrent, true);
+  assert.equal(first.nextRefreshAt, Date.parse('2026-10-25T03:45:00+03:00') + 750);
+  const repeat = snapshot('2026-10-25T03:25:00+02:00');
+  assert.deepEqual(repeat.items.map(item => [item.type, item.isCurrent]), [['break', true], ['lesson', false]]);
+  assert.equal(repeat.items[1].lessonIndex, 1);
+  assert.equal(repeat.smallPreview.title, 'Фізика');
+  assert.equal(repeat.nextRefreshAt, Date.parse('2026-10-25T04:30:00+02:00') + 750);
+});
+
+test('widget countdown follows real elapsed minutes when the clock moves forward', () => {
+  const schedule = { ...createSchedule(), dateLessons: [{
+    date: '2026-03-29', lessons: [{ subjectId: 'math', startTime: '02:45', endTime: '04:15' }],
+  }] };
+  const now = new Date('2026-03-29T02:55:00+02:00');
+  const result = scheduleCore.parseRealSchedule(schedule, now, 0, now);
+  assert.equal(result.items[0].isCurrent, true);
+  assert.equal(result.items[0].minutesLeft, 20);
+  assert.equal(result.nextTransitionAt, Date.parse('2026-03-29T04:15:00+03:00'));
+});
+
+test('Android uses the first valid minute for a skipped class boundary and omits an empty interval', () => {
+  const schedule = { ...createSchedule(), dateLessons: [{
+    date: '2026-03-29', lessons: [
+      { subjectId: 'physics', startTime: '03:05', endTime: '03:25' },
+      { subjectId: 'math', startTime: '03:30', endTime: '04:15' },
+    ],
+  }] };
+  const now = new Date('2026-03-29T04:05:00+03:00');
+  const result = scheduleCore.parseRealSchedule(schedule, now, 0, now);
+  assert.deepEqual(result.items.map(item => [item.lessonIndex, item.isCurrent, item.minutesLeft]), [[1, true, 10]]);
+  assert.equal(result.nextTransitionAt, Date.parse('2026-03-29T04:15:00+03:00'));
+  const { core } = createWidgetHarness();
+  const active = core.buildScheduleWidgetModel({ schedule, now });
+  assert.match(active.items[0].subtitle, /^04:00 - 04:15/);
+  const before = core.buildScheduleWidgetModel({ schedule, now: new Date('2026-03-29T02:55:00+02:00'), is24Hour: false });
+  assert.equal(before.smallPreview.subtitle, '4:00 AM–4:15 AM');
+  assert.equal(before.smallPreview.startsAt, Date.parse('2026-03-29T04:00:00+03:00'));
+  assert.equal(schedule.dateLessons[0].lessons[1].startTime, '03:30');
+  const ending = { ...schedule, dateLessons: [{
+    date: '2026-03-29', lessons: [{ subjectId: 'math', startTime: '02:45', endTime: '03:15' }],
+  }] };
+  const early = core.buildScheduleWidgetModel({ schedule: ending, now: new Date('2026-03-29T02:55:00+02:00') });
+  assert.match(early.items[0].subtitle, /^02:45 - 04:00/);
+});
+
+test('Android resolves missing minutes on a browsed day without changing the weekly cycle', t => {
+  setTestTimeZone(t, 'Australia/Lord_Howe');
+  const { core } = createWidgetHarness();
+  for (const [zone, date, start, end, next] of [
+    ['Australia/Lord_Howe', '2026-10-04', '02:05', '02:21', '02:30'],
+    ['America/Santiago', '2026-09-06', '00:15', '00:45', '01:00'],
+  ]) {
+    process.env.TZ = zone;
+    const now = new Date(date + 'T12:00:00');
+    now.setDate(now.getDate() - 1);
+    const schedule = { ...cleanSchedule(), repeat: 1, starting_week: date, schedule: Array.from({ length: 7 }, () => ({
+      week1: [{ subjectId: 'math', startTime: start, endTime: end }, { subjectId: 'physics', startTime: end, endTime: '04:00' }],
+    })) };
+    const day = core.buildScheduleWidgetModel({ schedule, now, dateOffset: 1 });
+    assert.deepEqual(day.items.map(row => [row.lessonIndex, row.startTime]), [[1, next]]);
+    const later = core.buildScheduleWidgetModel({ schedule, now, dateOffset: 8 });
+    assert.deepEqual(later.items.map(row => row.startTime), [start, end]);
+    assert.equal(loadIosWidget().buildWidgetCycle(schedule, 'en').days[0].length, 2);
+  }
 });
 
 test('switches current lesson exactly at the boundary', () => {
@@ -919,8 +1112,18 @@ public class ScheduleWidget extends RNWidgetProvider {}`);
   assert.equal(live.length, 1);
   assert.equal(live[0].$['android:exported'], 'false');
   assert.ok(live[0]['intent-filter'][0].action.some(action => action.$['android:name'] === 'android.intent.action.BOOT_COMPLETED'));
-  assert.doesNotMatch(fs.readFileSync(path.join(sourceDir, 'LiveClassReceiver.java'), 'utf8'), /__PACKAGE__/);
-  assert.ok(fs.existsSync(path.join(projectRoot, 'app/src/main/res/layout/planit_live_class.xml')));
+  const liveReceiver = fs.readFileSync(path.join(sourceDir, 'LiveClassReceiver.java'), 'utf8');
+  const liveXml = fs.readFileSync(path.join(res, 'layout/planit_live_class.xml'), 'utf8');
+  assert.doesNotMatch(liveReceiver, /__PACKAGE__/);
+  assert.match(liveXml, /<Chronometer\s+android:id="@\+id\/live_countdown"/);
+  assert.match(liveReceiver, /setChronometerCountDown\(R\.id\.live_countdown, true\)/);
+  assert.match(liveReceiver, /setContentDescription\(R\.id\.live_progress,/);
+  assert.match(liveReceiver, /plan\.getString\(pause \? "startsIn" : "timeLeft"\)/);
+  assert.match(liveXml, /@style\/TextAppearance\.Compat\.Notification\.Title/);
+  assert.doesNotMatch(liveXml, /live_background|android:textColor="#/, 'System UI supplies the surface and text colors');
+  for (const id of liveReceiver.matchAll(/R\.id\.(live_\w+)/g)) {
+    assert.ok(liveXml.includes('@+id/' + id[1] + '"'), 'Missing notification view ' + id[1]);
+  }
   const scheduler = fs.readFileSync(path.join(sourceDir, 'WidgetUpdateScheduler.java'), 'utf8');
   assert.match(scheduler, /ScheduleWidgetSyncWorker.class, 15, TimeUnit.MINUTES/);
   assert.match(scheduler, /setRequiredNetworkType\(NetworkType.CONNECTED\)/);
@@ -1004,6 +1207,40 @@ test('clears and skips widget refresh and subscription in Expo Go or with missin
 
 const cleanSchedule = (version = 1) => ({
   ...createSchedule(), id: 'schedule-1', version, lastModified: version, lastSynced: version,
+});
+
+test('Android preserves only matching widget snapshots during recovery and clears pending writes on sign-out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let clears = 0, refreshes = 0;
+  const { core } = createWidgetHarness({ ScheduleWidget: { clearCache: async () => { clears++; } } });
+  const service = compileCommonJsModule(path.resolve(__dirname, '../src/widgets/widgetService.js'), new Map([
+    ['react-native', { Platform: { OS: 'android' } }],
+    ['./widgetCore', core], ['./widgetRenderer', { refreshScheduleWidgets: async () => { refreshes++; } }],
+    ['./widgetSync', { syncWidgetPushSubscription: async () => {} }],
+  ]));
+  for (const owner of ['first', null]) {
+    await core.persistWidgetSchedule(cleanSchedule(), 'uk', owner);
+    await service.clearWidgetScheduleData({ keepUserId: owner });
+    assert.equal((await core.readWidgetState()).schedule?.id, 'schedule-1');
+    service.syncScheduleToWidget(cleanSchedule(2), 'uk', owner);
+    await service.clearWidgetScheduleData({ keepUserId: 'second' });
+    t.mock.timers.tick(150);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await core.readWidgetState()).schedule, null);
+  }
+  assert.equal(clears, 2);
+  assert.equal(refreshes, 2);
+  service.syncScheduleToWidget(cleanSchedule(3), 'uk', 'second');
+  await service.clearWidgetScheduleData({ keepUserId: 'second' });
+  t.mock.timers.tick(150);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await core.readWidgetState()).schedule.version, 3);
+  service.syncScheduleToWidget(cleanSchedule(4), 'uk', 'second');
+  await service.clearWidgetScheduleData();
+  t.mock.timers.tick(150);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await core.readWidgetState()).schedule, null);
+  assert.equal(clears, 3);
 });
 
 test('widget rows format long breaks and free time in hours and minutes', () => {
@@ -1450,6 +1687,29 @@ test('Today and the automatic day move to the next day with classes once today i
   assert.ok(working.items.some(item => item.title === 'Lab'));
 });
 
+test('Android opens the nearest class across cancellations and keeps one-time days out of the next cycle', () => {
+  const { core } = createWidgetHarness();
+  const schedule = cleanSchedule();
+  const now = new Date(2026, 2, 29, 12);
+  const snapshot = () => core.buildScheduleWidgetSnapshot({ schedule, now });
+  schedule.dateLessons = [
+    { date: '2026-03-30', lessons: [] },
+    { date: '2026-04-13', lessons: [null, null] },
+  ];
+  assert.equal(snapshot().targetDateStr, '2026-04-27');
+  schedule.dateLessons.push({ date: '2026-04-15', lessons: [
+    null, { subjectId: 'physics', startTime: '12:15', endTime: '13:00' },
+  ] });
+  const moved = snapshot();
+  assert.equal(moved.targetDateStr, '2026-04-15');
+  assert.equal(moved.items[0].lessonIndex, 1);
+  assert.equal(moved.items[0].startTime, '12:15');
+  assert.deepEqual(moved.dayModels[-2].items, []);
+  assert.equal(moved.dayModels[12].items.length, 2);
+  assert.deepEqual(moved.dayModels[14].items, []);
+  assert.equal(moved.nextRefreshAt, new Date(2026, 2, 30).getTime() + 750);
+});
+
 test('Android stripes carry the class gradient from top to bottom and stay solid without one', () => {
   const { core } = createWidgetHarness();
   const schedule = cleanSchedule();
@@ -1475,6 +1735,35 @@ test('Android widget colors exist for both light and dark themes', () => {
     .map(file => fs.readFileSync(path.join(res, file), 'utf8'));
   for (const source of sources) {
     for (const [, name] of source.matchAll(/@color\/(planit_\w+)/g)) assert.ok(light.includes(name), name);
+  }
+});
+
+test('Android formats cached days once per locale and follows time zone changes on refresh', t => {
+  const { core } = createWidgetHarness();
+  const zone = process.env.TZ;
+  t.after(() => { process.env.TZ = zone; });
+  const localized = Date.prototype.toLocaleDateString;
+  const formats = t.mock.method(Intl, 'DateTimeFormat').mock;
+  const direct = t.mock.method(Date.prototype, 'toLocaleDateString').mock;
+  const now = new Date('2026-03-30T00:30:00Z');
+  const schedule = { ...cleanSchedule(), repeat: 1 };
+  for (const [timeZone, lang, locale] of [
+    ['Europe/Kyiv', 'uk', 'uk-UA'], ['America/Los_Angeles', 'uk', 'uk-UA'], ['America/Los_Angeles', 'en', 'en-US'],
+  ]) {
+    process.env.TZ = timeZone;
+    formats.resetCalls();
+    direct.resetCalls();
+    const snapshot = core.buildScheduleWidgetSnapshot({ schedule, now, lang, presentation: { autoSelectDay: false } });
+    const setups = formats.callCount() + direct.callCount();
+    assert.ok(setups <= 2, `Expected at most two date formatters, got ${setups}`);
+    for (const [offset, model] of Object.entries(snapshot.dayModels)) {
+      const date = new Date(now);
+      date.setDate(date.getDate() + Number(offset));
+      assert.equal(model.dateInfo, localized.call(date, locale, { day: 'numeric', month: 'long' }));
+      if (offset !== '0' && offset !== '1') {
+        assert.equal(model.headerText, localized.call(date, locale, { weekday: 'short' }));
+      }
+    }
   }
 });
 
@@ -1552,6 +1841,31 @@ test('the study widget opens the weekly plan with a way back to settings', () =>
   assert.equal(settings.name, 'SettingsTab');
   assert.deepEqual(settings.state.routes.map(route => route.name), ['SettingsOverview', 'WeeklyPlanner']);
   assert.equal(getActionFromState(state, config).payload.params.params.params.screen, 'WeeklyPlanner');
+});
+
+test('legacy lesson links use only their path for cold, warm and repeated opens', () => {
+  const { getStateFromPath, getActionFromState } = require('@react-navigation/core');
+  const main = compileCommonJsModule(path.resolve(__dirname, '../src/navigation/mainLayoutLinking.js'), new Map([
+    ['../widgets/widgetLinking', widgetLinking],
+  ])).default;
+  const config = { screens: { MainLayout: main } };
+  const parse = value => getStateFromPath(value, config);
+  const tab = state => state.routes[0].state?.routes[0]?.state?.routes[0];
+  const url = 'lesson-view/' + encodeURIComponent('Class / фізика') + '?lessonViewIntent=other&legacyLessonId=other';
+  const state = parse(url);
+  assert.equal(tab(state)?.name, 'ScheduleTab');
+  const intent = tab(state).params.lessonViewIntent;
+  assert.equal(intent.legacyLessonId, 'Class / фізика');
+  assert.ok(intent.requestId);
+  const action = getActionFromState(state, config);
+  assert.equal(action.payload.params.params.screen, 'ScheduleTab');
+  assert.deepEqual(action.payload.params.params.params.lessonViewIntent, intent);
+  assert.notEqual(tab(parse(url)).params.lessonViewIntent.requestId, intent.requestId);
+  assert.equal(tab(parse('/lesson-view/old-id/')).params.lessonViewIntent.legacyLessonId, 'old-id');
+  assert.equal(tab(parse('tasks?return=lesson-view/foreign')).name, 'TasksTab');
+  for (const path of ['lesson-view/', 'lesson-view/abc/def', 'widget/lesson?legacyLessonId=other']) {
+    assert.equal(tab(parse(path))?.params?.lessonViewIntent, undefined, path);
+  }
 });
 
 test('widget lesson links restore nested navigation for cold and warm launches, including repeated taps', () => {
@@ -1674,7 +1988,7 @@ async function backgroundHarness(options = {}) {
       getLocalSchedule: async () => ({ schedules: [draft], global: { version: 2 } }) }],
     ['../utils/notificationPreferences', preferences],
     ['../widgets/widgetSync', h.sync],
-    ['../widgets/iosWidget', { publishCloudCycle: (...args) => cycles.push(args) }],
+    ['../widgets/iosWidget', options.iosWidget || { publishCloudCycle: (...args) => cycles.push(args) }],
     ['./notificationService', {
       readReminderSync: async () => state,
       cancelScheduleNotifications: async (id, opts) => { if (await opts.isCurrent()) removed.push(id); },
@@ -1773,7 +2087,7 @@ test('iOS handles settings-only pushes and refills reminders on a periodic wake'
   assert.equal(h.cycles[0][0].version, 3);
 });
 
-test('iOS saves only a newer matching WidgetKit display cycle to the shared cache', t => {
+test('iOS saves newer matching cycles and restores missing one-time changes in a legacy cache', async t => {
   const original = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
   process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID = 'demo-planit';
   t.after(() => {
@@ -1786,16 +2100,35 @@ test('iOS saves only a newer matching WidgetKit display cycle to the shared cach
     set(key, value) { values.set(key, typeof value === 'string' ? value : JSON.stringify(value)); }
     static reloadWidget(kind) { reloads.push(kind); }
   }, { accountScope: (_, uid) => uid });
-  ios.publishWidgetSchedule(cleanSchedule(), 'uk', [], 'demo');
+  ios.publishWidgetSchedule(cleanSchedule(), 'uk', [], signal.userId);
   const root = values.get('schedule.v1');
+  ios.publishCloudCycle({ ...cleanSchedule(), version: undefined }, signal.userId, 'uk');
   ios.publishCloudCycle(cleanSchedule(4), 'other', 'uk');
-  ios.publishCloudCycle(cleanSchedule(3), 'demo', 'uk');
-  ios.publishCloudCycle(cleanSchedule(2), 'demo', 'uk');
-  const remote = JSON.parse(values.get('widget.remote.demo.' + JSON.parse(root).locale + '.schedule-1'));
+  ios.publishCloudCycle(cleanSchedule(3), signal.userId, 'uk');
+  ios.publishCloudCycle(cleanSchedule(2), signal.userId, 'uk');
+  const key = `widget.remote.${signal.userId}.${JSON.parse(root).locale}.schedule-1`;
+  const remote = JSON.parse(values.get(key));
   assert.equal(remote.version, 3);
   assert.equal(remote.cycle.scheduleId, 'schedule-1');
   assert.equal(values.get('schedule.v1'), root);
   assert.deepEqual(reloads, [undefined, 'PlanItAgenda']);
+
+  // WidgetKit may already have fetched v3 before the v1 reminder subscription wakes.
+  const fresh = { ...cleanSchedule(3), dateLessons: [{ date: '2026-04-13', lessons: [] }] };
+  ios.publishCloudCycle(fresh, signal.userId, 'en');
+  ios.publishCloudCycle(cleanSchedule(3), signal.userId, 'uk');
+  assert.equal(reloads.length, 2);
+  const h = await backgroundHarness({ platform: 'ios', iosWidget: ios, read: () => fresh });
+  await h.refresh(signal);
+  assert.deepEqual(JSON.parse(values.get(key)).cycle.dateLessons, { '2026-04-13': [] });
+  assert.equal(values.get('schedule.v1'), root);
+  ios.publishCloudCycle(fresh, signal.userId, 'uk');
+  assert.deepEqual(reloads, [undefined, 'PlanItAgenda', 'PlanItAgenda']);
+
+  const removed = JSON.stringify({ version: 3, deleted: true });
+  values.set(key, removed);
+  ios.publishCloudCycle(fresh, signal.userId, 'uk');
+  assert.equal(values.get(key), removed);
 });
 
 test('iOS push and periodic tasks invoke the same refresh and ignore malformed data', async () => {
@@ -1912,6 +2245,65 @@ test('server ActivityKit projection uses the phone time zone, hybrid scope and l
   }
 });
 
+test('server activities and reminders use the first valid minute on the phone, including a half-hour clock change', t => {
+  setTestTimeZone(t, 'UTC');
+  const { liveClassPlan, missingReminderCandidates } = loadClassProjection();
+  const sub = { lessons: true, scheduleId: 'active', version: 1, settingsVersion: 3 };
+  for (const [zone, date, startTime, endTime, when, duration] of [
+    ['Europe/Kyiv', '2026-03-29', '03:30', '04:15', '2026-03-29T01:00:00Z', 15],
+    ['America/New_York', '2026-03-08', '02:30', '03:30', '2026-03-08T07:00:00Z', 30],
+    ['Australia/Lord_Howe', '2026-10-04', '02:20', '02:45', '2026-10-03T15:30:00Z', 15],
+    ['America/Santiago', '2026-09-05', '23:40', '00:40', '2026-09-06T03:40:00Z', 20],
+    ['Pacific/Auckland', '2026-04-05', '02:15', '02:45', '2026-04-04T13:15:00Z', 30],
+    ['America/New_York', '2026-03-08', '02:15', '02:45', '2026-03-08T07:00:00Z', 0],
+  ]) {
+    const schedule = { id: 'active', version: 2, schedule: [], subjects: [{ id: 'math', name: 'Math' }],
+      dateLessons: [{ date, lessons: [{ subjectId: 'math', startTime, endTime }] }],
+      reminder: { enabled: true, minutesBefore: 5 } };
+    const live = { zone, lang: 'en', is24Hour: true, reminders: [] };
+    const start = Date.parse(when);
+    const before = start - 10 * 60000;
+    const plan = now => liveClassPlan([schedule], {}, live, now);
+    const reminders = missingReminderCandidates([schedule], { version: 3 }, sub, live, before);
+    if (!duration) {
+      assert.deepEqual(plan(before), {}, zone);
+      assert.deepEqual(reminders, [], zone);
+      continue;
+    }
+    assert.deepEqual(plan(before), { wake: start }, zone);
+    const { current, wake } = plan(start);
+    assert.equal(current.lesson.start, start, zone);
+    assert.equal(wake, start + duration * 60000, zone);
+    assert.deepEqual(reminders.map(item => item.fireAt), [start - 5 * 60000], zone);
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const range = clock.format(start) + '–' + clock.format(wake);
+    assert.equal(current.lesson.detail.split(' · ')[0], range, zone);
+    assert.equal(reminders[0].body.split(' · ')[0], range, zone);
+    assert.ok(decodeURIComponent(reminders[0].url).includes(date), zone);
+    assert.deepEqual(plan(wake), {}, zone);
+  }
+});
+
+test('an activity break leads to a real class and never to one skipped by the clock', t => {
+  setTestTimeZone(t, 'UTC');
+  const { liveClassPlan } = loadClassProjection();
+  const live = { zone: 'Europe/Kyiv', lang: 'en', is24Hour: true };
+  const lessons = [
+    { subjectId: 'math', startTime: '01:00', endTime: '02:00' },
+    { subjectId: 'art', startTime: '03:15', endTime: '03:45' },
+  ];
+  const schedule = { id: 'active', schedule: [], subjects: [{ id: 'math', name: 'Math' }, { id: 'art', name: 'Art' }],
+    dateLessons: [{ date: '2026-03-29', lessons }] };
+  const plan = () => liveClassPlan([schedule], {}, live, Date.parse('2026-03-29T00:45:00Z'));
+  assert.deepEqual(plan(), {});
+  lessons.push({ subjectId: 'math', startTime: '04:30', endTime: '05:15' });
+  const { current, wake } = plan();
+  assert.equal(current.lesson.kind, 'break');
+  assert.equal(current.lesson.subject, 'Math');
+  assert.equal(current.lesson.start, Date.parse('2026-03-29T00:00:00Z'));
+  assert.equal(wake, Date.parse('2026-03-29T01:30:00Z'));
+});
+
 test('server projection starts a break card between classes and wakes when the next class starts', () => {
   const { liveClassPlan } = loadClassProjection();
   const schedule = { id: 'active', name: 'College', start_time: '09:00', duration: 60, breaks: [20],
@@ -2000,6 +2392,30 @@ test('the Android agenda shows the next opted-in work block and changes at its e
   assert.equal(current.widgetStyle, 'ocean');
   await core.persistWidgetSchedule(schedule, 'en', 'two');
   assert.equal((await core.getScheduleWidgetSnapshot(now)).items.some(item => item.type === 'task'), false);
+});
+
+test('iOS keeps the automatic day preference on active and pinned schedules and reloads only on changes', () => {
+  let stored, reloads = 0;
+  const ios = loadIosWidget(class {
+    get() { return stored; }
+    set(_, next) { stored = next; }
+    static reloadWidget() { reloads++; }
+  });
+  const schedule = cleanSchedule();
+  const other = { ...cleanSchedule(), id: 'other' };
+  const publish = presentation => ios.publishWidgetSchedule(schedule, 'uk', [schedule, other], null, true, presentation);
+  publish();
+  const original = stored;
+  assert.equal(JSON.parse(original).autoSelectDay, undefined);
+  publish({ autoSelectDay: false });
+  const fixed = JSON.parse(stored);
+  assert.equal(fixed.autoSelectDay, false);
+  assert.equal(fixed.alternatives[0].autoSelectDay, false);
+  publish({ autoSelectDay: false });
+  assert.equal(reloads, 2);
+  publish();
+  assert.equal(stored, original);
+  assert.equal(reloads, 3);
 });
 
 test('iOS publishes optional work blocks only at the root and drops them when display is disabled', () => {

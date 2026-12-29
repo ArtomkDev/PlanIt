@@ -11,7 +11,11 @@ import {
   getScheduleWeekNumbers,
   getSlotPastDayEnd,
   prepareScheduleDays,
+  scheduleDayAtOffset,
+  timesOverlap,
 } from "./scheduleTime";
+
+export { timesOverlap };
 
 const SATURDAY_INDEX = 5;
 const SUNDAY_INDEX = 6;
@@ -33,24 +37,10 @@ export const getWeekGridDayIndexes = (schedule, dateInWeek) => {
   const days = [0, 1, 2, 3, 4, SATURDAY_INDEX];
   if (hasLessonsOnDay(schedule, SUNDAY_INDEX)) days.push(SUNDAY_INDEX);
   else if (dateInWeek && schedule?.dateLessons?.length) {
-    const sunday = getLastMondayDate(dateInWeek);
-    sunday.setDate(sunday.getDate() + SUNDAY_INDEX);
+    const sunday = scheduleDayAtOffset(getLastMondayDate(dateInWeek), SUNDAY_INDEX);
     if (getScheduleDateLessons(schedule, sunday)?.some(Boolean)) days.push(SUNDAY_INDEX);
   }
   return days;
-};
-
-export const timesOverlap = (left, right) => {
-  const leftStart = parseTimeToMinutes(left?.start);
-  const leftEndRaw = parseTimeToMinutes(left?.end);
-  const rightStart = parseTimeToMinutes(right?.start);
-  const rightEndRaw = parseTimeToMinutes(right?.end);
-  if (leftStart === null || leftEndRaw === null || rightStart === null || rightEndRaw === null) {
-    return left.start < right.end && right.start < left.end;
-  }
-  const leftEnd = leftEndRaw < leftStart ? leftEndRaw + 1440 : leftEndRaw;
-  const rightEnd = rightEndRaw < rightStart ? rightEndRaw + 1440 : rightEndRaw;
-  return leftStart < rightEnd && rightStart < leftEnd;
 };
 
 // The time a row stands for: one of the schedule's slots, or the hours of a week that uses none of them.
@@ -68,46 +58,52 @@ const createTimeRow = (days) => {
 
 export const getCycleWeekStart = (schedule, week, referenceDate = new Date()) => {
   const start = getLastMondayDate(referenceDate);
-  start.setDate(start.getDate() + (week - calculateScheduleWeek(schedule, start)) * 7);
-  return start;
+  return scheduleDayAtOffset(start, (week - calculateScheduleWeek(schedule, start)) * 7);
+};
+
+const readWeek = (
+  schedule, weekStart, getPreparedDay, weekNumber,
+  dayIndexes = getWeekGridDayIndexes(schedule, weekNumber == null ? weekStart : null),
+) => {
+  const days = dayIndexes.map((dayIndex) => {
+    const date = scheduleDayAtOffset(weekStart, dayIndex);
+    const lessons = getPreparedDay(date, weekNumber).timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson);
+    return { date, dayIndex, lessons };
+  });
+  return { weekStart, days };
 };
 
 // Side-by-side weeks share their last slot and custom times, including changes on individual dates.
 // A preview of a numbered week uses the repeating timetable alone.
-const getCycleTimes = (schedule, weekStart, getPreparedDay, preview) => {
+const readCycle = (schedule, dateInWeek, getPreparedDay, preview) => {
   let lastSlotNumber = 0;
   const ownTimes = [];
-  for (const week of getScheduleWeekNumbers(schedule?.repeat)) {
-    const date = getCycleWeekStart(schedule, week, weekStart);
-    for (let index = 0; index <= SUNDAY_INDEX; index += 1) {
-      const override = !preview && getScheduleDateLessons(schedule, date);
-      const { timeline } = getPreparedDay(date, override ? undefined : week);
-      for (const { type, lesson } of timeline) {
-        if (type !== "lesson") continue;
+  const cycleStart = getCycleWeekStart(schedule, 1, dateInWeek);
+  const weeks = getScheduleWeekNumbers(schedule?.repeat).map((week) => {
+    const start = scheduleDayAtOffset(cycleStart, (week - 1) * 7);
+    const current = readWeek(schedule, start, getPreparedDay, preview ? week : undefined);
+    for (const day of current.days) {
+      for (const lesson of day.lessons) {
         if (lesson.slotNumber == null) ownTimes.push({ timeInfo: lesson.timeInfo });
         else lastSlotNumber = Math.max(lastSlotNumber, lesson.slotNumber);
       }
-      date.setDate(date.getDate() + 1);
     }
-  }
-  return { lastSlotNumber, ownTimes };
+    return { week, ...current };
+  });
+  return { weeks, lastSlotNumber, ownTimes };
 };
 
-export const buildWeekGrid = (
-  schedule, dateInWeek, getPreparedDay = prepareScheduleDays(schedule),
-  { showAllSlots = false, minSlots = 0, fitWeek = false, weekNumber,
-    dayIndexes = getWeekGridDayIndexes(schedule, weekNumber == null ? dateInWeek : null) } = {},
-) => {
-  const weekStart = getLastMondayDate(dateInWeek);
-  const days = dayIndexes.map((dayIndex) => {
-    const date = new Date(weekStart);
-    date.setDate(weekStart.getDate() + dayIndex);
-    const lessons = getPreparedDay(date, weekNumber).timeline.filter((entry) => entry.type === "lesson").map((entry) => entry.lesson);
-    return { date, dayIndex, lessons };
-  });
-
+const getGridSlots = (schedule) => {
   const slots = getSlots(schedule);
-  const cycle = fitWeek ? null : getCycleTimes(schedule, weekStart, getPreparedDay, weekNumber != null);
+  const extended = extendScheduleSlots(schedule, slots.length + SPARE_SLOT_LIMIT);
+  return {
+    slots,
+    extendedSlots: extended === schedule ? slots : getSlots(extended),
+    pastDayEnd: getSlotPastDayEnd(extended),
+  };
+};
+
+const layoutWeek = ({ weekStart, days }, { slots, extendedSlots, pastDayEnd }, cycle, minSlots, showAllSlots = false) => {
   const lastUsed = cycle?.lastSlotNumber ?? Math.max(0, ...days.flatMap((day) => day.lessons.map((lesson) => lesson.slotNumber || 0)));
   const lastSlotNumber = showAllSlots ? slots.length : Math.min(slots.length, Math.max(minSlots, lastUsed));
   const rows = slots.filter((slot) => slot.number <= lastSlotNumber).map((slot) => ({
@@ -126,18 +122,15 @@ export const buildWeekGrid = (
   });
 
   // The slots after the last one in use: a grid offers them while a class is dragged, so it can grow downwards.
-  const extended = extendScheduleSlots(schedule, slots.length + SPARE_SLOT_LIMIT);
-  const spareRows = getSlots(extended)
-    .filter((slot) => slot.number > lastSlotNumber).map((slot) => ({
+  const spareRows = extendedSlots.filter((slot) => slot.number > lastSlotNumber).map((slot) => ({
     key: `slot:${slot.number}`, number: slot.number, start: slot.start, end: slot.end, spare: true, cells: days.map(() => []),
   }));
   // An empty cell is blocked when a class of that day at a time of its own takes part of it.
   for (const row of [...rows, ...spareRows]) {
     row.blocked = days.map((day, column) => !row.cells[column].length
-      && day.lessons.some((lesson) => timesOverlap(lesson.timeInfo, row)));
+      && day.lessons.some((lesson) => lesson.slotNumber == null && timesOverlap(lesson.timeInfo, row)));
   }
   // The first slot that would end after 23:59: a drag shows it as a row no class can enter, to explain why.
-  const pastDayEnd = getSlotPastDayEnd(extended);
   return {
     weekStart,
     days,
@@ -153,6 +146,20 @@ export const buildWeekGrid = (
   };
 };
 
+export const buildWeekGrid = (
+  schedule, dateInWeek, getPreparedDay = prepareScheduleDays(schedule),
+  { showAllSlots = false, minSlots = 0, fitWeek = false, weekNumber, dayIndexes } = {},
+) => {
+  const week = readWeek(schedule, getLastMondayDate(dateInWeek), getPreparedDay, weekNumber, dayIndexes);
+  const cycle = fitWeek ? null : readCycle(schedule, week.weekStart, getPreparedDay, weekNumber != null);
+  return layoutWeek(week, getGridSlots(schedule), cycle, minSlots, showAllSlots);
+};
+
+export const buildCycleGrids = (schedule, dateInWeek, getPreparedDay = prepareScheduleDays(schedule), minSlots = 0) => {
+  const cycle = readCycle(schedule, dateInWeek, getPreparedDay, false);
+  const slots = getGridSlots(schedule);
+  return cycle.weeks.map((entry) => ({ week: entry.week, grid: layoutWeek(entry, slots, cycle, minSlots) }));
+};
 
 // Every day of the week, those without classes as empty columns, so a class can be added to or dropped on any of them.
 export const showAllWeekGridDays = (grid) => {
@@ -160,8 +167,7 @@ export const showAllWeekGridDays = (grid) => {
   const columnOf = new Map(grid.days.map((day, column) => [day.dayIndex, column]));
   const days = Array.from({ length: 7 }, (_, dayIndex) => {
     if (columnOf.has(dayIndex)) return grid.days[columnOf.get(dayIndex)];
-    const date = new Date(grid.weekStart);
-    date.setDate(grid.weekStart.getDate() + dayIndex);
+    const date = scheduleDayAtOffset(grid.weekStart, dayIndex);
     return { date, dayIndex, lessons: [], added: true };
   });
   const widen = (row) => row && {

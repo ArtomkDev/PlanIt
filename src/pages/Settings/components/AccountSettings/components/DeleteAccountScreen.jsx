@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../../../config/storeEdition.cjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
@@ -83,6 +84,8 @@ const getDeletionErrorKey = (error) => {
 export default function DeleteAccountScreen() {
   const { lang } = useScheduleData();
   const { account } = useAccountAccess();
+  const deletionMessage = orbitEnabled ? 'settings.account_settings.delete_screen.alert_msg'
+    : 'settings.account_settings.delete_screen.free_alert';
   const subscriptionUrl = subscriptionManagementUrl(account);
   const paddle = account?.subscriptionStore === 'paddle';
   const managedHere = !!subscriptionUrl || (paddle && platformStore === 'paddle');
@@ -291,8 +294,8 @@ export default function DeleteAccountScreen() {
       const confirmed = await dialog.confirm({
         title: t('settings.account_settings.delete_screen.alert_title', lang),
         message: needsManualAppleRevocation
-          ? `${t('settings.account_settings.delete_screen.alert_msg', lang)}\n\n${t('settings.account_settings.delete_screen.apple_manual_revoke', lang)}`
-          : t('settings.account_settings.delete_screen.alert_msg', lang),
+          ? `${t(deletionMessage, lang)}\n\n${t('settings.account_settings.delete_screen.apple_manual_revoke', lang)}`
+          : t(deletionMessage, lang),
         confirmLabel: t('settings.account_settings.delete_screen.confirm_btn', lang),
         destructive: true,
       });
@@ -364,7 +367,7 @@ export default function DeleteAccountScreen() {
 
   return (
     <SettingsScreenLayout contentContainerStyle={styles.contentContainer}>
-      {(paddle || ['app_store', 'play_store'].includes(account?.subscriptionStore)) && <View style={styles.warningBox}>
+      {(account?.hasExternalRenewal || paddle || ['app_store', 'play_store'].includes(account?.subscriptionStore)) && <View style={styles.warningBox}>
         <Text style={styles.warningText}>{t(paddle ? 'premium.web_delete_notice' : 'premium.delete_notice', lang)}</Text>
         {managedHere && <AppButton label={t(paddle ? 'premium.web_manage' : 'premium.manage', lang)}
           variant="secondary" themeColors={themeColors} disabled={busy} loading={openingPortal} onPress={manageSubscription} />}
@@ -378,7 +381,7 @@ export default function DeleteAccountScreen() {
         </Text>
         <Text style={styles.warningText}>
           {t(
-            'settings.account_settings.delete_screen.warning_desc',
+            orbitEnabled ? 'settings.account_settings.delete_screen.warning_desc' : 'settings.account_settings.delete_screen.free_warning',
             lang,
           )}
         </Text>

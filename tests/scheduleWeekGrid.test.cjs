@@ -4,6 +4,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 
 function load(relative) {
   const filename = path.resolve(__dirname, '..', relative);
@@ -22,7 +23,11 @@ function load(relative) {
   }).code, filename);
   return mod.exports;
 }
-const { buildWeekGrid, getWeekGridDayIndexes, getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime } = load('src/utils/scheduleWeekGrid.js');
+const {
+  buildCycleGrids, buildWeekGrid, getCycleWeekStart, getWeekGridDayIndexes, getWeekGridRowTime,
+  showAllWeekGridDays, suggestWeekGridOwnTime, timesOverlap,
+} = load('src/utils/scheduleWeekGrid.js');
+const { prepareScheduleDays } = load('src/utils/scheduleTime.js');
 const { canUndoLessonMove, undoLessonMove, createLessonMoveCheck, createLessonSwapCheck, moveScheduleLesson, planLessonMove, swapScheduleLessons } = load('src/utils/scheduleLessonMove.js');
 
 const slot = (subjectId, slotNumber) => ({ subjectId, timeMode: 'slot', slotNumber });
@@ -266,6 +271,83 @@ test('a fitted week keeps custom classes beyond the visible slots and respects o
   assert.equal(cycle.rows.length, 8, 'the other week of the same cycle lines up with the one-time class');
   const preview = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, { weekNumber: 1, minSlots: 4 });
   assert.equal(preview.rows.length, 4, 'an undated preview still uses the repeating schedule');
+});
+
+test('a cancellation in a cycle starting midweek cannot hide a slot on another date', () => {
+  const schedule = {
+    ...makeSchedule({ 2: week([], [slot('lab', 8), custom('tutor', '21:00', '21:45')]) }),
+    starting_week: '2026-10-28',
+    dateLessons: [{ date: '2026-11-11', lessons: [] }],
+  };
+  const first = buildWeekGrid(schedule, new Date(2026, 10, 2), undefined, { minSlots: 4 });
+  assert.equal(first.rows.length, 8);
+  assert.equal(first.rows[7].cells[2][0].subjectId, 'lab');
+  assert.deepEqual(first.ownTimes, [{ timeInfo: { start: '21:00', end: '21:45' } }]);
+  const second = buildWeekGrid(schedule, new Date(2026, 10, 9), undefined, { minSlots: 4 });
+  assert.equal(second.rows.length, 8);
+  assert.deepEqual(second.days[2].lessons, []);
+  assert.deepEqual(second.ownTimes, first.ownTimes);
+
+  const cancelled = { ...schedule, dateLessons: [{ date: '2026-11-04', lessons: [] }] };
+  assert.equal(buildWeekGrid(cancelled, new Date(2026, 10, 2)).rows.length, 0);
+  const preview = buildWeekGrid(cancelled, new Date(2026, 10, 2), undefined, { weekNumber: 2 });
+  assert.equal(preview.rows[7].cells[2][0].subjectId, 'lab');
+});
+
+test('side-by-side weeks prepare each shown date once and match independent grids across cancellations and empty Sundays', () => {
+  const schedule = {
+    ...makeSchedule({ 0: week([slot('math', 2)], [slot('art', 1)]), 3: week([custom('lab', '09:00', '10:35')]) }),
+    dateLessons: [
+      { date: '2026-11-02', lessons: [] },
+      { date: '2026-11-15', lessons: [slot('physics', 8)] },
+    ],
+  };
+  const reference = new Date(2026, 10, 11);
+  const prepared = prepareScheduleDays(schedule);
+  const visits = [];
+  const grids = buildCycleGrids(schedule, reference, (date, week) => {
+    visits.push(+date);
+    return prepared(date, week);
+  }, 4);
+  assert.deepEqual(grids.map(({ week, grid }) => [week, grid.days.length, grid.rows.length]), [[1, 6, 8], [2, 7, 8]]);
+  assert.equal(visits.length, new Set(visits).size);
+  assert.deepEqual(visits, grids.flatMap(({ grid }) => grid.days.map(day => +day.date)));
+  for (const { week, grid } of grids) {
+    const monday = getCycleWeekStart(schedule, week, reference);
+    assert.deepEqual(grid, buildWeekGrid(schedule, monday, prepared, { minSlots: 4 }));
+    const preview = buildWeekGrid(schedule, monday, prepared, { weekNumber: week, minSlots: 4 });
+    assert.equal(preview.days.length, 6);
+    assert.equal(preview.rows.length, 4);
+    assert.equal(preview.days[0].lessons[0].subjectId, week === 1 ? 'math' : 'art');
+  }
+  assert.deepEqual(grids[0].grid.days[0].lessons, []);
+  assert.equal(grids[1].grid.rows[7].cells[6][0].subjectId, 'physics');
+  const later = buildCycleGrids(schedule, new Date(2026, 10, 16), prepared, 4);
+  assert.deepEqual(later.map(({ grid }) => [grid.days.length, grid.rows.length]), [[6, 4], [6, 4]]);
+  assert.equal(later[0].grid.days[0].lessons[0].subjectId, 'math');
+});
+
+test('a skipped Monday midnight does not shift other columns, hidden days or adjacent cycle weeks', t => {
+  setTestTimeZone(t, 'Asia/Tehran');
+  const schedule = { ...makeSchedule({ 1: week([slot('math', 1)]) }), starting_week: '2021-03-22' };
+  const monday = new Date(2021, 2, 22);
+  const grid = showAllWeekGridDays(buildWeekGrid(schedule, monday));
+  assert.equal(grid.days[6].added, true);
+  assert.equal(grid.days[0].date.getHours(), 1);
+  assert.deepEqual(grid.days.map(day => day.date), Array.from({ length: 7 }, (_, index) => new Date(2021, 2, 22 + index)));
+  assert.deepEqual(getCycleWeekStart(schedule, 2, monday), new Date(2021, 2, 29));
+  assert.deepEqual(getCycleWeekStart(schedule, 1, new Date(2021, 2, 29)), monday);
+});
+
+test('week grid conflicts use strict boundaries and preserve same-day overnight overlaps', () => {
+  const night = { start: '23:00', end: '00:15' };
+  const late = { start: '22:45', end: '23:05' };
+  const morning = { start: '00:10', end: '01:30' };
+  assert.equal(timesOverlap(night, late), true);
+  assert.equal(timesOverlap(late, night), true);
+  assert.equal(timesOverlap(night, morning), false);
+  assert.equal(timesOverlap(night, { start: '21:15', end: '23:00' }), false);
+  assert.equal(timesOverlap(late, { start: '23:05', end: '23:15' }), false);
 });
 
 test('an empty week keeps its first slots without inventing extra ones for a short schedule', () => {

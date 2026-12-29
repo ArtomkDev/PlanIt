@@ -87,14 +87,15 @@ const button = (root, label) => root.findAllByType('Button').find(node => node.p
 const timeButton = root => root.findAllByType('Button').find(node =>
   node.props.accessibilityLabel?.startsWith(tr('schedule.lesson_editor.choose_time') + ', '));
 
-async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = false, answers = [], global = {} } = {}) {
+async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = false, answers = [], global = {}, onAlert, onPlaced, onLiveSave } = {}) {
   const date = new Date(2026, 10, 2);
   const schedule = sourceSchedule || {
     start_time: '09:00', duration: 45, slotDurations: [45], repeat: 1,
     subjects: [{ id: 'math', name: 'Math', color: '#111111', building: 'A', room: '203' }],
     schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] }],
   };
-  let closed = 0, deleted = 0, saved, preventRemove;
+  let closed = 0, deleted = 0, saved, preventRemove, current = schedule;
+  const changes = [];
   const closeChoices = [];
   function Sheet({ ref, children, header, ...props }) {
     React.useImperativeHandle(ref, () => ({ close: props.onClose }));
@@ -112,13 +113,13 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     },
     '@react-navigation/native': { useNavigation: () => ({ dispatch() { assert.fail('Navigation must stay put when closing is canceled'); } }), usePreventRemove: (...args) => { preventRemove = args; } },
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ lang: 'uk', global, schedule }),
-      useScheduleActions: () => ({ setScheduleDraft: update => { saved = update(schedule); } }),
+      useScheduleData: () => ({ lang: 'uk', global, schedule: onLiveSave ? current : schedule }),
+      useScheduleActions: () => ({ getDraftData: () => ({ global }), setScheduleDraft: update => { saved = update(current); } }),
     },
     '../../../context/DayScheduleProvider': {
       useDaySchedule: () => ({ getDayIndex: day => (realDays ? (day.getDay() + 6) % 7 : 0), calculateCurrentWeek: () => 1, currentDate: date }),
     },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: () => assert.fail('Unexpected validation error'), choose: async options => { closeChoices.push(options); return answers.shift() ?? null; }, confirm: async options => { closeChoices.push(options); return answers.shift() ?? false; } }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ alert: onAlert || (() => assert.fail('Unexpected validation error')), choose: async options => { closeChoices.push(options); return answers.shift() ?? null; }, confirm: async options => { closeChoices.push(options); return answers.shift() ?? false; } }) },
     '../../../hooks/useWindowClass': () => ({ windowClass: 'large', isShort: false, supportsWideLayout: true }),
     '../../../components/SubjectMark': 'SubjectMark',
     '../../../components/StudyBackground': { default: 'StudyBackground' },
@@ -142,14 +143,18 @@ async function mountWideEditor(t, { sourceSchedule, initialLesson, realDays = fa
     './LessonEditor/forms/LinkForm': 'LinkForm',
   }).default;
   let tree;
-  await act(async () => {
-    tree = create(React.createElement(Component, { lesson: initialLesson || { subjectId: 'math', index: 0 }, onClose: () => closed++, onDelete: () => deleted++ }));
+  const lesson = initialLesson || { subjectId: 'math', index: 0 };
+  const editor = () => React.createElement(Component, {
+    lesson, onClose: () => closed++, onDelete: () => deleted++,
+    onPlaced, onSaved: (...args) => changes.push(args), liveSchedule: onLiveSave ? schedule : undefined, onLiveSave,
   });
+  await act(async () => { tree = create(editor()); });
   t.after(async () => act(async () => tree.unmount()));
   const main = () => tree.root.findByType('MainForm');
   const sheet = () => tree.root.findByType('Sheet').props;
   const bar = () => tree.root.findByType('ChangesBar').props;
-  return { main, sheet, bar, tree, closeChoices, state: () => ({ closed, deleted, saved, preventRemove }) };
+  return { main, sheet, bar, tree, closeChoices, changes, publish: next => { current = next; if (onLiveSave) tree.update(editor()); },
+    state: () => ({ closed, deleted, saved, preventRemove }) };
 }
 
 test('the class editor follows the schedule background, including a per-screen override', async t => {
@@ -224,6 +229,173 @@ const multiSlotSchedule = () => ({
   schedule: [{ week1: [], week2: [] }],
 });
 
+const liveSource = editPermissions => ({
+  ...multiSlotSchedule(), id: 'following', liveCode: 'shared', version: 3, sourceVersion: 10,
+  editAccess: 'editor', editPermissions, starting_week: '2026-11-02',
+  schedule: [{ week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1, room: '102' }], week2: [] }],
+});
+
+test('the normal editor adds a live subject, teacher and multiple slots in the chosen weeks without writing a local draft', async t => {
+  const source = liveSource(['addClass']);
+  const calls = [];
+  const ui = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { index: null, slotNumber: 2 },
+    onLiveSave: (...args) => calls.push(args) });
+  const picker = ui.tree.root.findByType('PickerForm').props;
+  assert.equal(picker.onEdit, undefined);
+  await act(async () => picker.onAdd('Astronomy'));
+  assert.deepEqual(ui.main().props.liveAccess, { details: true, time: true, subject: true, catalog: false, slots: false });
+  await act(async () => ui.main().props.onPickColor('#112233'));
+  await act(async () => ui.main().props.setActivePicker('teacher', 0));
+  const teacher = ui.tree.root.findByType('TeacherForm').props;
+  assert.equal(teacher.allowContacts, false);
+  assert.equal(teacher.onDelete, null);
+  await act(async () => teacher.onSaveLocal({ id: teacher.teacherId, name: 'Alice', phone: '123', contacts: [] }));
+  await act(async () => ui.main().props.onRecurrenceChange({ mode: 'selected', weeks: [2] }));
+  await act(async () => ui.main().props.onMultipleSlotsChange(true));
+  await act(async () => ui.main().props.onSlotChange(3));
+  assert.equal(ui.bar().saveLabel, tr('schedule.live_edit.add'));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(calls.length, 1);
+  const [[snapshot, { edit, ...operation }]] = calls;
+  assert.equal(snapshot, source);
+  assert.deepEqual(operation, { action: 'addClass', dayIndex: 0, week: 1 });
+  assert.deepEqual(edit.selection, { mode: 'selected', weeks: [2] });
+  assert.deepEqual(edit.slotNumbers, [2, 3]);
+  assert.equal(edit.catalog.subjects.length, 1);
+  const [subject] = edit.catalog.subjects;
+  assert.equal(subject.name, 'Astronomy');
+  assert.equal(subject.color, '#112233');
+  assert.deepEqual(subject.teachers, [teacher.teacherId]);
+  assert.deepEqual(edit.catalog.teachers, [{ id: teacher.teacherId, name: 'Alice', icon: 'user', color: '#6366F1' }]);
+  assert.deepEqual(edit.lesson, { subjectId: subject.id, timeMode: 'slot', slotNumber: 2 });
+  assert.equal(edit.timing, undefined);
+  assert.equal(ui.state().saved, undefined);
+  assert.equal(ui.state().closed, 1);
+});
+
+test('editing live subject appearance sends only the public changed record and no class rewrite', async t => {
+  const source = liveSource(['updateClass']);
+  Object.assign(source.subjects[0], { reminder: { enabled: true }, note: 'private', links: ['link'] });
+  const calls = [];
+  const ui = await mountWideEditor(t, { sourceSchedule: source, onLiveSave: (_, op) => calls.push(op) });
+  assert.equal(ui.main().props.liveAccess.time, false);
+  assert.equal(ui.main().props.onDelete, undefined);
+  assert.equal(ui.bar().saveLabel, tr('schedule.live_edit.save'));
+  await act(async () => ui.main().props.onPickColor('#112233'));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].action, 'updateClass');
+  assert.equal(calls[0].index, 0);
+  assert.deepEqual(Object.keys(calls[0].edit), ['catalog']);
+  assert.deepEqual(calls[0].edit.catalog, { subjects: [{ id: 'math', name: 'Math', color: '#112233', typeColor: 'color' }] });
+});
+
+test('time-only live edits preserve shared details and target a one-time date with its original index', async t => {
+  const source = liveSource(['changeTime']);
+  source.dateLessons = [{ date: '2026-11-02', lessons: [null, {
+    subjectId: 'physics', timeMode: 'slot', slotNumber: 3, room: '303', notes: 'private', links: ['link'], attachments: ['file'],
+  }] }];
+  const calls = [];
+  const ui = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { index: 1, subjectId: 'physics' },
+    onLiveSave: (_, op) => calls.push(op) });
+  const main = ui.main().props;
+  assert.equal(main.liveAccess.details, false);
+  assert.equal(main.liveAccess.slots, false);
+  assert.equal(main.onMultipleSlotsChange, undefined);
+  assert.equal(main.scheduleRepeat, 1);
+  assert.deepEqual(main.instanceData, { timeMode: 'slot', slotNumber: 3, room: '303' });
+  await act(async () => main.onSlotChange(1));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(calls.length, 1);
+  const [{ edit, ...operation }] = calls;
+  assert.deepEqual(operation, { action: 'updateClass', dayIndex: 0, week: 1, index: 1, date: '2026-11-02' });
+  assert.deepEqual(edit.lesson, { subjectId: 'physics', timeMode: 'slot', slotNumber: 1, room: '303' });
+  assert.deepEqual(edit.selection, { mode: 'selected', weeks: [1] });
+  assert.equal(edit.editScope, 'week');
+  assert.ok(edit.unchangedFields.includes('room'));
+  assert.equal(edit.catalog, undefined);
+});
+
+test('live saves block duplicate submissions, retain drafts for retry and stop after revocation', async t => {
+  const source = liveSource(['updateClass']);
+  const errors = [], calls = [];
+  let rejectSave;
+  const ui = await mountWideEditor(t, { sourceSchedule: source, onAlert: item => errors.push(item),
+    onLiveSave: (_, op) => new Promise((_, reject) => { calls.push(op); rejectSave = reject; }) });
+  await act(async () => ui.main().props.onScopedFieldChange('room', 'location', '205'));
+  const { save } = ui.bar().changes;
+  await act(async () => { save(); save(); });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].edit.lesson.room, '205');
+  assert.equal(ui.tree.root.findAllByType('MainForm').length, 0);
+  await act(async () => rejectSave(new Error('network')));
+  assert.equal(errors[0].message, tr('schedule.live_edit.failed'));
+  assert.equal(ui.main().props.instanceData.room, '205');
+  await act(async () => { ui.bar().changes.save(); });
+  assert.deepEqual(calls[1], calls[0]);
+  await act(async () => rejectSave(new Error('network')));
+  await act(async () => ui.publish({ ...source, editAccess: 'viewer' }));
+  assert.ok(ui.tree.root.findAllByType('Text').some(text => text.props.children === tr('schedule.live_edit.access_changed')));
+  assert.equal(ui.tree.root.findAllByType('MainForm').length, 0);
+  await act(async () => save());
+  assert.equal(calls.length, 2);
+  assert.equal(ui.state().saved, undefined);
+});
+
+test('live changes to slot timing use the shared timing editor and block further saves after a stale response', async t => {
+  const source = liveSource(['changeTime']);
+  const calls = [];
+  const ui = await mountWideEditor(t, { sourceSchedule: source, onLiveSave: (_, op) => {
+    calls.push(op); throw new Error('stale_version');
+  } });
+  await act(async () => ui.main().props.onEditSlot(1));
+  const editor = ui.tree.root.findByType('TimingEditor').props;
+  const timing = load('src/utils/scheduleTime.js').createScheduleTimingDraft(source);
+  timing.start_time = '08:10';
+  await act(async () => editor.onChange(timing));
+  await press(button(ui.tree.root, tr('common.done')));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].edit, { timing });
+  assert.ok(ui.tree.root.findAllByType('Text').some(text => text.props.children === tr('schedule.live_edit.stale_version')));
+  assert.equal(ui.tree.root.findAllByType('MainForm').length, 0);
+  assert.equal(ui.state().closed, 0);
+});
+
+test('confirming an edit after sync cannot erase a new subject or overwrite a replacement class', async t => {
+  const source = { ...multiSlotSchedule(), id: 'first' };
+  source.schedule[0] = { week1: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }], week2: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }] };
+  let confirm;
+  const errors = [];
+  const ui = await mountWideEditor(t, { sourceSchedule: source, onAlert: item => errors.push(item),
+    answers: [new Promise(resolve => { confirm = resolve; }), 'week', 'series', 'week'] });
+  await act(async () => ui.main().props.onScopedFieldChange('room', 'location', '305'));
+  const added = { ...source, subjects: [...source.subjects, { id: 'new', name: 'Art' }] };
+  await act(async () => {
+    const saving = ui.bar().changes.save();
+    ui.publish(added);
+    confirm('series');
+    await saving;
+  });
+  assert.equal(ui.state().saved, added);
+  const replaced = structuredClone(source);
+  replaced.schedule[0].week1[0].subjectId = 'physics';
+  for (const current of [replaced, { ...source, id: 'another' }]) {
+    ui.publish(current);
+    await act(async () => ui.bar().changes.save());
+    assert.equal(ui.state().saved, current);
+  }
+  assert.equal(ui.state().closed, 0);
+  assert.deepEqual(ui.changes, []);
+  assert.deepEqual(errors.map(item => item.message), Array(3).fill(tr('schedule.scope.changed')));
+  ui.publish({ ...structuredClone(source), version: 6 });
+  await act(async () => ui.bar().changes.save());
+  assert.equal(ui.state().closed, 1);
+  assert.equal(ui.changes.length, 1);
+  assert.equal(ui.state().saved.schedule[0].week1[0].room, '305');
+  assert.equal(ui.state().saved.version, 6);
+});
+
 for (const scope of ['week', 'series']) {
 test(`an inherited room edits ${scope === 'week' ? 'only the current week' : 'every series week'} when chosen on save`, async t => {
   const source = multiSlotSchedule();
@@ -248,6 +420,75 @@ test(`an inherited room edits ${scope === 'week' ? 'only the current week' : 'ev
   assert.equal(saved.schedule[0].week2[0].room, scope === 'series' ? '305' : undefined);
 });
 }
+
+test('an attachment selected for a class must still exist when the editor saves', async t => {
+  const global = { fileLibrary: [{ id: 'notes', name: 'notes.pdf' }] };
+  const ui = await mountWideEditor(t, { global });
+  await act(async () => ui.main().props.onAttachmentsChange([{ id: 'ref', fileId: 'notes' }]));
+  global.fileLibrary = [];
+  await act(async () => ui.bar().changes.save());
+  assert.equal(ui.state().closed, 0);
+  assert.equal(ui.state().saved, undefined);
+  assert.equal(ui.main().props.attachmentUploadState.error, tr('attachments.errors.library_changed'));
+  global.fileLibrary = [{ id: 'notes', name: 'notes.pdf' }];
+  await act(async () => ui.bar().changes.save());
+  assert.equal(ui.state().closed, 1);
+});
+
+for (const action of ['undo', 'redo']) {
+  test(`editor ${action} cannot bring back an attachment removed from the library`, async t => {
+    const useLessonChanges = load('src/pages/Schedule/useLessonChanges.js').default;
+    const file = { id: 'notes', name: 'notes.pdf', storageMode: 'local', cacheKey: 'local-copy' };
+    const global = { fileLibrary: [file, { id: 'other' }] };
+    const ref = { id: 'ref', fileId: file.id };
+    let schedule = { ...multiSlotSchedule(), id: 'first' };
+    schedule.schedule[0].week1 = [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1,
+      ...(action === 'undo' && { attachments: [ref] }) }];
+    let history, tree;
+    const Probe = () => {
+      history = useLessonChanges(schedule, update => { schedule = update(schedule); }, undefined, {
+        fileLibrary: global.fileLibrary, getDraftData: () => ({ global }),
+      });
+      return null;
+    };
+    const render = () => act(async () => tree.update(React.createElement(Probe)));
+    await act(async () => { tree = create(React.createElement(Probe)); });
+    t.after(async () => act(async () => tree.unmount()));
+    const ui = await mountWideEditor(t, { sourceSchedule: schedule, global });
+    await act(async () => ui.main().props.onAttachmentsChange(action === 'undo' ? [] : [ref]));
+    await act(async () => ui.bar().changes.save());
+    assert.equal(ui.changes.length, 1);
+    await act(async () => history.record(...ui.changes[0]));
+    schedule = ui.changes[0][1].after;
+    await render();
+    if (action === 'redo') await act(async () => assert.equal(history.undo(), true));
+    assert.deepEqual(schedule.schedule[0].week1[0].attachments || [], []);
+    const enabled = () => action === 'undo' ? history.canUndo : history.canRedo;
+    global.fileLibrary = [file];
+    await render();
+    assert.equal(enabled(), true, 'deleting another file must not block history');
+    const staleAction = history[action];
+    const current = schedule;
+    global.fileLibrary = [];
+    await act(async () => assert.equal(staleAction(), false));
+    await render();
+    assert.equal(enabled(), false);
+    assert.equal(schedule, current);
+  });
+}
+
+test('a class with a legacy local file can be edited without uploading the file', async t => {
+  const source = multiSlotSchedule();
+  const file = { id: 'notes', name: 'notes.pdf', storageMode: 'local', cacheKey: 'local-copy' };
+  source.schedule[0].week1 = [{ subjectId: 'math', timeMode: 'slot', slotNumber: 1, attachments: [file] }];
+  const ui = await mountWideEditor(t, { sourceSchedule: source });
+  await act(async () => ui.main().props.onScopedFieldChange('room', 'location', '305'));
+  await act(async () => ui.bar().changes.save());
+  assert.equal(ui.state().closed, 1);
+  const saved = ui.state().saved.schedule[0].week1[0];
+  assert.equal(saved.room, '305');
+  assert.deepEqual(saved.attachments, [file]);
+});
 
 test('editing only the subject saves without asking for weeks and keeps the series whole', async t => {
   const source = multiSlotSchedule();
@@ -339,6 +580,22 @@ test('a class put in a taken slot stands beside the one there, and editing eithe
   assert.deepEqual(edited.state().saved.schedule[0].week1.map(item => [item.subjectId, item.slotNumber]).sort(), [['math', 1], ['physics', 1]], 'both classes are still there');
 });
 
+test('asking to add beside a class never bypasses the limit for slots or custom times', async t => {
+  const source = multiSlotSchedule();
+  source.schedule[0].week1 = Array.from({ length: 3 }, () => ({ subjectId: 'math', timeMode: 'slot', slotNumber: 1 }));
+  for (const timing of [{ slotNumber: 1 }, { customTime: { start: '09:10', end: '10:00' } }]) {
+    const alerts = [];
+    const ui = await mountWideEditor(t, { sourceSchedule: source, onAlert: options => alerts.push(options),
+      initialLesson: { subjectId: 'physics', index: null, beside: true, ...timing } });
+    await act(async () => ui.main().props.onScopedFieldChange('room', 'location', '101'));
+    await act(async () => ui.bar().changes.save());
+    assert.equal(ui.state().saved, undefined);
+    assert.equal(ui.state().closed, 0);
+    if (timing.slotNumber) assert.equal(ui.main().props.slotConflict.timeFull, true);
+    else assert.equal(alerts[0].message, i18n.t('schedule.scope.time_full', 'uk', { count: 3 }));
+  }
+});
+
 test('the answer about an occupied slot holds when saving, and only a class with a place of its own may trade it', async t => {
   const source = multiSlotSchedule();
   source.repeat = 1;
@@ -378,6 +635,29 @@ test('several slots in a row offer one class for the whole time and show its len
   assert.deepEqual(changes, [true]);
   assert.ok((await row({ oneClass: true })).props.desc.startsWith('08:30 – 11:20 · '));
   assert.equal(await row({ slotRun: null }), undefined, 'slots with a gap offer nothing');
+});
+
+test('a new class keeps the chosen weekday after moving west with the editor open', async t => {
+  const { setTestTimeZone } = require('./testTimeZone.cjs');
+  setTestTimeZone(t, 'America/New_York');
+  const source = {
+    start_time: '09:00', duration: 45, slotDurations: [45, 45], breaks: [10], repeat: 1, subjects: [{ id: 'math', name: 'Math' }],
+    schedule: Array.from({ length: 7 }, () => ({ week1: [] })),
+  };
+  let placed;
+  const ui = await mountWideEditor(t, { sourceSchedule: source, initialLesson: { subjectId: 'math', index: null }, realDays: true,
+    onPlaced: date => { placed = date; } });
+  await act(async () => ui.main().props.onDayChange(new Date(2026, 10, 4)));
+  assert.equal(ui.main().props.placementDate.getDay(), 3);
+  process.env.TZ = 'America/Los_Angeles';
+  await act(async () => ui.main().props.onSlotChange(2));
+  assert.deepEqual(ui.main().props.placementDate, new Date(2026, 10, 4));
+  const save = ui.bar().changes.save;
+  process.env.TZ = 'Pacific/Honolulu';
+  await act(async () => save());
+  assert.deepEqual(ui.state().saved.schedule[2].week1.map(item => item.slotNumber), [2]);
+  assert.deepEqual(ui.state().saved.schedule[1].week1, []);
+  assert.deepEqual(placed, new Date(2026, 10, 4));
 });
 
 test('a new class can be placed on another day of the week, which brings that day’s first free slot', async t => {
@@ -583,6 +863,14 @@ test('occupied time slots remain pressable and the conflict is decided in the sh
   assert.deepEqual(asked[1].options.map(option => option.value), ['overlap', 'swap', 'replace']);
   assert.equal(asked[1].message.includes(tr('schedule.lesson_editor.slot_swap_unavailable')), false);
   assert.deepEqual(actions, ['replace', 'cancel'], 'dismissing the dialog keeps the current timing');
+
+  await render(t, 'screens/MainScreen.jsx', mainProps({
+    slotConflict: { ...conflict, timeFull: true }, onConflictResolution: action => actions.push(action),
+  }));
+  assert.deepEqual(asked[2].options, [
+    { label: tr('schedule.lesson_editor.slot_replace_all'), value: 'replace', destructive: true },
+  ]);
+  assert.ok(asked[2].message.includes(i18n.t('schedule.scope.time_full', 'uk', { count: 3 })));
 });
 test('main editor orders essential details first and preserves direct edit, time reset and attachment events', async t => {
   const edited = [], times = []; const upload = () => {};
@@ -601,6 +889,41 @@ test('main editor orders essential details first and preserves direct edit, time
   const attachments = root.findByType('Attachments');
   assert.equal(attachments.props.onUploadStateChange, upload);
   assert.equal(attachments.props.disabled, true);
+});
+
+test('live class fields follow individual permissions and omit private groups on both editor layouts', async t => {
+  const liveAccess = { details: true, subject: true, time: false, slots: false, catalog: true };
+  const details = await render(t, 'screens/MainScreen.jsx', mainProps({ liveAccess, isEditing: true }));
+  assert.equal(details.findAllByType('Tabs').length, 0);
+  assert.equal(details.findAllByType('Attachments').length, 0);
+  assert.equal(button(details, tr('common.edit') + ': link'), undefined);
+  assert.ok(button(details, tr('common.edit') + ': teacher'));
+  const titles = details.findAllByType('Text').filter(node => node.props.accessibilityRole === 'header' && node.props.children);
+  assert.deepEqual(titles.map(node => node.props.children), [
+    'common.subject', 'common.class_type', 'schedule.main_screen.location', 'schedule.main_screen.people',
+  ].map(tr));
+  const time = await render(t, 'screens/MainScreen.jsx', mainProps({
+    liveAccess: { details: false, subject: false, catalog: false, time: true, slots: false }, split: true, isEditing: true,
+    instanceData: { timeMode: 'slot', slotNumber: 1 }, timeSlots: [{ number: 1, start: '09:00', end: '10:00' }],
+  }));
+  assert.equal(time.findAllByType('Input').length, 0);
+  assert.equal(time.findAllByType('Attachments').length, 0);
+  assert.equal(button(time, tr('common.edit') + ': teacher'), undefined);
+  await press(timeButton(time));
+  const radio = time.findAllByType('Button').find(node => node.props.accessibilityRole === 'radio');
+  assert.ok(radio);
+  assert.equal(radio.props.onLongPress, undefined);
+  assert.equal(button(time, tr('schedule.lesson_editor.multiple_slots')), undefined);
+});
+
+test('live teacher form keeps the public display fields and never displays or saves contact data', async t => {
+  const saved = [];
+  const root = await render(t, 'forms/TeacherForm.jsx', { teacherId: 'alice', allowContacts: false,
+    localTeacherData: { name: 'Alice', icon: 'user', color: '#123456', shortName: 'A', email: 'private@example.org' },
+    onSaveLocal: item => saved.push(item) });
+  assert.equal(root.findAllByType('Input').length, 1);
+  await press(button(root, tr('common.save')));
+  assert.deepEqual(saved, [{ id: 'alice', name: 'Alice', icon: 'user', color: '#123456', shortName: 'A' }]);
 });
 
 test('recurrence can select only week two without losing manual mode, keeps a final week, and native time still updates', async t => {
@@ -675,11 +998,14 @@ function editorHandler(name, context) {
   let expression;
   babel.traverse(babel.parseSync(source, { filename }), { VariableDeclarator(p) { if (p.node.id.name === name) expression = source.slice(p.node.init.start, p.node.init.end); } });
   assert.ok(expression, name);
-  return require('node:vm').runInNewContext('(' + expression + ')', context);
+  return require('node:vm').runInNewContext('(' + expression + ')', {
+    live: false, canEditSlots: true, livePending: { current: false }, liveBlocked: null, ...context,
+  });
 }
 
 // A save of one class in its slots, with nothing agreed about the classes already there.
-const plainSave = { oneClass: false, slotRun: null, isAgreedTime: () => false, getLessonSeriesId: item => item?.recurrence?.id };
+const plainSave = { oneClass: false, slotRun: null, isAgreedTime: () => false, getLessonSeriesId: item => item?.recurrence?.id,
+  editSource: { current: null } };
 
 test('new lesson starts at subject selection and Back closes without showing an empty editor', () => {
   const initial = editorHandler('getInitialEditorRoute', { generateLocalId: () => 'new' });
@@ -894,9 +1220,15 @@ test('adding a slot stays local until saving, then persists timing and the fifth
   const timingSchedule = { ...original, ...timingDraft };
   const placementOptions = { dayIndex: 0, weekNumber: 1, lessonIndex: null, selection: { mode: 'all' } };
   await editorHandler('handleSave', { ...timing, ...plainSave, slotConflict: null, instanceData, timingDraft, timingSchedule, schedule: original, placementOptions,
+    editSource: { current: { schedule: original } }, onSaved: (before, { after }) => {
+      assert.equal(before, original);
+      assert.equal(after.schedule[0].week1.length, 5);
+    },
+    ...load('src/utils/scheduleLessonMove.js'), ...load('src/utils/scheduleDataFingerprint.js'),
     timeSlots: timing.buildScheduleSlots(timingDraft.start_time, timingDraft.duration, timingDraft.breaks, timingDraft.slotDurations),
     storedDefaultTime: nextSlot, getSlotConflict: () => applyLessonRecurrence(timingSchedule, { ...placementOptions, lesson: instanceData, preview: true }),
-    selectedSlotNumbers: [5], conflictResolutions: {}, effectiveAttachmentRefs: [], normalizeAttachmentDraftList: x => x, resolveAttachmentList: x => x,
+    selectedSlotNumbers: [5], conflictResolutions: {}, effectiveAttachmentRefs: [], normalizeAttachmentDraftList: x => x,
+    ...load('src/utils/scheduleAttachments.js'), getDraftData: () => ({ global: {} }),
     isEditing: false, editScope: undefined, editId: 'test-edit', fileLibrary: [], attachmentUploadState: { uploading: false }, localData: original, selectedSubjectId: 'math', lesson: null,
     getDayIndex: () => 0, calculateCurrentWeek: () => 1, currentDate: new Date(), placementDate: new Date(), dayIndex: 0, currentWeekNumber: 1, dayChosenRef: { current: false },
     scopes: { people: 'global', type: 'global', location: 'global', materials: 'global', attachments: 'global' },

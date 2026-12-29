@@ -9,7 +9,7 @@ export default function PremiumTool({ route, navigation }) {
   const { colors } = useAppTheme();
   const { isPremium, account, retry } = useAccountAccess();
   const fromTasks = route.params?.fromTasks === true;
-  const returnTab = fromTasks ? 'TasksTab' : route.params?.fromSchedule ? 'ScheduleTab' : null;
+  const returnTab = fromTasks ? 'TasksTab' : route.params?.fromSchedule === true ? 'ScheduleTab' : null;
   useEffect(() => {
     if (!returnTab) return;
     const tabs = navigation.getParent();

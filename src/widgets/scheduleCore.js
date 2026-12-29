@@ -1,3 +1,4 @@
+import { isVisibleSubjectIcon } from '../config/subjectIconPacks.cjs';
 import tinycolor from 'tinycolor2';
 import { getClassArtwork } from '../config/classPictures';
 import themes from '../config/themes';
@@ -7,7 +8,8 @@ import { getLessonColors } from '../utils/scheduleColors';
 import { formatLessonLocation } from '../utils/scheduleDisplay';
 import {
   normalizeScheduleRepeat, calculateScheduleWeek, getScheduleDayIndex,
-  buildLessonTimes, buildScheduleSlots, getLessonSlotNumber, buildDayTimeline, getScheduleDayLessons,
+  buildLessonTimes, buildScheduleSlots, getLessonData, getLessonSubjectId, getLessonSlotNumber,
+  buildDayTimeline, createDateAtMinute, getScheduleDayLessons, scheduleDayAtOffset,
 } from '../utils/scheduleTime';
 
 const DEFAULT_WIDGET_COLOR = '#0A84FF';
@@ -25,18 +27,20 @@ const resolveWidgetHexColor = (rawColor, fallback = DEFAULT_WIDGET_COLOR) => {
   return parsed.isValid() ? parsed.toHexString().toUpperCase() : fallback;
 };
 
-export const getWidgetLessonPaint = (scheduleData, lessonData, subjectId, subjectObj) => {
-  const override = resolveWidgetHexColor(lessonData.color, null);
-  if (override) return { color: override, gradient: null };
+export const getWidgetLessonPaint = (scheduleData, lessonData, subjectId, subjectObj, { preferArtwork = false } = {}) => {
+  const artwork = getClassArtwork(subjectObj, true);
+  if (!artwork || !preferArtwork) {
+    const override = resolveWidgetHexColor(lessonData.color, null);
+    if (override) return { color: override, gradient: null };
 
-  const lessonGradient = typeof lessonData.gradient === 'string' || typeof lessonData.gradient === 'number'
-    ? scheduleData.gradients?.find(gradient => gradient.id === lessonData.gradient)
-    : lessonData.gradient;
-  const gradientColor = getGradientColor(lessonGradient);
-  if (gradientColor) return { color: resolveWidgetHexColor(gradientColor), gradient: lessonGradient };
+    const lessonGradient = typeof lessonData.gradient === 'string' || typeof lessonData.gradient === 'number'
+      ? scheduleData.gradients?.find(gradient => gradient.id === lessonData.gradient)
+      : lessonData.gradient;
+    const gradientColor = getGradientColor(lessonGradient);
+    if (gradientColor) return { color: resolveWidgetHexColor(gradientColor), gradient: lessonGradient };
+  }
 
   // Only the saved background palette goes to the widget, never the drawing or motif.
-  const artwork = getClassArtwork(subjectObj, true);
   if (artwork) {
     const fill = artwork.pattern?.base ?? artwork.colors;
     return {
@@ -62,12 +66,6 @@ const parseTime = (value, fallback) => {
   return hours * 60 + minutes;
 };
 
-const createBoundaryTimestamp = (date, minutes) => {
-  const boundary = new Date(date);
-  boundary.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-  return boundary.getTime();
-};
-
 export function parseRealSchedule(
   scheduleData, targetDate, dateOffset, nowInput = new Date(), lang = 'en', { includeGradients = false } = {},
 ) {
@@ -76,7 +74,6 @@ export function parseRealSchedule(
   }
 
   try {
-    const now = new Date(nowInput);
     const dayIndex = getScheduleDayIndex(targetDate);
     const currentWeekNum = calculateScheduleWeek(scheduleData, targetDate);
     const totalWeeks = normalizeScheduleRepeat(scheduleData.repeat);
@@ -92,42 +89,69 @@ export function parseRealSchedule(
       : 45;
 
     const baseMins = parseTime(scheduleData.start_time, 8 * 60 + 30);
+    const startTime = formatTime(baseMins);
 
     const isToday = dateOffset === 0;
-    const nowMins = now.getHours() * 60
-      + now.getMinutes()
-      + now.getSeconds() / 60
-      + now.getMilliseconds() / 60000;
+    // Cached days need concrete times only across a forward jump, including overnight classes.
+    // A null offset projects a reusable cycle and must keep the original wall times.
+    const resolveTimes = isToday || (dateOffset !== null
+      && scheduleDayAtOffset(targetDate, 2) - scheduleDayAtOffset(targetDate, 0) < 48 * 60 * 60 * 1000);
+    const now = isToday ? new Date(nowInput).getTime() : null;
+    let nextTransitionAt = null;
+    // A local clock minute may occur twice or be skipped when the UTC offset changes.
+    function boundary(minutes) {
+      const date = createDateAtMinute(targetDate, minutes);
+      const time = date.getTime();
+      if (isToday && time > now && (nextTransitionAt === null || time < nextTransitionAt)) nextTransitionAt = time;
+      return date;
+    }
+    function displayedMinutes(date, fallback) {
+      if (date) return date.getHours() * 60 + date.getMinutes();
+      return fallback;
+    }
 
     const timeline = [];
-    const lessonTimes = buildLessonTimes(formatTime(baseMins), duration, breaks, rawLessons, scheduleData.slotDurations);
-    const slots = buildScheduleSlots(formatTime(baseMins), duration, breaks, scheduleData.slotDurations);
+    const slots = buildScheduleSlots(startTime, duration, breaks, scheduleData.slotDurations);
+    const lessonTimes = buildLessonTimes(startTime, duration, breaks, rawLessons, scheduleData.slotDurations, slots);
 
     for (let i = 0; i < rawLessons.length; i++) {
       const item = rawLessons[i];
+      if (!item) continue;
       const time = lessonTimes[i];
       const actualStart = parseTime(time?.start, baseMins);
       let actualEnd = parseTime(time?.end, actualStart + duration);
       if (actualEnd < actualStart) actualEnd += 24 * 60;
-      const lessonData = item && typeof item === 'object' ? item : {};
-      const subjectId = item && typeof item === 'object' ? (item.subjectId || item.subject || item.id) : item;
-      timeline.push({ item, isLesson: !!item, actualStart, actualEnd, subjectId, lessonData,
-        lessonIndex: i, slotNumber: getLessonSlotNumber(item, time, slots) });
+      const startsAt = resolveTimes ? boundary(actualStart) : null;
+      const endsAt = resolveTimes ? boundary(actualEnd) : null;
+      if (resolveTimes && endsAt <= startsAt) continue;
+      timeline.push({
+        actualStart, startTime: formatTime(displayedMinutes(startsAt, actualStart)),
+        endTime: formatTime(displayedMinutes(endsAt, actualEnd)),
+        subjectId: getLessonSubjectId(item), lessonData: getLessonData(item),
+        lessonIndex: i, slotNumber: getLessonSlotNumber(item, time, slots),
+        isCurrent: isToday && startsAt <= now && now < endsAt,
+        minutesLeft: isToday ? Math.max(0, Math.ceil((endsAt - now) / 60000)) : 0,
+      });
     }
     timeline.sort((left, right) => left.actualStart - right.actualStart || left.lessonIndex - right.lessonIndex);
 
     const items = [];
-    const normalizedTimingSchedule = { ...scheduleData, start_time: formatTime(baseMins), duration };
-    const intervals = buildDayTimeline(normalizedTimingSchedule, rawLessons, lessonTimes).filter((entry) => entry.type !== 'lesson');
-    const inClass = entry => isToday && entry.isLesson && nowMins >= entry.actualStart && nowMins < entry.actualEnd;
-    const showNext = timeline.some(inClass);
-    let visibleGap = isToday && intervals.find(entry =>
-      parseTime(entry.end, 0) > nowMins && (showNext || parseTime(entry.start, 0) <= nowMins));
+    const normalizedTimingSchedule = { ...scheduleData, start_time: startTime, duration };
+    const intervals = buildDayTimeline(normalizedTimingSchedule, rawLessons, lessonTimes, slots)
+      .filter((entry) => entry.type !== 'lesson');
+    const showNext = isToday && timeline.some(entry => entry.isCurrent);
+    let visibleGap;
+    if (isToday) {
+      for (const entry of intervals) {
+        const start = boundary(parseTime(entry.start, 0));
+        const end = boundary(parseTime(entry.end, 0));
+        if (!visibleGap && end > start && end > now && (showNext || start <= now)) {
+          visibleGap = { ...entry, start: formatTime(displayedMinutes(start)), duration: (end - start) / 60000 };
+        }
+      }
+    }
 
-    for (let i = 0; i < timeline.length; i++) {
-      const tInfo = timeline[i];
-      if (!tInfo.isLesson) continue;
-
+    for (const tInfo of timeline) {
       const { lessonData, subjectId } = tInfo;
       const subjectObj = subjects.find(s => s.id === subjectId) || {};
 
@@ -164,59 +188,39 @@ export function parseRealSchedule(
       if (teacherName) detailsArray.push(teacherName);
       if (extraInfo) detailsArray.push(extraInfo);
 
-      const minutesLeft = Math.ceil(tInfo.actualEnd - nowMins);
-
       if (visibleGap && visibleGap.end === formatTime(tInfo.actualStart)) {
         items.push({
           type: 'break',
           isFree: visibleGap.type === 'free',
           startTime: visibleGap.start,
-          endTime: visibleGap.end,
+          endTime: tInfo.startTime,
           duration: visibleGap.duration,
           color,
           isCurrent: !showNext,
         });
         visibleGap = null;
       }
+      const icon = lessonData.icon || subjectObj.icon || undefined;
       items.push({
         type: 'lesson',
-        id: lessonData.id || subjectId || `slot-${dayIndex}-${i}`,
+        id: lessonData.id || subjectId || `slot-${dayIndex}-${tInfo.lessonIndex}`,
         dayIndex,
         lessonIndex: tInfo.lessonIndex,
         slotNumber: tInfo.slotNumber,
         subject: lessonData.name || subjectObj.name || t('common.class', lang),
-        icon: lessonData.icon || subjectObj.icon || undefined,
+        icon: isVisibleSubjectIcon(icon) ? icon : undefined,
         location,
         details: detailsArray.join(' • ') || t('widget.no_details', lang),
         color,
         ...(includeGradients && gradient ? { gradient } : {}),
-        startTime: formatTime(tInfo.actualStart),
-        endTime: formatTime(tInfo.actualEnd),
-        isCurrent: inClass(tInfo),
-        minutesLeft: minutesLeft > 0 ? minutesLeft : 0,
+        startTime: tInfo.startTime,
+        endTime: tInfo.endTime,
+        isCurrent: tInfo.isCurrent,
+        minutesLeft: tInfo.minutesLeft,
       });
     }
 
-    const nextBoundaryMinutes = isToday
-      ? [
-        ...intervals.map(entry => parseTime(entry.start, 0)),
-        ...timeline
-          .filter(({ isLesson }) => isLesson)
-          .flatMap(({ actualStart, actualEnd }) => [actualStart, actualEnd]),
-      ]
-        .filter((minutes) => minutes > nowMins)
-        .sort((left, right) => left - right)[0]
-      : undefined;
-
-    return {
-      items,
-      intervals,
-      currentWeekNum,
-      totalWeeks,
-      nextTransitionAt: nextBoundaryMinutes === undefined
-        ? null
-        : createBoundaryTimestamp(targetDate, nextBoundaryMinutes),
-    };
+    return { items, intervals, currentWeekNum, totalWeeks, nextTransitionAt };
   } catch (_) {
     return { items: [], currentWeekNum: 1, totalWeeks: 1, nextTransitionAt: null };
   }

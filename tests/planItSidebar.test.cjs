@@ -39,7 +39,7 @@ const environment = {
   height: 900,
   preferences: [],
   place: {
-    user: { uid: 'u1' }, guest: false, global: { theme: ['light', 'blue'] }, schedule: { id: 's1' }, schedules: [], lang: 'en',
+    user: { uid: 'u1' }, guest: false, global: { theme: ['light', 'blue'] }, schedule: { id: 's1', name: 'Group' }, schedules: [], lang: 'en',
   },
 };
 
@@ -52,7 +52,7 @@ const mocks = {
   'react-native-reanimated': reanimated,
   'phosphor-react-native': {
     Bell: 'Bell', CaretUpDown: 'CaretUpDown', SidebarSimple: 'SidebarSimple', SignIn: 'SignIn',
-    CaretLeft: 'CaretLeft', CaretRight: 'CaretRight',
+    CaretLeft: 'CaretLeft', CaretRight: 'CaretRight', ShareNetwork: 'ShareNetwork',
   },
   '../context/ScheduleProvider': {
     useScheduleData: () => environment.place,
@@ -80,7 +80,6 @@ const mocks = {
   './navigationMetrics': { getNavigationPlacement: () => 'sidebar' },
   '../../context/ScheduleProvider': { useScheduleData: () => environment.place },
   '../../utils/i18n': { t: key => key === 'locale' ? 'en-US' : key },
-  '../utils/scheduleDisplay': { getScheduleDisplayName: () => 'Group' },
   '../utils/scheduleColors': { resolveScheduleColor: () => '#336699', scheduleColorWithAlpha: color => color },
   '../utils/i18n': { t: key => key === 'locale' ? 'en-US' : key },
 };
@@ -170,6 +169,23 @@ test('the sidebar can return from either import source and switch to the other o
     await act(async () => { modal().onClose(); modal().onBackToPicker(); });
     assert.equal(modal().visible, false);
     assert.equal(picker().visible, true);
+  }
+});
+
+test('the current schedule shows when sharing starts and stops in the sidebar and rail', async t => {
+  t.after(() => { delete environment.place.publishedScheduleIds; });
+  for (const variant of ['sidebar', 'rail']) {
+    const view = await mount(t, variant);
+    const mark = () => view.tree.root.findAllByType('ShareNetwork');
+    assert.equal(mark().length, 0);
+    environment.place.publishedScheduleIds = new Set(['s1']);
+    await view.update(variant);
+    assert.equal(mark().length, 1);
+    assert.ok(view.button('schedule.header.switch_schedule: Sharing live · Group'));
+    environment.place.publishedScheduleIds = new Set();
+    await view.update(variant);
+    assert.equal(mark().length, 0);
+    assert.ok(view.button('schedule.header.switch_schedule: Group'));
   }
 });
 

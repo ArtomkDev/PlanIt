@@ -1,25 +1,18 @@
-const MAX_MESSAGE_LENGTH = 500;
+import { sanitizeText } from '../../functions/src/diagnosticsContract.cjs';
+
+export { sanitizeText };
+
 const MAX_OBJECT_KEYS = 8;
 const MAX_ARRAY_ITEMS = 5;
-const SENSITIVE_KEY_RE = /(email|token|password|passwd|secret|credential|apikey|api_key|authorization|auth|oobcode|ipaddress|key)/i;
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const ACTION_PARAMETER_RE = /([?&](?:oobCode|token|apiKey|access_token|refresh_token)=)[^&#\s]+/gi;
-const SHARE_PATH_RE = /(\bhttps?:\/\/[^\s/]+\/share\/)[A-Z0-9]{5,32}\b/gi;
-const LONG_TOKEN_RE = /\b[A-Za-z0-9._~+/=-]{32,}\b/g;
-
-export const sanitizeText = (value, maxLength = MAX_MESSAGE_LENGTH) => {
-  return String(value || "")
-    .replace(EMAIL_RE, "[REDACTED_EMAIL]")
-    .replace(ACTION_PARAMETER_RE, "$1[REDACTED]")
-    .replace(SHARE_PATH_RE, "$1[REDACTED]")
-    .replace(LONG_TOKEN_RE, "[REDACTED_TOKEN]")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .slice(0, maxLength);
-};
+const SENSITIVE_KEY_RE = /(email|token|password|passwd|secret|credential|authorization|auth|oobcode|ipaddress|key|cookie|^(uid|userId|deviceId|sessionId|headers|body|payload|prompt|messages|files|transcript|command|text)$)/i;
 
 export const summarizeValue = (value, depth = 0) => {
   if (value instanceof Error) {
-    return `${sanitizeText(value.name || "Error", 80)}: ${sanitizeText(value.message)}`;
+    const details = [];
+    if (typeof value.code === "string" || typeof value.code === "number") details.push(`code: ${sanitizeText(String(value.code), 80)}`);
+    if (Number.isInteger(value.status)) details.push(`status: ${value.status}`);
+    const suffix = details.length ? ` {${details.join(", ")}}` : "";
+    return `${sanitizeText(value.name || "Error", 80)}: ${sanitizeText(value.message)}${suffix}`;
   }
 
   if (typeof value === "string") return sanitizeText(value);

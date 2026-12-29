@@ -6,6 +6,7 @@ const test = require('node:test');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 global.__DEV__ = false;
@@ -277,8 +278,8 @@ const mountPager = async (initialDay = 7, reducedMotion = false, initialLayout =
   };
 };
 
-const compileWeekStrip = (runtime, { os = 'web', dimensions = { fontScale: 1 } } = {}) => {
-  const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', accentColor: '#00f', textOnAccent: '#fff' };
+const compileWeekStrip = (runtime, { os = 'web', dimensions = { fontScale: 1 }, global = {}, schedule } = {}) => {
+  const colors = { backgroundColor: '#fff', backgroundColor2: '#eee', accentColor: '#00f', accentTextColor: '#004', textOnAccent: '#fff' };
   return compile('src/pages/Schedule/components/WeekStrip.jsx', {
     'react-native': {
       Platform: { OS: os }, View: 'View', Text: 'Text', TouchableOpacity: 'Button',
@@ -289,13 +290,54 @@ const compileWeekStrip = (runtime, { os = 'web', dimensions = { fontScale: 1 } }
     '../../../config/themes': { __esModule: true, default: { getColors: () => colors } },
     '../../../components/ui/AppGlass': { __esModule: true, default: ({ children, style }) => React.createElement('AppGlass', { style }, children) },
     '../../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({}) },
-    '../../../context/ScheduleProvider': { useScheduleData: () => ({ global: {}, lang: 'en' }) },
+    '../../../context/ScheduleProvider': { useScheduleData: () => ({ global, schedule, lang: 'en' }) },
     '../../../utils/haptics': { triggerHaptic() {} },
     '../../../hooks/useReducedMotionPreference': { __esModule: true, default: () => false },
     '../../../utils/i18n': { t: () => 'en-US' },
     '../dayNavigation': model,
   }).default;
 };
+
+test('the week strip keeps the Monday start and Sunday classes west of UTC', async t => {
+  setTestTimeZone(t, 'America/Los_Angeles');
+  const runtime = createRuntime();
+  const WeekStrip = compileWeekStrip(runtime, {
+    global: { starting_week: '2026-09-07' },
+    schedule: {
+      starting_week: '2026-09-07T00:00:00.000Z', repeat: 2,
+      schedule: Array.from({ length: 7 }, (_, index) => ({ week1: index === 6 ? ['math'] : [], week2: [] })),
+    },
+  });
+  let tree;
+  await act(async () => { tree = create(React.createElement(WeekStrip, { currentDate: day(7), onSelectDate() {} })); });
+  t.after(async () => act(async () => tree.unmount()));
+  await runtime.flush();
+  const buttons = tree.root.findByProps({ 'aria-hidden': false }).findAllByType('Button');
+  assert.equal(buttons[0].props.accessibilityLabel, 'Monday, September 7');
+  const marked = buttons.filter(button => button.findAllByType('View').length);
+  assert.deepEqual(marked.map(button => button.props.accessibilityLabel), ['Sunday, September 13']);
+});
+
+test('the week strip marks the new day at midnight without moving the selection', async t => {
+  t.mock.method(Date, 'now', () => +day(7));
+  const runtime = createRuntime();
+  const WeekStrip = compileWeekStrip(runtime);
+  const currentDate = day(9);
+  const onSelectDate = () => {};
+  const render = date => React.createElement(WeekStrip, { currentDate, onSelectDate, today: model.getCalendarDayNumber(date) });
+  let tree;
+  await act(async () => { tree = create(render(day(7))); });
+  t.after(async () => act(async () => tree.unmount()));
+  await runtime.flush();
+  const marked = () => tree.root.findAllByType('AnimatedText').filter(node => (
+    typeof node.props.children === 'number' && node.props.style.at(-1).readStyle().color === '#004'
+  )).map(node => node.props.children);
+  assert.deepEqual(marked(), [7]);
+  await act(async () => tree.update(render(day(8))));
+  await runtime.flush();
+  assert.deepEqual(marked(), [8]);
+  assert.equal(tree.root.findByProps({ 'aria-selected': true }).findAllByType('AnimatedText')[1].props.children, 9);
+});
 
 test('the iOS week strip resizes with Dynamic Type while retaining all seven day controls', async () => {
   const runtime = createRuntime();
@@ -583,6 +625,19 @@ test('calendar arithmetic crosses month/year and DST without a 24-hour assumptio
   assert.equal(model.normalizeCalendarDate('invalid'), null);
   for (const date of [new Date(2026, 2, 29), new Date(2026, 9, 25), new Date(2026, 11, 31)]) {
     assert.equal(model.getCalendarDayKey(model.dateFromCalendarDayNumber(model.getCalendarDayNumber(date))), model.getCalendarDayKey(date));
+  }
+});
+
+test('swiping across a skipped midnight keeps one page per day in both directions', t => {
+  setTestTimeZone(t, 'America/Santiago');
+  let current = model.createDayWindow(day(5));
+  for (const position of [1, 2, 1, 0]) {
+    const visible = current.pages.find(page => page.position === position);
+    current = model.settleDayWindow(current, position, current.revision + 1);
+    assert.equal(current.pages[2], visible);
+    assert.equal(new Set(current.pages.map(page => page.key)).size, current.pages.length);
+    assert.equal(new Set(current.pages.map(page => page.position)).size, current.pages.length);
+    for (const page of current.pages) assert.equal(page.timestamp, +day(5 + page.position));
   }
 });
 
@@ -1537,6 +1592,55 @@ test('the class clock follows the chosen date and time without ticking until the
   assert.equal(+seconds, Date.now());
 });
 
+test('only listeners on the selected day can keep the lesson clock running', async t => {
+  const timers = new Map();
+  let now = +day(7), appState, seconds, minutes;
+  t.mock.method(Date, 'now', () => now);
+  for (const type of ['Timeout', 'Interval']) {
+    t.mock.method(global, 'set' + type, (fn, delay) => { timers.set(fn, delay); return fn; });
+    t.mock.method(global, 'clear' + type, fn => timers.delete(fn));
+  }
+  const { NowTickProvider, useNowTick } = compile('src/hooks/useNowTick.js', {
+    'react-native': { AppState: { currentState: 'active', addEventListener: (_event, callback) => { appState = callback; return { remove() {} }; } } },
+  });
+  function Consumer({ showMinutes }) {
+    seconds = useNowTick(day(6));
+    minutes = useNowTick(day(7), showMinutes, 60000);
+    return null;
+  }
+  const render = (activeDate, showMinutes) => React.createElement(NowTickProvider, { activeDate },
+    showMinutes != null && React.createElement(Consumer, { showMinutes }));
+  let tree;
+  await act(async () => { tree = create(render(day(7))); });
+  t.after(async () => act(async () => tree.unmount()));
+  assert.equal(timers.size, 0);
+  now += 2 * 60000;
+  await act(async () => tree.update(render(day(7), true)));
+  assert.equal(+minutes, now);
+  assert.equal(seconds, null);
+  assert.deepEqual([...timers.values()], [60000]);
+  await act(async () => tree.update(render(day(7), false)));
+  assert.equal(timers.size, 0);
+  now += 24750;
+  await act(async () => tree.update(render(day(6), false)));
+  assert.equal(+seconds, now - 750);
+  assert.deepEqual([...timers.values()], [250]);
+  const [align] = timers.keys();
+  timers.delete(align);
+  now += 250;
+  await act(async () => align());
+  assert.equal(+seconds, now);
+  assert.deepEqual([...timers.values()], [1000]);
+  await act(async () => appState('background'));
+  await act(async () => tree.update(render(day(7), false)));
+  await act(async () => appState('active'));
+  assert.equal(timers.size, 0);
+  await act(async () => tree.update(render(day(7), true)));
+  assert.deepEqual([...timers.values()], [35000]);
+  await act(async () => tree.update(render(day(7))));
+  assert.equal(timers.size, 0);
+});
+
 test('the lesson clock stops on hidden tabs and in background, then resumes immediately', async t => {
   const intervals = new Set();
   let appState, now;
@@ -1546,7 +1650,7 @@ test('the lesson clock stops on hidden tabs and in background, then resumes imme
     'react-native': { AppState: { currentState: 'active', addEventListener: (_event, callback) => { appState = callback; return { remove() {} }; } } },
   });
   const today = new Date();
-  let time = Date.now(), renders = 0;
+  let time = Math.floor(Date.now() / 1000) * 1000, renders = 0;
   t.mock.method(Date, 'now', () => time);
   const Consumer = React.memo(() => { renders++; now = useNowTick(today); return null; });
   const render = enabled => React.createElement(NowTickProvider, { activeDate: today, enabled }, React.createElement(Consumer));

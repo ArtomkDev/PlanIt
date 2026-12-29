@@ -17,9 +17,11 @@ function Delivery({ uid, schedule, schedules, lang, enabled, onPending }) {
     });
     return () => listener.remove();
   }, [pending, enabled]);
-  const count = (session?.drafts ? 1 + session.reviews.length : 0)
-    + (session?.chats?.reduce((total, chat) => total + (chat.drafts ? 1 + chat.reviews.length : 0), 0) || 0)
-    + (session?.queue.filter(item => item.error && !item.retryAt).length || 0);
+  const pendingChats = new Set();
+  if (session?.drafts) pendingChats.add(session.chatId ?? 'legacy');
+  for (const chat of session?.chats || []) if (chat.drafts) pendingChats.add(chat.chatId);
+  for (const item of session?.queue || []) if (item.error && !item.retryAt) pendingChats.add(item.chatId ?? 'legacy');
+  const count = pendingChats.size;
   useEffect(() => {
     if (!count) return;
     onPending(uid, schedule.id, count);

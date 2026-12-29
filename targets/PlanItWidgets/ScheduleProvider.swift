@@ -170,7 +170,7 @@ struct ScheduleProvider: TimelineProvider {
             result.heading = result.text(first.freeTimeStart == start ? "schedule.day_schedule.free_time" : "schedule.day_schedule.break")
         case .finished:
             result.heading = result.text("widget.finished")
-            result.nextDayLabel = relativeDay
+            if !calendar.isDate(agenda.day, inSameDayAs: date) { result.nextDayLabel = relativeDay }
         case .overview:
             if result.isBrowsing {
                 result.heading = name

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../config/storeEdition.cjs';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -44,6 +45,7 @@ import SettingsGroup from "../../../components/ui/SettingsKit/SettingsGroup";
 import SettingsRow from "../../../components/ui/SettingsKit/SettingsRow";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
+import { useTaskScheduleFilter } from "../../../context/TaskScheduleFilterContext";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import { useBottomSheetPresentation } from "../../../context/BottomSheetPresentationContext";
 import { useAccountAccess } from "../../Settings/AccountAccessContext";
@@ -65,8 +67,8 @@ import {
   deleteLocalAttachmentCaches,
   normalizeAttachmentDraftList,
   normalizeAttachmentLibrary,
-  resolveAttachmentList,
 } from "../../../services/attachmentService";
+import { getAttachmentDraftError } from "../../../utils/scheduleAttachments";
 import {
   areLessonRefsSame,
   buildScheduleGroupedLessonCatalogue,
@@ -481,7 +483,7 @@ function LessonOccurrenceScreen({
     const ref = createLessonRefFromOccurrence(schedule, occurrence);
     if (!ref) return null;
 
-    const selected = areLessonRefsSame(selectedLessonRef, ref);
+    const selected = areLessonRefsSame(selectedLessonRef, ref, schedule);
     const timeLabel = clock.range(occurrence.timeInfo?.start, occurrence.timeInfo?.end);
     const lessonNumber = Number.isInteger(occurrence.lessonIndex) ? occurrence.lessonIndex + 1 : null;
     const roomLabel = [
@@ -678,7 +680,8 @@ export default function TaskEditor({
   const { default: TaskDetailsEditor, TaskChecklist, TaskReminders } = require("./TaskDetailsEditor");
   const clock = useTimeFormat();
   const frozenTime = usePlannerClock();
-  const { setGlobalDraft } = useScheduleActions();
+  const { setGlobalDraft, getDraftData } = useScheduleActions();
+  const taskFilter = useTaskScheduleFilter();
   const dialog = useAppDialog();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -753,6 +756,8 @@ export default function TaskEditor({
     return initialRef?.lessonIndex !== undefined && initialRef?.lessonIndex !== null;
   });
   const [localLinks, setLocalLinks] = useState(() => deepCloneArray(targetSchedule?.links));
+  const originalLinks = useRef(localLinks);
+  const originalTask = useRef(task);
   const [editingLink, setEditingLink] = useState(null);
   const [pickerSelection, setPickerSelection] = useState(null);
   const [linkDirty, setLinkDirty] = useState(false);
@@ -763,7 +768,6 @@ export default function TaskEditor({
   const [lessonDateFilter, setLessonDateFilter] = useState(null);
   const [lessonCalendarVisible, setLessonCalendarVisible] = useState(false);
   const [lessonCalendarPurpose, setLessonCalendarPurpose] = useState(null);
-  const [removedStoredAttachments, setRemovedStoredAttachments] = useState([]);
   const [attachmentUploadState, setAttachmentUploadState] = useState({ uploading: false });
   const draftSnapshot = JSON.stringify([targetScheduleId, selectedSubjectId, text, selectedLinks, attachments, selectedLessonRef, localLinks, details]);
   const initialDraft = useRef(draftSnapshot);
@@ -793,6 +797,15 @@ export default function TaskEditor({
     [sourceSchedule?.id, task?.id, task?.lessonRef, task?.links, task?.attachments, task?.subjectId, task?.text]
   );
   const previousEditorSessionKeyRef = useRef(editorSessionKey);
+  const editorAction = useRef(0);
+  const pendingSave = useRef(null);
+  useEffect(() => {
+    if (visible) leaveConfirmed.current = false;
+    return () => {
+      editorAction.current += 1;
+      pendingSave.current = null;
+    };
+  }, [editorSessionKey, user?.uid, visible]);
   useEffect(() => {
     if (!panel) return;
     setIsMinimized(false);
@@ -820,6 +833,11 @@ export default function TaskEditor({
   };
 
   useEffect(() => {
+    // A floating panel can reopen the same task before its exit animation unmounts it.
+    if (!visible && panel && panelMode === "floating" && leaveConfirmed.current) {
+      previousEditorSessionKeyRef.current = null;
+      return;
+    }
     if (previousEditorSessionKeyRef.current === editorSessionKey) return;
     previousEditorSessionKeyRef.current = editorSessionKey;
 
@@ -835,7 +853,7 @@ export default function TaskEditor({
       || buildDateOnlyLessonRef(nextSchedule?.id, new Date(plannerNow()), nextSubjectId);
     initialDraft.current = JSON.stringify([nextSchedule?.id || null, nextSubjectId, task?.text || '',
       sanitizeIdArray(task?.links), normalizeAttachmentDraftList(task?.attachments), nextLessonRef, deepCloneArray(nextSchedule?.links), taskDetails(task)]);
-    leaveConfirmed.current = false;
+    originalTask.current = task;
     restoreScroll.current = false;
     scrollOffset.current = 0;
 
@@ -852,7 +870,8 @@ export default function TaskEditor({
       && normalizedTaskLessonRef?.lessonIndex !== undefined
       && normalizedTaskLessonRef?.lessonIndex !== null,
     );
-    setLocalLinks(deepCloneArray(nextSchedule?.links));
+    originalLinks.current = deepCloneArray(nextSchedule?.links);
+    setLocalLinks(originalLinks.current);
     setEditingLink(null);
     setPickerSelection(null);
     setLinkDirty(false);
@@ -863,13 +882,12 @@ export default function TaskEditor({
     setLessonDateFilter(null);
     setLessonCalendarVisible(false);
     setLessonCalendarPurpose(null);
-    setRemovedStoredAttachments([]);
     setAttachmentUploadState({ uploading: false });
 
     if (isMinimized) {
       handleExpand(false);
     }
-  }, [allSchedules, editorSessionKey, isMinimized, schedule, scheduleById, sourceSchedule, task]);
+  }, [allSchedules, editorSessionKey, isMinimized, panel, panelMode, schedule, scheduleById, sourceSchedule, task, visible]);
 
   useEffect(() => {
     if (!targetSchedule?.id || selectedLessonRef) return;
@@ -1053,27 +1071,16 @@ export default function TaskEditor({
   };
 
   const handleAttachmentsChange = (nextAttachments) => {
+    editorAction.current += 1;
     setAttachments(normalizeAttachmentDraftList(nextAttachments));
   };
 
-  const handleRemoveStoredAttachment = (attachment) => {
-    if (attachment?.fileId || attachment?.libraryId) return;
-    if (!attachment?.storagePath) return;
-    setRemovedStoredAttachments((prev) => (
-      prev.some((item) => item.storagePath === attachment.storagePath)
-        ? prev
-        : [...prev, attachment]
-    ));
-  };
-
-  const handleFileLibraryChange = (nextFiles) => {
-    setGlobalDraft((prev) => ({
-      ...prev,
-      fileLibrary: normalizeAttachmentLibrary(nextFiles),
-    }));
-  };
+  const handleFileLibraryChange = update => setGlobalDraft(prev => ({
+    ...prev, fileLibrary: update(prev.fileLibrary || []),
+  }));
 
   const handleSave = async (closeAfterSave = true) => {
+    if (!visible || pendingSave.current !== null || leaveConfirmed.current) return false;
     const trimmedText = text.trim().slice(0, 10000);
     if (!trimmedText) return;
 
@@ -1082,25 +1089,19 @@ export default function TaskEditor({
     const lessonRef = normalizeLessonRef(activeLessonRef, targetSchedule.id)
       || buildDateOnlyLessonRef(targetSchedule.id, new Date(plannerNow()), resolvedSubjectId);
 
-    const draftAttachments = normalizeAttachmentDraftList(attachments);
-    const resolvedDraftAttachments = resolveAttachmentList(draftAttachments, fileLibrary);
-    const hasPendingAttachments = resolvedDraftAttachments.some((attachment) => (
-      !attachment?.fileId
-      && !attachment?.storagePath
-    ));
-
-    if (attachmentUploadState.uploading || hasPendingAttachments) {
+    const persistedAttachments = normalizeAttachmentDraftList(attachments);
+    const attachmentError = getAttachmentDraftError(persistedAttachments, originalTask.current?.attachments, getDraftData()?.global?.fileLibrary);
+    if (attachmentUploadState.uploading || attachmentError) {
       triggerHaptic("error");
       setAttachmentUploadState({
         uploading: false,
         attachmentId: null,
         progress: 0,
-        error: t("attachments.errors.upload_incomplete", lang),
+        error: t(attachmentError === "library_changed" ? "attachments.errors.library_changed" : "attachments.errors.upload_incomplete", lang),
       });
       return;
     }
 
-    const persistedAttachments = normalizeAttachmentDraftList(draftAttachments);
     const nextTask = {
       ...(task || {}),
       ...savedTaskDetails(details, isPremium, task),
@@ -1116,21 +1117,45 @@ export default function TaskEditor({
     };
     if (persistedAttachments.length === 0) delete nextTask.attachments;
 
-    const saved = onSave?.({
-      scheduleId: targetSchedule.id,
-      task: nextTask,
-      links: localLinks,
-    });
+    const removed = normalizeAttachmentDraftList(task?.attachments).filter(attachment => (
+      !attachment.fileId && !attachment.libraryId && (attachment.storagePath || attachment.storageMode === "local")
+      && !persistedAttachments.includes(attachment)
+    ));
+    const action = ++editorAction.current;
+    pendingSave.current = action;
+    let saved;
+    let errorKey = "tasks.errors.save_failed";
+    try {
+      const result = onSave?.({
+        scheduleId: targetSchedule.id,
+        task: nextTask,
+        originalTask: originalTask.current,
+        links: localLinks,
+        originalLinks: originalLinks.current,
+        ...(removed.length > 0 && { returnData: true }),
+      });
+      saved = typeof result?.then === "function" ? await result : result;
+    } catch (error) {
+      if (error?.message === "task_changed") errorKey = "tasks.errors.changed";
+      saved = false;
+    } finally {
+      if (pendingSave.current === action) pendingSave.current = null;
+    }
+    if (action !== editorAction.current) return false;
     if (saved === false) {
-      dialog.alert({ title: t("common.error", lang), message: t("tasks.errors.save_failed", lang) });
+      dialog.alert({ title: t("common.error", lang), message: t(errorKey, lang) });
       return;
     }
     leaveConfirmed.current = true;
 
-    if (removedStoredAttachments.length > 0) {
-      deleteLocalAttachmentCaches(removedStoredAttachments).catch(() => {});
+    if (!isEditing && targetSchedule.liveCode && taskFilter && !taskFilter.selectedIds.includes(targetSchedule.id)) {
+      taskFilter.setSelectedIds([...taskFilter.selectedIds, targetSchedule.id]);
     }
-    setRemovedStoredAttachments([]);
+    if (removed.length && saved?.schedules) {
+      deleteLocalAttachmentCaches(removed, {
+        schedules: saved.schedules, fileLibrary: saved.global?.fileLibrary,
+      }).catch(() => {});
+    }
     setAttachmentUploadState({ uploading: false });
 
     triggerHaptic("success");
@@ -1139,11 +1164,13 @@ export default function TaskEditor({
   };
 
   leaveGuard.current = async () => {
+    if (pendingSave.current !== null) return false;
     if (leaveConfirmed.current || (!hasUnsavedChanges && !attachmentUploadState.uploading)) return true;
     if (attachmentUploadState.uploading) {
       dialog.alert({ title: t('attachments.uploading', lang), message: t('attachments.errors.upload_incomplete', lang) });
       return false;
     }
+    const version = editorAction.current;
     const action = await dialog.choose({
       title: t('common.unsaved_prompt', lang),
       message: t('common.discard_desc', lang),
@@ -1153,8 +1180,10 @@ export default function TaskEditor({
       ],
       cancelLabel: t('common.cancel', lang),
     });
+    if (version !== editorAction.current) return false;
     if (action === 'save') return (await handleSave(false)) === true;
     if (action !== 'discard') return false;
+    editorAction.current += 1;
     leaveConfirmed.current = true;
     return true;
   };
@@ -1169,13 +1198,17 @@ export default function TaskEditor({
   };
 
   const handleDelete = async () => {
+    const version = editorAction.current;
     const confirmed = await dialog.confirm({
       title: t("common.warning", lang),
       message: t("tasks.editor.delete_confirm", lang),
       confirmLabel: t("common.delete", lang),
       destructive: true,
     });
-    if (confirmed) deleteTask();
+    if (confirmed && version === editorAction.current) {
+      editorAction.current += 1;
+      deleteTask();
+    }
   };
 
   const handleSaveLink = (updatedLink) => {
@@ -1205,7 +1238,8 @@ export default function TaskEditor({
 
   const mergeDraftLinks = (nextSchedule, linkIds, scheduleChanged) => {
     if (scheduleChanged) {
-      setLocalLinks(deepCloneArray(nextSchedule?.links));
+      originalLinks.current = deepCloneArray(nextSchedule?.links);
+      setLocalLinks(originalLinks.current);
       setSelectedLinks(sanitizeIdArray(linkIds));
       return;
     }
@@ -1577,7 +1611,10 @@ export default function TaskEditor({
     >
       <View style={styles.formColumns}>
         <View style={styles.formColumn}>
-          <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}>
+          <SettingsGroup themeColors={themeColors} title={t("tasks.editor.task_text", lang)}
+            headerRight={!!targetSchedule.liveCode && <Text style={[styles.lessonLinkStatus, { color: themeColors.accentTextColor }]}>
+              {t("tasks.live_own_task", lang)}
+            </Text>}>
             <View dataSet={{ planitField: "true" }} style={[styles.textAreaWrap, { backgroundColor: themeColors.backgroundColor2 }]}>
               <TextInput
                 ref={textRef}
@@ -1618,7 +1655,7 @@ export default function TaskEditor({
 
           <TaskChecklist subtasks={details.subtasks} themeColors={themeColors} lang={lang}
             onChange={subtasks => setDetails({ ...details, subtasks })} />
-          <TaskReminders isPremium={isPremium} lessonRef={activeLessonRef} offsets={details.reminderMinutes}
+          <TaskReminders isPremium={isPremium} lessonRef={activeLessonRef} offsets={orbitEnabled ? details.reminderMinutes : details.reminderMinutes?.slice(0, 1)}
             themeColors={themeColors} lang={lang}
             onChange={reminderMinutes => setDetails({ ...details, reminderMinutes })} />
         </View>
@@ -1631,7 +1668,6 @@ export default function TaskEditor({
             <AttachmentManager
               attachments={attachments}
               onChange={handleAttachmentsChange}
-              onRemoveStoredAttachment={handleRemoveStoredAttachment}
               onUploadStateChange={setAttachmentUploadState}
               fileLibrary={fileLibrary}
               onFileLibraryChange={handleFileLibraryChange}

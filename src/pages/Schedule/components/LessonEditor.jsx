@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import {
   View,
   Text,
@@ -11,9 +11,11 @@ import {
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CaretLeft, PencilSimple } from "phosphor-react-native";
+import { canEditLiveSchedule } from "../../../../functions/src/livePermissions.cjs";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
 import { useScheduleActions, useScheduleData } from "../../../context/ScheduleProvider";
 import { useDaySchedule } from "../../../context/DayScheduleProvider";
+import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigation";
 import { useAppDialog } from "../../../context/AppDialogContext";
 import themes from "../../../config/themes";
 import { BAR_HEIGHT, getFittedSheetSnapPoints, getSafeBottomPadding, SHEET_HANDLE_HEIGHT } from "../../../config/layoutMetrics";
@@ -56,8 +58,8 @@ import {
   deleteLocalAttachmentCaches,
   normalizeAttachmentDraftList,
   normalizeAttachmentLibrary,
-  resolveAttachmentList,
 } from "../../../services/attachmentService";
+import { getAttachmentDraftError } from "../../../utils/scheduleAttachments";
 import {
   addMinutes,
   appendScheduleSlot,
@@ -66,8 +68,13 @@ import {
   createScheduleTimingDraft,
   extendScheduleSlots,
   findScheduleTimingConflict,
+  formatLocalDateKey,
+  formatScheduleConflictDay,
+  getScheduleDateLessons,
+  getScheduleDayLessons,
   materializeScheduleLessons,
   getDurationMinutes,
+  MAX_CONCURRENT_LESSONS,
   normalizeScheduleRepeat,
   normalizeScheduleTiming,
   parseTimeToMinutes,
@@ -75,6 +82,8 @@ import {
 import { removeScheduleEntity } from "../../../utils/scheduleDeletion";
 import { getNextSubjectColor, getSubjectColorPatch } from "../../../utils/scheduleColors";
 import { hasScheduleDataChanged } from "../../../utils/scheduleDataFingerprint";
+import { getLiveEditErrorKey } from "../../../utils/liveScheduleData";
+import { haveLessonsChanged, isLessonDraftCurrent, LESSON_EDIT_COLLECTIONS } from "../../../utils/scheduleLessonMove";
 import {
   applyLessonEdit,
   getLessonRecurrenceSelection,
@@ -97,6 +106,36 @@ const SCOPE_FIELDS = {
   people: ['teachers', 'teacher'], type: ['type'], location: ['building', 'room'],
   materials: ['links'], attachments: ['attachments'],
 };
+
+const LIVE_DETAILS = [...SCOPE_FIELDS.people, ...SCOPE_FIELDS.type, ...SCOPE_FIELDS.location, 'color', 'gradient'];
+const LIVE_LESSON_FIELDS = [...LIVE_DETAILS, 'timeMode', 'startTime', 'endTime', 'slotNumber'];
+
+function liveEditBlock(source, current) {
+  if (!source) return null;
+  if (current?.id !== source.id || current.liveCode !== source.liveCode || !current.version
+    || current.sourceVersion !== source.sourceVersion) return 'schedule.live_edit.stale_version';
+  if (['addClass', 'updateClass', 'changeTime', 'deleteClass'].some(permission =>
+    canEditLiveSchedule(source, permission) && !canEditLiveSchedule(current, permission))) {
+    return 'schedule.live_edit.access_changed';
+  }
+  return null;
+}
+
+function changedLiveCatalog(original, edited) {
+  if (original === edited) return {};
+  const { projectLiveSchedule } = require('../../../utils/scheduleValidation');
+  const projected = projectLiveSchedule(edited, 'preview', false);
+  const catalog = {};
+  for (const collection of ['subjects', 'teachers', 'gradients']) {
+    const baseline = new Map(original[collection].map(item => [item.id, item]));
+    const changes = edited[collection].filter(item => hasScheduleDataChanged(baseline.get(item.id), item));
+    if (!changes.length) continue;
+    const items = new Map(projected[collection].map(item => [item.id, item]));
+    if (changes.some(item => !items.has(item.id))) throw new Error('limit_reached');
+    catalog[collection] = changes.map(item => items.get(item.id));
+  }
+  return catalog;
+}
 
 const getInitialScopes = (data, existingSubject) => Object.fromEntries(
   Object.entries(SCOPE_FIELDS).map(([group, fields]) => [
@@ -135,10 +174,12 @@ const getInitialEditorRoute = (initialEditTarget, dataSource, subjectId) => {
   };
 };
 
-export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete, onPlaced, minimizedInTabBar = false }) {
+export default function LessonEditor({ lesson, initialEditTarget = null, onClose, onDelete, onPlaced, onSaved,
+  liveSchedule, onLiveSave, minimizedInTabBar = false }) {
   const clock = useTimeFormat();
-  const { global, schedule, lang, user } = useScheduleData();
-  const { setGlobalDraft, setScheduleDraft } = useScheduleActions();
+  const { global, schedule: currentSchedule, lang, user } = useScheduleData();
+  const schedule = liveSchedule || currentSchedule;
+  const { setGlobalDraft, setScheduleDraft, getDraftData } = useScheduleActions();
   const { getDayIndex, calculateCurrentWeek, currentDate } = useDaySchedule();
   const dialog = useAppDialog();
   const navigation = useNavigation();
@@ -155,42 +196,65 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const iosSheet = Platform.OS === 'ios' && !dialogLayout;
   const isEditing = Number.isInteger(lesson?.index);
   const editorTitle = t(isEditing ? 'schedule.lesson_editor.edit' : 'schedule.lesson_editor.new_lesson', lang);
-
+  const live = !!liveSchedule;
+  const canAddClass = !live || canEditLiveSchedule(schedule, 'addClass');
+  const canEditCatalog = !live || canEditLiveSchedule(schedule, 'updateClass');
+  const canEditTiming = !live || canEditLiveSchedule(schedule, 'changeTime');
+  const canDeleteClass = !live || canEditLiveSchedule(schedule, 'deleteClass');
+  const canEditDetails = isEditing ? canEditCatalog : canAddClass;
+  const canEditTime = isEditing ? canEditTiming : canAddClass;
+  const livePending = useRef(false);
+  const [savingLive, setSavingLive] = useState(false);
+  const [liveFailure, setLiveFailure] = useState(null);
+  const liveBlocked = liveFailure || liveEditBlock(liveSchedule, currentSchedule);
+  const liveSaveLabel = live ? t(isEditing ? 'schedule.live_edit.save' : 'schedule.live_edit.add', lang) : undefined;
+  const [newLessonDay, setNewLessonDay] = useState(() => getCalendarDayNumber(currentDate));
+  const placementDate = isEditing ? currentDate : dateFromCalendarDayNumber(newLessonDay);
+  const dayIndex = getDayIndex(placementDate);
+  const currentWeekNumber = calculateCurrentWeek(placementDate);
+  const dateLessons = live && getScheduleDateLessons(schedule, placementDate);
+  const canEditSlots = canEditTiming && !dateLessons;
   const dataSource = schedule;
   // A new class asked for in a spare slot below the last one brings that slot along, as a class dropped there does.
   const initialTimingDraft = () => {
     const wanted = lesson?.slotNumber;
-    if (isEditing || !Number.isInteger(wanted) || !Array.isArray(schedule?.slotDurations) || wanted <= schedule.slotDurations.length) return null;
+    if (!canEditSlots || isEditing || !Number.isInteger(wanted) || !Array.isArray(schedule?.slotDurations) || wanted <= schedule.slotDurations.length) return null;
     const extended = extendScheduleSlots(schedule, wanted);
     if (extended.slotDurations.length !== wanted) return null;
     return { ...createScheduleTimingDraft(extended), slotDurations: extended.slotDurations, breaks: extended.breaks };
   };
   const [timingDraft, setTimingDraft] = useState(initialTimingDraft);
-  const timingSchedule = useMemo(() => timingDraft ? { ...normalizeScheduleTiming(schedule), ...timingDraft } : schedule, [schedule, timingDraft]);
+  const timingSchedule = useMemo(() => {
+    if (!dateLessons) return timingDraft ? { ...normalizeScheduleTiming(schedule), ...timingDraft } : schedule;
+    // Preview conflicts on the one-time day, independently of the recurring classes it replaces.
+    const grid = [...schedule.schedule];
+    grid[dayIndex] = { [`week${currentWeekNumber}`]: dateLessons };
+    return { ...schedule, schedule: grid };
+  }, [schedule, timingDraft, dateLessons, dayIndex, currentWeekNumber]);
 
   const [localData, setLocalData] = useState(() => ({
     subjects: deepClone(dataSource?.subjects),
     teachers: deepClone(dataSource?.teachers),
-    links: deepClone(dataSource?.links),
+    links: live ? [] : deepClone(dataSource?.links),
     gradients: deepClone(dataSource?.gradients),
   }));
 
   const getCleanInstanceData = (data) => {
     if (!data || typeof data !== 'object') return {};
+    if (live) return Object.fromEntries(Object.entries(data).filter(([key]) => LIVE_LESSON_FIELDS.includes(key)));
     const { subjectId, recurrence, ...rest } = data;
     return rest;
   };
 
   const [selectedSubjectId, setSelectedSubjectId] = useState(lesson?.subjectId || null);
   // A new class keeps its own day: it follows the shown day until a day is chosen here.
-  const [newLessonDate, setNewLessonDate] = useState(currentDate);
-  const placementDate = isEditing ? currentDate : newLessonDate;
   const dayChosenRef = useRef(false);
   const timingChosenRef = useRef(false);
   // A class asked for beside another one takes that time as it is, but only on the day it was asked for.
   const besideRef = useRef(!isEditing && !!lesson?.beside);
   const initialTimingData = (date = placementDate) => {
-    const day = dataSource?.schedule?.[getDayIndex(date)]?.[`week${calculateCurrentWeek(date)}`] || [];
+    const day = live ? getScheduleDayLessons(schedule, date)
+      : dataSource?.schedule?.[getDayIndex(date)]?.[`week${calculateCurrentWeek(date)}`] || [];
     if (Number.isInteger(lesson?.index)) {
       const resolved = materializeScheduleLessons(dataSource, day)[lesson.index];
       if (resolved) return getCleanInstanceData(resolved);
@@ -202,6 +266,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const customTime = lesson?.customTime;
     if (customTime) return { timeMode: "custom", startTime: customTime.start, endTime: customTime.end };
     const requested = slots.find((slot) => slot.number === lesson?.slotNumber);
+    if (!requested && !canEditSlots && lesson?.slotNumber > slots.length) {
+      const extended = extendScheduleSlots(schedule, lesson.slotNumber);
+      const extra = buildScheduleSlots(extended.start_time, extended.duration, extended.breaks, extended.slotDurations)
+        .find(slot => slot.number === lesson.slotNumber);
+      if (extra) return { timeMode: 'custom', startTime: extra.start, endTime: extra.end };
+    }
     const available = requested && (besideRef.current || isFree(requested)) ? requested : slots.find(isFree);
     return available ? { timeMode: "slot", slotNumber: available.number } : { timeMode: "slot" };
   };
@@ -222,10 +292,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const [slotConflict, setSlotConflict] = useState(null);
   const [conflictResolutions, setConflictResolutions] = useState({});
 
-  const dayIndex = getDayIndex(placementDate);
-  const currentWeekNumber = calculateCurrentWeek(placementDate);
   const resolveInitialRecurrence = () => (
-    isEditing ? getLessonSeriesContext(dataSource, dayIndex, currentWeekNumber, lesson.index).selection
+    dateLessons ? { mode: 'selected', weeks: [currentWeekNumber] }
+      : isEditing ? getLessonSeriesContext(dataSource, dayIndex, currentWeekNumber, lesson.index).selection
       : getLessonRecurrenceSelection(dataSource, dayIndex, currentWeekNumber, lesson)
   );
   const [recurrenceSelection, setRecurrenceSelection] = useState(resolveInitialRecurrence);
@@ -233,15 +302,16 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const [editScope, setEditScope] = useState('week');
   const editId = useRef(generateLocalId()).current;
   // An edited class asks which cycle weeks to change only when it is saved.
-  const recurrenceSummary = isEditing ? null
+  const recurrenceSummary = dateLessons ? t('schedule.live_edit.once', lang) : isEditing ? null
     : recurrenceSelection.mode === 'all'
     ? t('schedule.lesson_editor.repeat_every_week', lang)
     : t('schedule.lesson_editor.repeat_selected_weeks_value', lang, { weeks: recurrenceSelection.weeks.join(', ') });
   const placementDay = useMemo(
     () => placementDate.toLocaleDateString(t('locale', lang), { weekday: 'long', day: 'numeric', month: 'long' }),
-    [lang, placementDate],
+    [lang, isEditing ? currentDate : newLessonDay],
   );
-  const placementLabel = isEditing ? `${placementDay} · ${t('common.week', lang, { week: currentWeekNumber })}` : placementDay;
+  const placementLabel = dateLessons ? `${placementDay} · ${recurrenceSummary}`
+    : isEditing ? `${placementDay} · ${t('common.week', lang, { week: currentWeekNumber })}` : placementDay;
 
   const placementOptions = useMemo(() => ({
     dayIndex, weekNumber: currentWeekNumber,
@@ -262,8 +332,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   }, [timingSchedule, placementOptions]);
   const getSlotConflict = (slotNumber, result = getSlotPreview(slotNumber)) => {
     // Only a class that already has a place can trade it, and only for one slot.
-    const canSwap = result.canSwap && isEditing && (!multipleSlots || selectedSlotNumbers.every(number => number === slotNumber));
-    return { ...result, canSwap, slotNumber, signature: JSON.stringify([slotNumber, recurrenceSelection, result.conflicts]) };
+    const canSwap = canEditTime && result.canSwap && isEditing && (!multipleSlots || selectedSlotNumbers.every(number => number === slotNumber));
+    return { ...result, canSwap, canReplace: canDeleteClass, slotNumber, signature: JSON.stringify([slotNumber, recurrenceSelection, result.conflicts, result.timeFull]) };
   };
   const timeSlots = useMemo(() => buildScheduleSlots(
     timingSchedule?.start_time || "08:30", Number(timingSchedule?.duration) || 45, timingSchedule?.breaks || [], timingSchedule?.slotDurations,
@@ -376,8 +446,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const placeNewLesson = (date, chosen) => {
     if (chosen) dayChosenRef.current = true;
     besideRef.current = false;
-    setNewLessonDate(date);
-    const recurrence = getLessonRecurrenceSelection(dataSource, getDayIndex(date), calculateCurrentWeek(date), lesson);
+    setNewLessonDay(getCalendarDayNumber(date));
+    const oneTime = live && getScheduleDateLessons(schedule, date);
+    const recurrence = oneTime ? { mode: 'selected', weeks: [calculateCurrentWeek(date)] }
+      : getLessonRecurrenceSelection(dataSource, getDayIndex(date), calculateCurrentWeek(date), lesson);
+    if (oneTime) setTimingDraft(null);
     setRecurrenceSelection(recurrence);
     setInitialRecurrenceSelection(recurrence);
     setSlotConflict(null);
@@ -401,13 +474,13 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     }
   };
   useEffect(() => {
-    if (isEditing || dayChosenRef.current || newLessonDate.toDateString() === currentDate.toDateString()) return;
+    if (isEditing || dayChosenRef.current || newLessonDay === getCalendarDayNumber(currentDate)) return;
     placeNewLesson(currentDate, false);
   }, [currentDate]);
 
   const initialEditorRouteRef = useRef(null);
   if (!initialEditorRouteRef.current) {
-    initialEditorRouteRef.current = getInitialEditorRoute(initialEditTarget, dataSource, lesson?.subjectId);
+    initialEditorRouteRef.current = getInitialEditorRoute(canEditDetails ? initialEditTarget : null, dataSource, lesson?.subjectId);
   }
   const didSyncInitialRouteRef = useRef(false);
 
@@ -443,6 +516,12 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
   const sheetRef = useRef(null);
   const initialDraft = useRef(null);
+  const editSource = useRef(null);
+  const liveReady = useRef(false);
+  useLayoutEffect(() => {
+    liveReady.current = !liveBlocked;
+    return () => { liveReady.current = false; };
+  }, [liveBlocked]);
   const [formDirty, setFormDirty] = useState(false);
   const [changesAlerts, setChangesAlerts] = useState(0);
   const hasDraftChanges = useMemo(() => [
@@ -450,7 +529,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     [5, timingDraft], [6, selectedSlotNumbers],
   ].some(([index, value]) => initialDraft.current && hasScheduleDataChanged(initialDraft.current[index], value)),
   [selectedSubjectId, instanceData, recurrenceSelection, localData, timingDraft, selectedSlotNumbers]);
-  const hasUnsavedChanges = hasDraftChanges || formDirty || attachmentUploadState.uploading;
+  const hasUnsavedChanges = !liveBlocked && (hasDraftChanges || formDirty || attachmentUploadState.uploading);
   const warnUnsavedChanges = useCallback(() => setChangesAlerts(count => count + 1), []);
   usePreventRemove(hasUnsavedChanges, ({ data }) => requestClose(data.action));
 
@@ -493,6 +572,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   useEffect(() => {
+    editSource.current = { schedule };
     const initialInstanceData = didSyncInitialRouteRef.current ? initialTimingData() : swapTiming;
     const nextRecurrence = resolveInitialRecurrence();
     setInitialRecurrenceSelection(nextRecurrence);
@@ -502,7 +582,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const nextLocalData = {
         subjects: deepClone(dataSource?.subjects),
         teachers: deepClone(dataSource?.teachers),
-        links: deepClone(dataSource?.links),
+        links: live ? [] : deepClone(dataSource?.links),
         gradients: deepClone(dataSource?.gradients),
     };
     const nextTimingDraft = didSyncInitialRouteRef.current ? initialTimingDraft() : timingDraft;
@@ -511,7 +591,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     initialDraft.current = [lesson?.subjectId || null, initialInstanceData, nextScopes, nextRecurrence, nextLocalData, nextTimingDraft, initialSlots];
 
     const nextRoute = didSyncInitialRouteRef.current
-      ? getInitialEditorRoute(initialEditTarget, dataSource, lesson?.subjectId)
+      ? getInitialEditorRoute(canEditDetails ? initialEditTarget : null, dataSource, lesson?.subjectId)
       : initialEditorRouteRef.current;
     didSyncInitialRouteRef.current = true;
     restoreDraft(initialDraft.current, nextRoute);
@@ -519,6 +599,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     if (isMinimized) {
       handleExpand(false);
     }
+    return () => { editSource.current = null; };
   }, [initialEditTarget, lesson]);
 
   const handleExpand = (withHaptic = true) => {
@@ -531,13 +612,14 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   };
 
   const requestClose = async (navigationAction) => {
+    if (livePending.current) return;
     if (attachmentUploadState.uploading) return warnUnsavedChanges();
     if (hasUnsavedChanges) {
       const action = await dialog.choose({
         title: t('common.unsaved_prompt', lang),
         message: t('common.discard_desc', lang),
         options: [
-          ...(!formDirty && selectedSubjectId ? [{ label: t('common.save', lang), value: 'save', primary: true }] : []),
+          ...(!formDirty && selectedSubjectId ? [{ label: liveSaveLabel || t('common.save', lang), value: 'save', primary: true }] : []),
           { label: t('common.discard', lang), value: 'discard', destructive: true },
         ],
         cancelLabel: t('common.cancel', lang),
@@ -558,7 +640,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     const [subjectId, , , , entities] = initialDraft.current;
     if (!isEditing) {
       dayChosenRef.current = false;
-      setNewLessonDate(currentDate);
+      setNewLessonDay(getCalendarDayNumber(currentDate));
     }
     timingChosenRef.current = false;
     restoreDraft(initialDraft.current, getInitialEditorRoute(null, entities, subjectId));
@@ -700,7 +782,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     && (timeMode === 'slot' ? swapTiming.slotNumber === slotNumber : swapTiming.startTime === startTime && swapTiming.endTime === endTime);
 
   const handleSave = async () => {
-    if (slotConflict) return;
+    if (slotConflict || livePending.current || liveBlocked) return;
+    const source = editSource.current;
     const { slotNumber: _slotNumber, ...ownTimeData } = instanceData;
     const lessonData = instanceData.timeMode === "slot" && oneClass && slotRun
       ? { ...ownTimeData, timeMode: 'custom', startTime: slotRun.start, endTime: slotRun.end } : instanceData;
@@ -738,7 +821,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       if (!scope) return false;
       setEditScope(scope);
     }
-    const conflictActions = Object.fromEntries(Object.entries(conflictResolutions).map(([number, resolution]) => [number, resolution.action]));
+    const conflictActions = Object.fromEntries(Object.entries(conflictResolutions)
+      .filter(([number]) => selectedSlotNumbers.includes(Number(number)))
+      .map(([number, resolution]) => [number, resolution.action]));
     const editOptions = { ...placementOptions, editScope: isEditing ? scope : undefined };
     if (lessonData.timeMode === 'slot') {
       for (const slotNumber of selectedSlotNumbers) {
@@ -747,7 +832,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         }));
         const resolution = conflictResolutions[slotNumber];
         if (!conflict.conflicts.length || (resolution?.signature === conflict.signature && (resolution.action !== 'swap' || conflict.canSwap))) continue;
-        if (isAgreedTime({ timeMode: 'slot', slotNumber })) {
+        if (!conflict.timeFull && isAgreedTime({ timeMode: 'slot', slotNumber })) {
           conflictActions[slotNumber] = 'overlap';
           continue;
         }
@@ -759,6 +844,11 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     let conflictAction;
     if (lessonData.timeMode === 'custom') {
       const preview = applyLessonEdit(timingSchedule, { ...editOptions, lesson: lessonData, preview: true });
+      if (preview.timeFull) {
+        dialog.alert({ title: t('schedule.scope.time_full_title', lang),
+          message: t('schedule.scope.time_full', lang, { count: MAX_CONCURRENT_LESSONS }) });
+        return;
+      }
       if (preview.conflicts.length) {
         const subjects = [...new Set(preview.conflicts.map((item) => getLabel('subject', item.lesson.subjectId)))].filter(Boolean).join(', ');
         if (!isAgreedTime(lessonData) && !await dialog.confirm({
@@ -778,35 +868,102 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
       });
       const conflict = findScheduleTimingConflict(schedule, candidate, (item) => placedSeriesIds.has(getLessonSeriesId(item)));
       if (conflict) {
-        const day = new Date(2024, 0, 1 + conflict.dayIndex).toLocaleDateString(lang, { weekday: 'long' });
+        const day = formatScheduleConflictDay(conflict, lang);
         dialog.alert({ title: t('schedule.main_screen.time', lang), message: t('settings.schedule_editor.timing.conflict', lang, { ...conflict, day, start: clock.time(conflict.start), end: clock.time(conflict.end) }) });
         return;
       }
     }
-    const draftAttachments = normalizeAttachmentDraftList(effectiveAttachmentRefs);
-    const resolvedDraftAttachments = resolveAttachmentList(draftAttachments, fileLibrary);
-    const hasPendingAttachments = resolvedDraftAttachments.some((attachment) => (
-      !attachment?.fileId
-      && !attachment?.storagePath
-    ));
+    if (!source || editSource.current !== source) return false;
+    const lessonObject = { ...lessonData };
+    if (selectedSubjectId) {
+      lessonObject.subjectId = selectedSubjectId;
+      delete lessonObject.subjectDeleted;
+    } else {
+      delete lessonObject.subjectId;
+      lessonObject.subjectDeleted = true;
+    }
+    for (const key of Object.keys(lessonObject)) {
+      if (lessonObject[key] == null) delete lessonObject[key];
+    }
+    delete lessonObject.defaultStartTime;
+    delete lessonObject.defaultEndTime;
+    if (lessonObject.timeMode === "slot") {
+      delete lessonObject.startTime;
+      delete lessonObject.endTime;
+    } else {
+      delete lessonObject.slotNumber;
+    }
+    const unchangedFields = isEditing && selectedSubjectId === initialDraft.current[0]
+      ? (live ? LIVE_DETAILS : Object.values(SCOPE_FIELDS).flat())
+        .filter(field => !hasScheduleDataChanged(lessonData[field], initialDraft.current[1][field]))
+      : [];
 
-    if (attachmentUploadState.uploading || hasPendingAttachments) {
+    if (live) {
+      if (!liveReady.current || livePending.current || !selectedSubjectId) return false;
+      livePending.current = true;
+      setSavingLive(true);
+      try {
+        const edit = {};
+        if (!isEditing || lessonChanged) {
+          edit.lesson = lessonObject;
+          edit.selection = { mode: recurrenceSelection.mode, weeks: recurrenceSelection.weeks };
+          if (isEditing) edit.editScope = scope;
+          if (unchangedFields.length) edit.unchangedFields = unchangedFields;
+          if (lessonObject.timeMode === 'slot') {
+            edit.slotNumbers = selectedSlotNumbers;
+            if (Object.keys(conflictActions).length) edit.conflictActions = conflictActions;
+          } else if (conflictAction) edit.conflictAction = conflictAction;
+        }
+        if (timingDraft && canEditSlots && hasScheduleDataChanged(createScheduleTimingDraft(schedule), timingDraft)) {
+          edit.timing = timingDraft;
+        }
+        const catalog = changedLiveCatalog(initialDraft.current[4], localData);
+        if (Object.keys(catalog).length) edit.catalog = catalog;
+        if (Object.keys(edit).length) {
+          await onLiveSave(liveSchedule, {
+            action: isEditing ? 'updateClass' : 'addClass', dayIndex, week: currentWeekNumber,
+            ...(isEditing && { index: lesson.index }),
+            ...(dateLessons && { date: formatLocalDateKey(placementDate) }),
+            edit,
+          });
+        }
+      } catch (error) {
+        triggerHaptic("error");
+        const message = getLiveEditErrorKey(error);
+        if (['stale_version', 'not_found', 'forbidden'].includes(error?.message)) setLiveFailure(message);
+        else dialog.alert({ title: t('common.error', lang), message: t(message, lang) });
+        return false;
+      } finally {
+        livePending.current = false;
+        setSavingLive(false);
+      }
+      if (!isEditing && dayChosenRef.current) onPlaced?.(placementDate);
+      triggerHaptic("success");
+      sheetRef.current?.close();
+      return true;
+    }
+
+    const persistedAttachments = normalizeAttachmentDraftList(effectiveAttachmentRefs);
+    const previousFiles = (scopes.attachments === 'local' ? initialDraft.current[1].attachments : undefined)
+      ?? source.schedule.subjects?.find(subject => subject.id === selectedSubjectId)?.attachments;
+    const attachmentError = getAttachmentDraftError(persistedAttachments, previousFiles, getDraftData()?.global?.fileLibrary);
+    if (attachmentUploadState.uploading || attachmentError) {
       triggerHaptic("error");
       setAttachmentUploadState({
         uploading: false,
         attachmentId: null,
         progress: 0,
-        error: t('attachments.errors.upload_incomplete', lang),
+        error: t(attachmentError === 'library_changed' ? 'attachments.errors.library_changed' : 'attachments.errors.upload_incomplete', lang),
       });
       return;
     }
 
-    const persistedAttachments = normalizeAttachmentDraftList(draftAttachments);
-
-    let savedScheduleSnapshot = null;
-    setScheduleDraft((prev) => {
+    let before, after;
+    const saved = setScheduleDraft((prev) => {
+      if (!isLessonDraftCurrent(source.schedule, prev)) return prev;
+      before = prev;
       const next = { ...prev, ...timingDraft };
-      const removedEntities = ["subjects", "teachers", "links", "gradients"].flatMap((collection) => {
+      const removedEntities = LESSON_EDIT_COLLECTIONS.flatMap((collection) => {
         const retainedIds = new Set((localData[collection] || []).map((item) => item.id));
         return (prev[collection] || [])
           .filter((item) => !retainedIds.has(item.id))
@@ -831,42 +988,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 
       if ((!selectedSubjectId && !isEditing) || (isEditing && !lessonChanged)) {
           next.schedule[dayIndex][weekKey] = weekArr;
-          savedScheduleSnapshot = finishDeletionCleanup(next);
-          return savedScheduleSnapshot;
+          after = finishDeletionCleanup(next);
+          return after;
       }
 
-      const lessonObject = { ...lessonData };
-      if (selectedSubjectId) {
-        lessonObject.subjectId = selectedSubjectId;
-        delete lessonObject.subjectDeleted;
-      } else {
-        delete lessonObject.subjectId;
-        lessonObject.subjectDeleted = true;
-      }
       if (scopes.attachments === 'local' && instanceData.attachments !== undefined) {
         lessonObject.attachments = persistedAttachments;
       } else {
         delete lessonObject.attachments;
       }
-
-      Object.keys(lessonObject).forEach(key => {
-          if (lessonObject[key] === undefined || lessonObject[key] === null) {
-              delete lessonObject[key];
-          }
-      });
-
-      delete lessonObject.defaultStartTime;
-      delete lessonObject.defaultEndTime;
-      if (lessonObject.timeMode === "slot") {
-        delete lessonObject.startTime;
-        delete lessonObject.endTime;
-      } else {
-        delete lessonObject.slotNumber;
-      }
-
-      const unchangedFields = isEditing && selectedSubjectId === initialDraft.current[0]
-        ? Object.values(SCOPE_FIELDS).flat().filter(field => !hasScheduleDataChanged(lessonData[field], initialDraft.current[1][field]))
-        : [];
 
       const withRecurrence = applyLessonEdit(next, {
         dayIndex,
@@ -883,37 +1013,26 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         unchangedFields,
       });
 
-      savedScheduleSnapshot = finishDeletionCleanup(withRecurrence);
-      return savedScheduleSnapshot;
+      if (withRecurrence === next) return prev;
+      after = finishDeletionCleanup(withRecurrence);
+      return after;
     });
 
-    const attachmentsToDelete = scopes.attachments === 'local' ? [] : (() => {
-      if (!removedStoredAttachments.length) return [];
-      const referencedPaths = new Set();
-      const addPaths = (list) => {
-        if (!Array.isArray(list)) return;
-        list.forEach((item) => {
-          if (item?.storagePath) referencedPaths.add(item.storagePath);
-        });
-      };
-      addPaths(fileLibrary);
-      (savedScheduleSnapshot?.subjects || []).forEach((subject) => addPaths(subject?.attachments));
-      (savedScheduleSnapshot?.schedule || []).forEach((day) => {
-        if (!day || typeof day !== 'object') return;
-        Object.values(day).forEach((weekLessons) => {
-          if (!Array.isArray(weekLessons)) return;
-          weekLessons.forEach((entry) => addPaths(entry?.attachments));
-        });
-      });
-      return removedStoredAttachments.filter((item) => item?.storagePath && !referencedPaths.has(item.storagePath));
-    })();
-    if (attachmentsToDelete.length > 0) {
-      deleteLocalAttachmentCaches(attachmentsToDelete).catch(() => {});
+    if (!after) {
+      dialog.alert({ title: t('common.error', lang), message: t('schedule.scope.changed', lang) });
+      return false;
+    }
+    if (haveLessonsChanged(before, after)) onSaved?.(before, { after: normalizeScheduleTiming(after) });
+    if (scopes.attachments !== 'local' && removedStoredAttachments.length && saved?.schedules) {
+      const removed = removedStoredAttachments.filter(item => item?.storagePath);
+      deleteLocalAttachmentCaches(removed, {
+        schedules: saved.schedules, fileLibrary: saved.global?.fileLibrary,
+      }).catch(() => {});
     }
     setRemovedStoredAttachments([]);
     setAttachmentUploadState({ uploading: false });
     // A class placed on another day than the one shown is shown there, so it does not seem lost.
-    if (!isEditing && dayChosenRef.current) onPlaced?.(placementDate);
+    if (!isEditing && dayChosenRef.current) onPlaced?.(dateFromCalendarDayNumber(newLessonDay));
 
     if (isMinimized) {
       triggerHaptic("success");
@@ -980,12 +1099,9 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     handleScopedFieldChange('attachments', 'attachments', normalizeAttachmentDraftList(nextAttachments));
   };
 
-  const handleFileLibraryChange = (nextFiles) => {
-    setGlobalDraft((prev) => ({
-      ...prev,
-      fileLibrary: normalizeAttachmentLibrary(nextFiles),
-    }));
-  };
+  const handleFileLibraryChange = update => setGlobalDraft(prev => ({
+    ...prev, fileLibrary: update(prev.fileLibrary || []),
+  }));
 
   const handleRemoveStoredAttachment = (attachment) => {
     if (!attachment?.storagePath) return;
@@ -1238,7 +1354,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             alreadySelected,
             multi: false,
             onAdd: (name) => openNewRelatedItemEditor("teacher", editingSlotIndex, "picker", name),
-            onEdit: (id) => { if (id !== 'none') { setAttachAfterEdit(false); setRelatedEditReturnScreen("picker"); goToScreen("teacherEditor", id); } },
+            onEdit: canEditCatalog ? (id) => { if (id !== 'none') { setAttachAfterEdit(false); setRelatedEditReturnScreen("picker"); goToScreen("teacherEditor", id); } } : undefined,
             onSave: (key) => {
                 let newArr = [...cleanSelected];
                 if (key === 'none') {
@@ -1299,7 +1415,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             selected: selectedSubjectId ? [selectedSubjectId] : [],
             multi: false,
             onAdd: name => name?.trim() ? saveSubjectName(name, generateLocalId()) : openNewSubjectInput(),
-            onEdit: (id) => { setPickerType("subject"); goToScreen("input", id); },
+            onEdit: canEditCatalog ? (id) => { setPickerType("subject"); goToScreen("input", id); } : undefined,
             onSave: selectSubject,
         };
     }
@@ -1354,7 +1470,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     return value;
   };
 
-  const canSave = (selectedSubjectId !== null || Number.isInteger(lesson?.index)) && !attachmentUploadState.uploading;
+  const canSave = (selectedSubjectId !== null || (!live && isEditing)) && !attachmentUploadState.uploading
+    && !savingLive && !liveBlocked;
   const choosingSubject = !selectedSubjectId && currentScreen !== 'main';
   const showClassActions = !choosingSubject && !formDirty && (currentScreen === 'main'
     || (splitEditor && ['picker', 'subjectColor'].includes(currentScreen)));
@@ -1362,7 +1479,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
     if (attachmentUploadState.uploading) return warnUnsavedChanges();
     if (canSave && showClassActions) return handleSave();
   };
-  const deleteClass = isEditing && onDelete ? () => {
+  const deleteClass = isEditing && canDeleteClass && onDelete ? () => {
+    if (livePending.current || liveBlocked) return;
     if (hasUnsavedChanges) return warnUnsavedChanges();
     onDelete();
   } : undefined;
@@ -1401,7 +1519,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
   const scrollBehindChanges = iosSheet && currentScreen === 'main';
 
   const renderHeader = () => {
-    const closesEditor = splitEditor || currentScreen === 'main' || choosingFirstSubject;
+    const closesEditor = splitEditor || currentScreen === 'main' || choosingFirstSubject || !!liveBlocked || savingLive;
     return (
       <View style={[styles.header, dialogLayout ? styles.dialogHeader : styles.sheetHeader, { borderBottomColor: themeColors.borderColor }]}>
         {!closesEditor && (
@@ -1419,7 +1537,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
           )}
         </View>
         {closesEditor && (
-          <CloseButton themeColors={themeColors} onPress={() => requestClose()} showEscHint={dialogLayout}
+          <CloseButton themeColors={themeColors} onPress={() => requestClose()} showEscHint={dialogLayout} disabled={savingLive}
             size={iosSheet ? CONTROL_HEIGHT.md : undefined} />
         )}
       </View>
@@ -1448,6 +1566,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         currentSubject={currentSubject}
         gradients={localData.gradients}
         sharedSubject={!!savedSubject || !!lesson?.subjectId}
+        liveAccess={live ? {
+          details: canEditDetails, time: canEditTime, subject: canEditCatalog || !savedSubject,
+          catalog: canEditCatalog, slots: canEditSlots,
+        } : undefined}
         setActivePicker={(...args) => leaveForm(() => handleOpenPicker(...args))}
         onDirectEdit={(...args) => leaveForm(() => handleDirectEdit(...args))}
         onEditSubjectColor={() => { if (currentScreen !== "subjectColor") leaveForm(() => goToScreen("subjectColor")); }}
@@ -1472,15 +1594,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         onConflictResolution={handleConflictResolution}
         onTimeModeChange={handleTimeModeChange}
         multipleSlots={multipleSlots}
-        onMultipleSlotsChange={handleMultipleSlotsChange}
+        onMultipleSlotsChange={canAddClass ? handleMultipleSlotsChange : undefined}
         slotRun={slotRun}
         oneClass={oneClass}
         onOneClassChange={setOneClass}
         placementDate={placementDate}
-        onDayChange={isEditing ? undefined : date => placeNewLesson(date, true)}
+        onDayChange={isEditing || dateLessons ? undefined : date => placeNewLesson(date, true)}
         recurrenceSelection={recurrenceSelection}
         onRecurrenceChange={setRecurrenceSelection}
-        scheduleRepeat={normalizeScheduleRepeat(schedule?.repeat)}
+        scheduleRepeat={dateLessons ? 1 : normalizeScheduleRepeat(schedule?.repeat)}
         currentWeekNumber={currentWeekNumber}
         scheduleReminder={schedule?.reminder}
         onSubjectReminderChange={handleUpdateSubjectReminder}
@@ -1535,8 +1657,8 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         ref={sheetRef}
         visible={!isMinimized}
         onClose={closeEditor}
-        onRequestClose={dialogLayout || hasUnsavedChanges ? () => requestClose() : undefined}
-        onMinimize={dialogLayout || hasUnsavedChanges ? undefined : () => {
+        onRequestClose={dialogLayout || hasUnsavedChanges || savingLive || liveBlocked ? () => requestClose() : undefined}
+        onMinimize={dialogLayout || hasUnsavedChanges || savingLive || liveBlocked ? undefined : () => {
           triggerHaptic("minimize");
           setIsMinimized(true);
         }}
@@ -1554,6 +1676,13 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
         closeAccessibilityLabel={t('common.close', lang)}
         testID="lesson-editor-sheet"
       >
+          {savingLive || liveBlocked ? <View style={styles.liveStatus}>
+            {!savingLive && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[TYPE.body, { color: themeColors.dangerColor }]}>
+              {t(liveBlocked, lang)}
+            </Text>}
+            <AppButton themeColors={themeColors} loading={savingLive} label={savingLive ? liveSaveLabel : t('common.close', lang)}
+              onPress={() => requestClose()} />
+          </View> : <>
           <View style={styles.editorBody}>
           {Background && <Background {...background} />}
           {!subjectFirst && mainPane}
@@ -1599,10 +1728,10 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                       if (!splitEditor || updates.pattern) goToScreen("main");
                   }}
                   onOpenColorPicker={openAdvancedColorPicker}
-                  onEditGradient={(grad) => {
+                  onEditGradient={canEditCatalog ? (grad) => {
                       setEditingGradient(grad);
                       goToScreen("gradientEdit");
-                  }}
+                  } : undefined}
                   onAddGradient={() => {
                       const newG = { id: generateLocalId(), colors: ["#4facfe", "#00f2fe"] };
                       setEditingGradient(newG);
@@ -1617,7 +1746,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                 gradientToEdit={editingGradient}
                 onSave={handleSaveGradient}
                 onDirtyChange={setFormDirty}
-                onDelete={localData.gradients.some(g => g.id === editingGradient.id)
+                onDelete={!live && localData.gradients.some(g => g.id === editingGradient.id)
                   ? () => handleDeleteEntity("gradients", editingGradient.id)
                   : null}
               />
@@ -1652,7 +1781,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                   onSave={saveSubjectName}
                   requiredMessage={t('schedule.lesson_editor.subject_name_required', lang)}
                   onDirtyChange={setFormDirty}
-                  onDelete={editingSubject ? () => handleDeleteEntity("subjects", editingSubject.id, editingSubject.name) : null}
+                  onDelete={!live && editingSubject ? () => handleDeleteEntity("subjects", editingSubject.id, editingSubject.name) : null}
                   themeColors={themeColors}
                   saveLabel={t(editingSubject ? "common.done" : "schedule.lesson_editor.create_subject", lang)}
                   autoFocusDelayMs={choosingFirstSubject ? 280 : 0}
@@ -1662,16 +1791,17 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             {currentScreen === "teacherEditor" && (
                 <TeacherEditor
                   key={editingItemData}
+                  allowContacts={!live}
                   teacherId={editingItemData}
                   onDirtyChange={setFormDirty}
                   localTeacherData={localData.teachers.find(t => t.id === editingItemData) || newRelatedItemFallback}
                   initialContactId={
-                    initialEditTarget?.type === "teacher" && initialEditTarget.teacherId === editingItemData
+                    !live && initialEditTarget?.type === "teacher" && initialEditTarget.teacherId === editingItemData
                       ? initialEditTarget.contactId
                       : null
                   }
                   initialContact={
-                    initialEditTarget?.type === "teacher" && initialEditTarget.teacherId === editingItemData
+                    !live && initialEditTarget?.type === "teacher" && initialEditTarget.teacherId === editingItemData
                       ? initialEditTarget.contact
                       : null
                   }
@@ -1693,7 +1823,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
                         goToScreen(pickerType === "teacher" ? getRelatedEditReturnScreen("teacher") : "main");
                       }
                   }}
-                  onDelete={localData.teachers.some(t => t.id === editingItemData)
+                  onDelete={!live && localData.teachers.some(t => t.id === editingItemData)
                     ? () => handleDeleteEntity("teachers", editingItemData, localData.teachers.find(t => t.id === editingItemData)?.name)
                     : null}
                   onBack={() => leaveForm(handleBack)}
@@ -1744,14 +1874,15 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
             <UnsavedChangesBar changes={showClassActions ? changes : null} alertCount={changesAlerts} themeColors={themeColors}
               reduceMotion={reduceMotion} inline pinned scrollBehind={scrollBehindChanges} compact={isShort}
               summary={changesSummary}
-              saveLabel={isEditing ? undefined : t('schedule.lesson_editor.add_class', lang)}
+              saveLabel={liveSaveLabel || (isEditing ? undefined : t('schedule.lesson_editor.add_class', lang))}
               saveShortcut={Platform.OS === 'web' ? 'Ctrl+Enter' : undefined}
               bottomOffset={dialogLayout ? 0 : insets.bottom} />
           </View>
+          </>}
       </BottomSheet>;
       })()}
 
-      {advancedPickerTarget && (
+      {advancedPickerTarget && !liveBlocked && (
         <AdvancedColorPicker
           visible={showAdvancedPicker}
           initialColor={advancedPickerTarget.colorValue}
@@ -1769,6 +1900,7 @@ export default function LessonEditor({ lesson, initialEditTarget = null, onClose
 }
 
 const styles = StyleSheet.create({
+  liveStatus: { flex: 1, padding: SPACE.xl, gap: SPACE.lg, alignItems: 'center', justifyContent: 'center' },
   editorBody: { flex: 1, flexDirection: 'row' },
   editorPane: { flex: 1, minWidth: 0, minHeight: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, borderBottomWidth: StyleSheet.hairlineWidth },

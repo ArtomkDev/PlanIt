@@ -15,7 +15,22 @@ function load(relative) {
   loaded._compile(babel.transformFileSync(filename).code, filename);
   return loaded.exports;
 }
-const { getDevicePresentation, getDeviceActivity, formatDeviceActivity } = load('src/utils/devicePresentation.js');
+const { getDevicePresentation, getDeviceActivity, formatDeviceActivity, getWindowsVersion } = load('src/utils/devicePresentation.js');
+test('Windows web versions require a recognized platform hint, never the shared NT 10.0 string', async () => {
+  for (const [platformVersion, version] of [
+    ['19.0.0', '11'], ['13.0.0', '11'], ['10.0.0', '10'], ['1.0.0', '10'],
+    ['0.0.0', null], ['12.0.0', null], [undefined, null], ['unknown', null],
+  ]) {
+    const hints = { platform: 'Windows', getHighEntropyValues: async fields => {
+      assert.deepEqual(fields, ['platformVersion']);
+      return { platformVersion };
+    } };
+    assert.equal(await getWindowsVersion(hints), version);
+  }
+  assert.equal(await getWindowsVersion(null), null);
+  assert.equal(await getWindowsVersion({ platform: 'Windows' }), null);
+  assert.equal(await getWindowsVersion({ platform: 'Windows', getHighEntropyValues: async () => { throw Error('denied'); } }), null);
+});
 test('native phones show their model without exposing personal names or repeating the brand', () => {
   for (const [platform, brand, model, client] of [
     ['iOS', 'Apple', 'iPhone 15 Pro', 'iPhone 15 Pro'],

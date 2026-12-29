@@ -5,11 +5,12 @@ import SettingsGroup from '../../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../../components/ui/SettingsKit/SettingsRow';
 import { getLocale, t } from '../../../../utils/i18n';
 
-const auditActions = ['lock', 'unlock', 'finish', 'prepare', 'activate', 'disable', 'retire', 'invalid'];
+const auditActions = ['lock', 'unlock', 'finish', 'prepare', 'activate', 'disable', 'retire', 'invalid',
+  'enableAnnouncements', 'disableAnnouncements'];
 const join = parts => parts.filter(Boolean).join(' · ');
 
 function auditDetails(entry, copy, lang, date) {
-  const { client = {}, before, after, cursor } = entry;
+  const { client = {}, before = {}, after, cursor } = entry;
   const value = (key, current) => {
     if (current === 'lifetime') return t('settings.account_settings.premium_lifetime', lang);
     if (typeof current === 'boolean') return copy(current ? 'audit_yes' : 'audit_no');
@@ -24,6 +25,7 @@ function auditDetails(entry, copy, lang, date) {
     entry.targetUid && join([copy('audit_target'), entry.targetUid]),
     entry.signedInAt && join([copy('audit_sign_in'), date(entry.signedInAt), entry.provider]),
     entry.reason && join([copy('audit_reason'), entry.reason]),
+    entry.announcementId && join([copy('announcement_id'), entry.announcementId]),
     entry.days && copy('day_count', { count: entry.days }),
     entry.count && join([copy('audit_bonusCount'), entry.count]),
     entry.free && !after && copy('limits_summary', entry),
@@ -41,21 +43,18 @@ function auditDetails(entry, copy, lang, date) {
   ].filter(Boolean).join('\n');
 }
 
-export default function OwnerAudit({ data, copy, themeColors, lang, busy, loading, onLoad, onPrevious, onClose }) {
+export default function OwnerAudit({ data, copy, themeColors, lang, busy, onLoad, onPrevious, onClose }) {
   const [expanded, setExpanded] = useState(null);
-  const date = time => new Date(time).toLocaleString(getLocale(lang), { dateStyle: 'medium', timeStyle: 'medium' });
+  const date = new Intl.DateTimeFormat(getLocale(lang), { dateStyle: 'medium', timeStyle: 'medium' }).format;
   const controls = { padding: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8 };
   const button = { themeColors, variant: 'secondary', disabled: busy, style: { flexGrow: 1 } };
-  return <SettingsGroup themeColors={themeColors} title={data && copy('audit')}>
-    <View style={controls}>
-      <AppButton {...button} label={copy(data ? 'audit_refresh' : 'audit')} loading={loading} onPress={() => onLoad()} />
-      {data && <AppButton label={copy('audit_hide')} themeColors={themeColors}
-        variant="ghost" disabled={busy} onPress={onClose} />}
-    </View>
-    {data?.items.map(entry => {
+  return <SettingsGroup themeColors={themeColors} title={copy('audit')}
+    headerRight={<AppButton label={copy('audit_hide')} themeColors={themeColors}
+      variant="ghost" disabled={busy} onPress={onClose} />}>
+    {data.items.map(entry => {
       const open = expanded === entry.id;
       const action = copy(auditActions.includes(entry.action) ? 'audit_' + entry.action : entry.action);
-      const label = join([action, entry.publicId]);
+      const label = join([action, entry.service && copy('ai_' + entry.service), entry.publicId]);
       const desc = join([date(entry.at), copy('audit_' + entry.outcome), copy('audit_' + (entry.platform || entry.source))]);
       return <View key={entry.id}>
         <SettingsRow themeColors={themeColors} label={label} desc={desc}
@@ -67,8 +66,8 @@ export default function OwnerAudit({ data, copy, themeColors, lang, busy, loadin
         </Text>}
       </View>;
     })}
-    {data && !data.items.length && <SettingsRow themeColors={themeColors} label={copy('audit_empty')} showCaret={false} />}
-    {(onPrevious || data?.next) && <View style={controls}>
+    {!data.items.length && <SettingsRow themeColors={themeColors} label={copy('audit_empty')} showCaret={false} />}
+    {(onPrevious || data.next) && <View style={controls}>
       {onPrevious && <AppButton {...button} label={copy('members_previous')} onPress={onPrevious} />}
       {data.next && <AppButton {...button} label={copy('members_next')} onPress={() => onLoad(data.next)} />}
     </View>}

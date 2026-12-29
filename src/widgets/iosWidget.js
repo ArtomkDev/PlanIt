@@ -74,7 +74,10 @@ export function publishWidgetSchedule(schedule, lang, schedules = [], userId = n
     native.clearAccess();
   }
   const display = item => {
-    const cycle = { ...cycleFor(item, lang), is24Hour, widgetStyle: presentation?.style, assistant: presentation?.assistant };
+    const cycle = {
+      ...cycleFor(item, lang), is24Hour, autoSelectDay: presentation?.autoSelectDay,
+      widgetStyle: presentation?.style, assistant: presentation?.assistant,
+    };
     return scope && !isSyncEntityDirty(item) && Number(item.version) > 0
       ? { ...cycle, cloudVersion: Number(item.version) } : cycle;
   };
@@ -100,12 +103,15 @@ export function publishCloudCycle(schedule, userId, lang) {
   const root = JSON.parse(storage.get(SNAPSHOT_KEY) || 'null');
   const scope = native.accountScope(projectId, userId);
   if (root?.cloudScope !== scope || !root.cloudVersion || root.scheduleId !== schedule.id
-    || root.cloudVersion >= schedule.version) return;
+    || !(schedule.version > root.cloudVersion)) return;
   const key = `widget.remote.${scope}.${root.locale}.${schedule.id}`;
   const remote = JSON.parse(storage.get(key) || 'null');
-  if (remote?.version >= schedule.version) return;
+  if (remote?.version > schedule.version) return;
+  // WidgetKit can fetch a legacy projection before the reminder subscription catches up.
+  const sameVersion = remote?.version === schedule.version;
+  if (sameVersion && (remote.deleted || !remote.cycle || remote.cycle.dateLessons || !schedule.dateLessons?.length)) return;
   const cycle = cycleFor(schedule, lang);
-  if (root.locale !== cycle.locale) return;
+  if (root.locale !== cycle.locale || (sameVersion && !cycle.dateLessons)) return;
   storage.set(key, { version: schedule.version, cycle });
   ExtensionStorage.reloadWidget('PlanItAgenda');
 }

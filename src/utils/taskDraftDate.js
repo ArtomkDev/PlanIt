@@ -1,13 +1,13 @@
 import { formatLocalDateKey } from './scheduleTime.js';
 
 const weekdays = [
-  /^(?:sunday|неділ(?:я|ю|і))$/u,
-  /^(?:monday|понеділ(?:ок|ка|ку))$/u,
-  /^(?:tuesday|вівтор(?:ок|ка|ку))$/u,
-  /^(?:wednesday|серед(?:а|у|и|і))$/u,
-  /^(?:thursday|четвер(?:га|гу)?)$/u,
-  /^(?:friday|п['’ʼ]ятниц(?:я|ю|і|и))$/u,
-  /^(?:saturday|субот(?:а|у|и|і))$/u,
+  /^(?:sunday|неділ(?:я|ю|і)|воскресенье)$/u,
+  /^(?:monday|понеділ(?:ок|ка|ку)|понедельник)$/u,
+  /^(?:tuesday|вівтор(?:ок|ка|ку)|вторник)$/u,
+  /^(?:wednesday|серед(?:а|у|и|і)|сред[ау])$/u,
+  /^(?:thursday|четвер(?:г[ау]?)?)$/u,
+  /^(?:friday|п['’ʼ]ятниц(?:я|ю|і|и)|пятниц[ау])$/u,
+  /^(?:saturday|субот(?:а|у|и|і)|суббот[ау])$/u,
 ];
 
 const months = [
@@ -30,7 +30,7 @@ const normalize = text => text.toLowerCase().replace(/[’ʼ]/gu, "'")
 export function hasOnlyDateAndTime(text) {
   const words = normalize(text).replace(namedDate, ' ').replace(relativeDate, ' ').match(/[\p{L}']+/gu) || [];
   return words.every(word => weekdays.some(pattern => pattern.test(word))
-    || /^(?:today|tomorrow|day|after|at|on|by|the|сьогодні|завтра|післязавтра|послезавтра|у|в|о|об|на|до)$/u.test(word));
+    || /^(?:today|tomorrow|day|after|at|on|by|the|сьогодні|сегодня|завтра|післязавтра|послезавтра|у|в|во|о|об|на|до)$/u.test(word));
 }
 
 const calendarDate = (year, month, day) => {
@@ -89,11 +89,11 @@ export function getTaskDraftDate(text, today) {
       i += 2;
     } else if (word === 'післязавтра' || word === 'послезавтра') addOffset(2);
     else if (word === 'tomorrow' || word === 'завтра') addOffset(1);
-    else if (word === 'today' || word === 'сьогодні') addOffset(0);
+    else if (word === 'today' || word === 'сьогодні' || word === 'сегодня') addOffset(0);
     else {
       const weekday = weekdays.findIndex((pattern) => pattern.test(word));
       if ((weekday >= 0 || /^(?:week|тиждень|тижн\p{L}*)$/u.test(word))
-        && /^(?:next|last|previous|(?:наступн|минул)\p{L}*)$/u.test(words[i - 1])) return undefined;
+        && /^(?:next|last|previous|(?:наступн|минул|следующ|прошл)\p{L}*)$/u.test(words[i - 1])) return undefined;
       if (weekday >= 0) addOffset((weekday - base.getDay() + 7) % 7);
     }
   }

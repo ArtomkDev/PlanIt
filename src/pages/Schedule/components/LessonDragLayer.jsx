@@ -22,6 +22,7 @@ import {
 // Touch lifts a card after a hold, so a swipe still scrolls the week; a mouse lifts it once it moves a little.
 const LONG_PRESS = 300;
 const MOUSE_DRAG_DISTANCE = 6;
+const HINT_GAP = 8;
 const LIFT_SCALE = 1.04;
 // The lifted card leans a little, so it reads as picked up rather than selected, and further into a fast move.
 const LIFT_TILT = -2;
@@ -102,8 +103,7 @@ const readTarget = (code) => {
   if (part) target.over = { index: Math.floor(part / ZONES.length) - 1, zone: ZONES[part % ZONES.length] };
   return target;
 };
-// "blocked" and "outside" (a slot past the end of the day) refuse the card.
-const refusesCard = (status) => status === "blocked" || status === "outside";
+const refusesCard = (status) => status === "blocked" || status === "full" || status === "outside";
 
 const getTargetRect = (target, geometry) => {
   const rowIndex = target?.place?.rowIndex ?? target?.rowIndex;
@@ -113,7 +113,7 @@ const getTargetRect = (target, geometry) => {
 // The scrolling week grid with the layer a dragged class moves on. The card and the target outline move by
 // transform on the UI thread; React renders only when the drag starts, changes cell or ends.
 // `getTarget(source, rowIndex, column, start, over)` says whether a cell takes the class ("available"), takes it
-// next to another one ("beside"), cannot ("blocked") or is where it already is ("source"), or holds a class that
+// next to another one ("beside"), cannot ("blocked" or "full") or is where it already is ("source"), or holds a class that
 // would trade places with it ("swap"), or lies past the end of the day ("outside"). A class at a time of its own
 // keeps its length and aims at a time instead of a cell: it comes with no row and its `start` in minutes.
 // Over another class (one of the column's `cards`) `over` is that class's index and the part pointed at: "before"
@@ -177,6 +177,7 @@ export function LessonDragArea({
   const targetY = useSharedValue(0);
   const targetWidth = useSharedValue(0);
   const targetHeight = useSharedValue(0);
+  const hintHeight = useSharedValue(0);
   const targetShown = useSharedValue(0);
   // 1 while the week reshapes; then the pointer position the card waits to leave before it aims again.
   const reshaping = useSharedValue(0);
@@ -808,7 +809,12 @@ export function LessonDragArea({
       { scale: 0.94 + 0.06 * targetShown.value },
     ],
   }));
-  const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateY: targetY.value - scrollY.value }] }));
+  const rowStyle = useAnimatedStyle(() => {
+    const top = targetY.value - scrollY.value;
+    const below = top + targetHeight.value + hintHeight.value + 2 * HINT_GAP;
+    const anchor = top >= hintHeight.value + HINT_GAP ? top : Math.min(viewportHeight.value, below);
+    return { transform: [{ translateY: anchor }] };
+  });
 
   return (
     <DragContext.Provider value={context}>
@@ -899,9 +905,10 @@ export function LessonDragArea({
               </Animated.View>
             )}
             {!!hint && !!targetRect && (
-              // Anchored to the top of the refused row and drawn above it, where the eye already is.
+              // Leave the target visible when there isn't room for the hint above it.
               <Animated.View style={[styles.hintAnchor, rowStyle]}>
                 <View testID="lesson-drop-hint" accessibilityRole="alert" accessibilityLiveRegion="assertive"
+                  onLayout={event => { hintHeight.value = event.nativeEvent.layout.height; }}
                   style={[styles.hint, LIFT_SHADOW, { backgroundColor: themeColors.dangerFill || themeColors.dangerColor }]}>
                   <Prohibit size={24} color={themeColors.onDanger || "#FFFFFF"} weight="bold" />
                   <View style={styles.hintBody}>
@@ -992,7 +999,7 @@ const styles = StyleSheet.create({
   },
   hintAnchor: { position: "absolute", top: 0, left: 12, right: 12, height: 0 },
   hint: {
-    position: "absolute", left: 0, right: 0, bottom: 8,
+    position: "absolute", left: 0, right: 0, bottom: HINT_GAP,
     flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderRadius: RADIUS.card,
   },
   hintBody: { flex: 1, gap: 2 },

@@ -16,7 +16,7 @@ import { triggerHaptic } from "../../../utils/haptics";
 import { t } from "../../../utils/i18n";
 import { formatDurationLabel, formatLessonLocation } from "../../../utils/scheduleDisplay";
 import { getLessonColors } from "../../../utils/scheduleColors";
-import { getDurationMinutes } from "../../../utils/scheduleTime";
+import { getDurationMinutes, getLessonTimeRange } from "../../../utils/scheduleTime";
 import { DAY_CARD_HEIGHT } from "../dayTimelineLayout";
 import useActivityTransition from "./useActivityTransition";
 import { getClassArtwork } from "../../../config/classPictures";
@@ -91,41 +91,6 @@ const getPatternPositions = (width, height) => {
   }
   return positions;
 };
-
-function getTimerState(startStr, endStr, targetDate, nowValue) {
-  if (!startStr || !endStr || !targetDate || !nowValue) return { isActive: false };
-  const now = new Date(nowValue);
-  const target = new Date(targetDate);
-  target.setHours(0, 0, 0, 0);
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
-  
-  const diffDays = Math.round((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24));
-  
-  if (diffDays !== 0 && diffDays !== 1) return { isActive: false, isPast: diffDays > 0 };
-  
-  const [sH, sM] = startStr.split(":").map(Number);
-  const [eH, eM] = endStr.split(":").map(Number);
-  
-  let startMins = sH * 60 + sM;
-  let endMins = eH * 60 + eM;
-  if (endMins < startMins) endMins += 24 * 60;
-  
-  let currentMins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-  
-  if (diffDays === 1) {
-     if (startMins >= 12 * 60 && currentMins < 12 * 60) {
-         currentMins += 24 * 60;
-     } else {
-         return { isActive: false, isPast: true };
-     }
-  }
-  
-  if (currentMins >= startMins && currentMins < endMins) {
-     return { isActive: true, minutesLeft: Math.ceil(endMins - currentMins) };
-  }
-  return { isActive: false, isPast: diffDays === 0 && currentMins >= endMins };
-}
 
 function useLessonData(lesson, schedule, isDark, isSubdued, premiumAppearance) {
   return useMemo(() => {
@@ -271,10 +236,8 @@ const BackgroundPattern = React.memo(({ MainIcon, color, width, height, order, m
 });
 
 // Whole minutes match the day panel and cannot be misread as the class time.
-const LessonCountdown = React.memo(({ timeInfo, targetDate, enabled, lang, color, fixedTimeLeft }) => {
-  const now = useNowTick(targetDate, enabled && !fixedTimeLeft, 60000);
-  const { minutesLeft = 0 } = getTimerState(timeInfo?.start, timeInfo?.end, targetDate, now);
-  const time = `${fixedTimeLeft ?? minutesLeft} ${t("schedule.main_screen.minutes", lang)}`;
+const LessonCountdown = React.memo(({ minutesLeft, lang, color }) => {
+  const time = `${minutesLeft} ${t("schedule.main_screen.minutes", lang)}`;
   return (
     <Text accessibilityLabel={t("common.remaining_time", lang, { time })} style={[styles.timeText, { color }]} numberOfLines={1}>
       {t("common.time_left_short", lang, { time })}
@@ -299,14 +262,15 @@ export const LessonCardPure = React.memo(({
   const [contentScale, setContentScale] = useState(1);
   const [startOnly, setStartOnly] = useState(false);
   const pressOrigin = useRef(null);
-  const { isActive: isActiveNow, isPast, minutesLeft } = useMemo(
-    () => getTimerState(lesson?.timeInfo?.start, lesson?.timeInfo?.end, targetDate, timerNow),
-    [lesson?.timeInfo?.start, lesson?.timeInfo?.end, targetDate, timerNow]
-  );
+  const hasClock = timerNow != null && !!targetDate && !!lesson?.timeInfo;
+  const bounds = useMemo(() => hasClock ? getLessonTimeRange(targetDate, lesson.timeInfo) : null,
+    [hasClock, targetDate, lesson?.timeInfo]);
+  const isActiveNow = !!bounds?.start && !!bounds.end && timerNow >= bounds.start && timerNow < bounds.end;
   const demoTimeLeft = useDevActiveLessonTimeLeft();
   const fixedTimeLeft = firstOfDay ? demoTimeLeft : null;
   const isActive = isActiveNow || !!fixedTimeLeft;
-  const isSubdued = isPast && !isActive;
+  const minutesLeft = fixedTimeLeft ?? (isActiveNow ? Math.ceil((bounds.end - timerNow) / 60000) : 0);
+  const isSubdued = !!bounds?.end && timerNow >= bounds.end && !isActive;
 
   const {
     subject, teacher, displayType, displayRoom, displayBuilding, MainIcon, activeGrad,
@@ -436,9 +400,9 @@ export const LessonCardPure = React.memo(({
   }, [applyCardLayout, resizeGate]);
 
   // A class that has just ended keeps its countdown full while it fades out.
-  const elapsed = isActive
-    ? 1 - (fixedTimeLeft ?? minutesLeft) / getDurationMinutes(lesson?.timeInfo?.start, lesson?.timeInfo?.end)
-    : 1;
+  const duration = bounds?.start && bounds.end ? (bounds.end - bounds.start) / 60000
+    : longDay || fixedTimeLeft ? getDurationMinutes(lesson?.timeInfo?.start, lesson?.timeInfo?.end) : 0;
+  const elapsed = isActive && duration > 0 ? Math.max(0, 1 - minutesLeft / duration) : 1;
   // Week cards are day cards made smaller: the same gradient, pattern, chips and readable text.
   const activePillBg = '#ffffff';
   const usesLightContent = isLightForeground(contentColor);
@@ -550,7 +514,7 @@ export const LessonCardPure = React.memo(({
               accessibilityElementsHidden={isActive} importantForAccessibility={isActive ? 'no-hide-descendants' : 'auto'}>
               <CardIcon name="clock" size={iconSize} color={contentColor} />
               <Text style={[styles.timeText, chipTextStyle, { color: contentColor }]}>
-                {timeRange ? `${timeRange}${longDay ? ` · ${formatDurationLabel(getDurationMinutes(lesson.timeInfo.start, lesson.timeInfo.end), lang)}` : ''}` : "—"}
+                {timeRange ? `${timeRange}${longDay ? ` · ${formatDurationLabel(duration, lang)}` : ''}` : "—"}
               </Text>
             </Animated.View>}
             {countdownMounted && <Animated.View pointerEvents="none"
@@ -558,7 +522,7 @@ export const LessonCardPure = React.memo(({
               style={[styles.activeTimePill, compact && styles.compactActivePill, styles.timeRow, { opacity: activeOpacity, backgroundColor: activePillBg }]}>
               <View testID="lesson-elapsed" style={[styles.elapsed, { width: `${elapsed * 100}%` }]} />
               <CardIcon name="hourglass" size={iconSize} color={activePillText} />
-              <LessonCountdown timeInfo={lesson?.timeInfo} targetDate={targetDate} enabled={isActive} lang={lang} color={activePillText} fixedTimeLeft={fixedTimeLeft} />
+              <LessonCountdown minutesLeft={minutesLeft} lang={lang} color={activePillText} />
             </Animated.View>}
           </View>}
         </View>}

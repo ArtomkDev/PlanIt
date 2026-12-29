@@ -17,7 +17,7 @@ import { getLessonColors, resolveScheduleColor } from '../../../../../utils/sche
 
 const QUICK_COLORS = ['pink', 'orange', 'green', 'teal', 'blue', 'violet'];
 
-export default function SubjectAppearance({ subject, gradients, themeColors, openPicker, onEditBackground, onPickColor, shared }) {
+export default function SubjectAppearance({ subject, gradients, themeColors, openPicker, onEditBackground, onPickColor, shared, live }) {
   const { lang, premiumAppearance } = useScheduleData();
   const picture = getClassArtwork(subject, premiumAppearance);
   const { activeGrad, subjectColor } = getLessonColors({ subjectId: subject.id }, { subjects: [subject], gradients });
@@ -67,7 +67,7 @@ export default function SubjectAppearance({ subject, gradients, themeColors, ope
           icon={Shapes} label={t('schedule.lesson_editor.icon_label', lang)} accessibilityLabel={t('schedule.main_screen.subject_icon', lang)}
           onPress={() => openPicker('icon')} />
       </View>
-      {shared && <Text style={[TYPE.caption, styles.hint, { color: themeColors.textColor2 }]}>{t('schedule.scope.subject_hint', lang)}</Text>}
+      {shared && <Text style={[TYPE.caption, styles.hint, { color: themeColors.textColor2 }]}>{t(live ? 'schedule.live_edit.subject_hint' : 'schedule.scope.subject_hint', lang)}</Text>}
     </View>
   );
 }

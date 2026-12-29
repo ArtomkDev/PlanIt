@@ -9,8 +9,10 @@ import { useNowTick } from "../../../hooks/useNowTick";
 import { usePlannerClock } from "../../../utils/plannerClock";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { CURVES, DURATION, WEEK_RESHAPE_MS } from "../../../config/motion";
-import { formatMinutesToTime, getDurationMinutes, parseTimeToMinutes } from "../../../utils/scheduleTime";
-import { getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime, timesOverlap } from "../../../utils/scheduleWeekGrid";
+import {
+  formatMinutesToTime, getDurationMinutes, isLessonTimeFull, MAX_CONCURRENT_LESSONS, parseTimeToMinutes, timesOverlap,
+} from "../../../utils/scheduleTime";
+import { getWeekGridRowTime, showAllWeekGridDays, suggestWeekGridOwnTime } from "../../../utils/scheduleWeekGrid";
 import { getAxisMinute, getAxisTop } from "../../../utils/timeLayout";
 import { formatDurationLabel } from "../../../utils/scheduleDisplay";
 import { useTimeFormat } from "../../../context/TimeFormatContext";
@@ -60,6 +62,15 @@ const NO_HEIGHTS = {};
 
 // A copy, or a new class of a subject, leaves no place behind.
 const isAdded = (source) => !!source.copy;
+
+const getSharedTimeStatus = (lessons, time, leaving) => {
+  const occupied = [];
+  for (const lesson of lessons) {
+    if (lesson !== leaving && timesOverlap(lesson.timeInfo, time)) occupied.push(lesson.timeInfo);
+  }
+  if (!occupied.length) return null;
+  return isLessonTimeFull(time, occupied) ? "full" : "beside";
+};
 
 const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1);
 
@@ -402,7 +413,7 @@ const WeekCell = React.memo(function WeekCell({
   ) : moveStatus === "available" ? (
     <EmptySlot label={slotLabel} slotStyle={slotStyle} themeColors={themeColors} moving renderGhost={() => handlers.current.renderMoveGhost(rowIndex)}
       onPress={pressCell} />
-  ) : moveStatus === "blocked" ? (
+  ) : moveStatus === "blocked" || moveStatus === "full" ? (
     <View style={[slotStyle, styles.blockedSlot, { borderColor: themeColors.dangerColor }]} />
   ) : !moving && canAdd && !blocked && row.number != null ? (
     <EmptySlot label={slotLabel} slotStyle={slotStyle} themeColors={themeColors} onPress={pressCell} />
@@ -756,9 +767,10 @@ export default function WeekGrid({
     if (!statuses.has(key)) statuses.set(key, check(date, getWeekGridRowTime(row)));
     return statuses.get(key);
   };
-  // A time another class of that day takes part of still takes the class, beside that one.
-  const isShared = (column, source, time) => (grid.days[column].lessons || [])
-    .some((lesson) => (lesson !== source.lesson || isAdded(source)) && timesOverlap(lesson.timeInfo, time));
+  const sharedStatus = (column, source, time) => getSharedTimeStatus(
+    grid.days[column].lessons || [], time, source && !isAdded(source) ? source.lesson : null,
+  );
+  const fullTimeMessage = () => t("schedule.scope.time_full", lang, { count: MAX_CONCURRENT_LESSONS });
   const getMoveStatus = (rowIndex, column) => {
     const check = moveCheck || (dragSource ? dragCheck.current : null);
     const row = rows[rowIndex];
@@ -766,9 +778,9 @@ export default function WeekGrid({
     if ((!check && !added) || row.cells[column].length) return null;
     if (row.pastDayEnd) return "outside";
     if (row.ownTime) return "available";
-    if (added) return isShared(column, dragSource, row) ? "beside" : "available";
-    const status = checkCell(check, row, column);
-    return status === "blocked" && dragSource && isShared(column, dragSource, row) ? "beside" : status;
+    const status = added ? "available" : checkCell(check, row, column);
+    if (!dragSource || (!added && status !== "blocked")) return status;
+    return sharedStatus(column, dragSource, row) || status;
   };
   // A class added to, or moved into, the cell at a time of its own asks for its start and end beside that cell.
   const askOwnTime = (rowIndex, column, source) => {
@@ -782,8 +794,11 @@ export default function WeekGrid({
       title: cellLabels.customTime,
       subtitle: dayLabels[column],
       confirmLabel: t(source && !isAdded(source) ? "schedule.week_grid.move_confirm" : "schedule.week_grid.add_confirm", lang),
-      getNote: (start, end) => (isShared(column, source || {}, { start, end })
-        ? t("schedule.week_grid.own_time_taken", lang) : null),
+      getNote: (start, end) => {
+        const status = sharedStatus(column, source, { start, end });
+        if (status === "full") return fullTimeMessage();
+        return status === "beside" ? t("schedule.week_grid.own_time_taken", lang) : null;
+      },
     });
   };
   const confirmOwnTime = ({ start, end }) => {
@@ -1000,12 +1015,17 @@ export default function WeekGrid({
     const times = { source: getTargetTime(targets.first), partner: getTargetTime(targets.second) };
     const stay = (item) => (item.lessons || []).filter((other) => other !== lesson && other !== source.lesson);
     const sameDay = day === sourceDay;
+    const atSource = [...stay(sourceDay), ...(sameDay ? [{ timeInfo: times.source }] : [])];
+    const atTarget = [...stay(day), ...(sameDay ? [{ timeInfo: times.partner }] : [])];
+    if (getSharedTimeStatus(atSource, times.partner) === "full" || getSharedTimeStatus(atTarget, times.source) === "full") {
+      return { full: true };
+    }
     return {
       date: day.date,
       lesson,
       place: anchorPlace(lessonPlaces.get(lesson)),
-      destination: getPlaceAmong([...stay(sourceDay), ...(sameDay ? [{ timeInfo: times.source }] : [])], times.partner),
-      target: getPlaceAmong([...stay(day), ...(sameDay ? [{ timeInfo: times.partner }] : [])], times.source),
+      destination: getPlaceAmong(atSource, times.partner),
+      target: getPlaceAmong(atTarget, times.source),
       traded: { ...lesson, slotNumber: times.partner.number ?? null, timeInfo: { start: times.partner.start, end: times.partner.end } },
     };
   };
@@ -1016,7 +1036,8 @@ export default function WeekGrid({
     if (row?.ownTime) return "available";
     const added = isAdded(source);
     if (!added && row?.cells[column].includes(source.lesson)) return "source";
-    if (getSwapPartner(source, column, over)) return "swap";
+    const partner = getSwapPartner(source, column, over);
+    if (partner) return partner.full ? "full" : "swap";
     const time = getDragTime(source, rowIndex, column, start, over);
     if (!added) {
       if (!dragCheck.current) return "blocked";
@@ -1024,7 +1045,7 @@ export default function WeekGrid({
         ? checkCell(dragCheck.current, row, column) : dragCheck.current(grid.days[column].date, getTimeTarget(time));
       if (status !== "blocked") return status;
     }
-    return isShared(column, source, time) ? "beside" : added ? "available" : "blocked";
+    return sharedStatus(column, source, time) || (added ? "available" : "blocked");
   };
   const getTargetPlace = (source, rowIndex, column, start, status, over) => {
     const day = grid.days[column];
@@ -1032,6 +1053,7 @@ export default function WeekGrid({
     if (status === "swap") return getSwapPartner(source, column, over).target;
     const time = getDragTime(source, rowIndex, column, start, over);
     if (status !== "beside" && rowIndex != null && time === rows[rowIndex]) return null;
+    if (status === "full") return getPlaceAmong([], time);
     const others = (day.lessons || []).filter((lesson) => lesson !== source.lesson || isAdded(source));
     return getPlaceAmong(others, time, { first: over?.zone === "before", rowIndex: rowIndex ?? undefined });
   };
@@ -1043,6 +1065,7 @@ export default function WeekGrid({
       return;
     }
     const partner = getSwapPartner(source, column, over);
+    if (partner?.full) return;
     if (partner) onLessonSwap?.(source, { date: partner.date, lesson: partner.lesson });
     else placeLesson(source, day.date, getTimeTarget(getDragTime(source, rowIndex, column, start, over), over?.zone === "before"));
   };
@@ -1169,7 +1192,10 @@ export default function WeekGrid({
     title: cellLabels.pastDayEnd,
     message: t("schedule.week_grid.past_day_end", lang, { end: clock.time(grid.pastDayEndRow.end) }),
   } : null;
-  const getTargetHint = (target) => (target?.status === "outside" ? pastDayEndHint : null);
+  const getTargetHint = (target) => {
+    if (target?.status === "full") return { title: t("schedule.scope.time_full_title", lang), message: fullTimeMessage() };
+    return target?.status === "outside" ? pastDayEndHint : null;
+  };
   // Copying and pasting work on the cell under the mouse, or on the focused one, whichever was reached last.
   const pointCell = (cell) => {
     pointed.current = cell;

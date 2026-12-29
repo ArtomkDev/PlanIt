@@ -24,24 +24,42 @@ function deviceClock(timeZone) {
     const parts = Object.fromEntries(format.formatToParts(ms).map(p => [p.type, Number(p.value)]));
     return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, ms % 1000).getTime();
   };
-  const instant = local => {
-    // Match Date's earlier offset for an ambiguous fall hour and advance through a spring gap.
-    const before = local - 43200000;
-    const candidate = local - (wallTime(before) - before);
-    const delta = local - wallTime(candidate);
-    return delta && wallTime(candidate + delta) === local ? candidate + delta : candidate;
+  const dayMs = 86400000;
+  const offsets = new Map();
+  const skipped = new Map();
+  const offsetAt = day => {
+    if (!offsets.has(day)) offsets.set(day, wallTime(day * dayMs) - day * dayMs);
+    return offsets.get(day);
   };
-  return { wallTime, instant };
+  const instant = local => {
+    // The surrounding UTC days cover every phone offset. Only resolve individual
+    // minutes near a clock change, preferring the earlier occurrence of a repeated hour.
+    const day = Math.floor(local / dayMs);
+    const candidate = local - offsetAt(day - 1);
+    const adjusted = local - offsetAt(day + 2);
+    if (candidate === adjusted || wallTime(candidate) === local) return candidate;
+    if (wallTime(adjusted) === local) return adjusted;
+
+    // Neither offset can represent this minute. Match the first valid minute on the phone.
+    let low = Math.floor(Math.min(candidate, adjusted) / 60000);
+    let high = Math.ceil(Math.max(candidate, adjusted) / 60000);
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (wallTime(middle * 60000) < local) low = middle;
+      else high = middle;
+    }
+    const resolved = high * 60000;
+    skipped.set(local, new Date(wallTime(resolved)));
+    return resolved;
+  };
+  return { wallTime, instant, localDate: date => skipped.get(date.getTime()) ?? date };
 }
 
 export function liveClassPlan(schedules, preferences, live, now) {
-  const clock = deviceClock(live.zone);
   const options = { lang: live.lang, is24Hour: live.is24Hour, notificationPreferences: preferences,
-    now: new Date(clock.wallTime(now)) };
+    now: new Date(now), deviceClock: deviceClock(live.zone) };
   const plan = buildLivePlan(schedules, options);
-  const classes = plan.classes.map(lesson => ({
-    ...lesson, start: clock.instant(lesson.start), end: clock.instant(lesson.end),
-  })).filter(item => item.end > now && item.start < item.end);
+  const { classes } = plan;
   // Use the same ordering as ClassActivityScheduler, independent of Firestore document order.
   const lesson = classes.filter(item => item.start <= now)
     .sort((a, b) => b.start - a.start || a.end - b.end || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))[0];
@@ -70,7 +88,8 @@ export function missingReminderCandidates(schedules, settings, sub, live, now) {
       const start = clock.instant(occurrence.startAt.getTime());
       const fireAt = start - reminder.minutesBefore * 60000;
       if (fireAt < now - 30000 || start <= now) continue;
-      const { identifier, content } = lessonReminderContent(schedule.id, occurrence, reminder, format, live.lang, new Date(start));
+      if (occurrence.endAt && clock.instant(occurrence.endAt.getTime()) <= start) continue;
+      const { identifier, content } = lessonReminderContent(schedule.id, occurrence, reminder, format, live.lang, new Date(start), clock);
       candidates.push({ identifier, fireAt, start, title: content.title,
         body: [content.body, name].filter(Boolean).join(' · '), url: content.data.url });
     }

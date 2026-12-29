@@ -5,13 +5,13 @@ import IconButton from './ui/IconButton';
 import SettingsGroup from './ui/SettingsKit/SettingsGroup';
 import SettingsRow from './ui/SettingsKit/SettingsRow';
 import CalendarSheet from './CalendarSheet/CalendarSheet';
-import { MAX_SCHEDULE_WEEKS, normalizeScheduleDate, normalizeScheduleRepeat } from '../utils/scheduleTime';
+import { MAX_SCHEDULE_WEEKS, formatLocalDateKey, normalizeScheduleDate, normalizeScheduleRepeat, parseScheduleCycleStart } from '../utils/scheduleTime';
 import { t } from '../utils/i18n';
 
 export default function ScheduleCycleEditor({ value, onChange, themeColors, lang, active = true, title = t('onboarding.step2_title', lang) }) {
   const [calendarVisible, setCalendarVisible] = useState(false);
   useEffect(() => { if (!active) setCalendarVisible(false); }, [active]);
-  const date = normalizeScheduleDate(value.starting_week ?? undefined);
+  const date = parseScheduleCycleStart(value.starting_week) ?? normalizeScheduleDate();
   const repeat = normalizeScheduleRepeat(value.repeat);
   const changeRepeat = (delta) => onChange({ ...value, repeat: String(Math.min(MAX_SCHEDULE_WEEKS, Math.max(1, repeat + delta))) });
   const stepButton = (delta, Icon, labelKey) => {
@@ -41,7 +41,7 @@ export default function ScheduleCycleEditor({ value, onChange, themeColors, lang
         icon={CalendarBlank} themeColors={themeColors} onPress={() => setCalendarVisible(true)} />
       <CalendarSheet visible={active && calendarVisible} onClose={() => setCalendarVisible(false)}
         currentDate={date} customSchedule={{ ...value, repeat: normalizeScheduleRepeat(value.repeat) }}
-        onDateSelect={selected => { onChange({ ...value, starting_week: selected.toISOString() }); setCalendarVisible(false); }} />
+        onDateSelect={selected => { onChange({ ...value, starting_week: formatLocalDateKey(selected) }); setCalendarVisible(false); }} />
     </SettingsGroup>
   );
 }

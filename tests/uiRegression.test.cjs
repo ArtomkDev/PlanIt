@@ -81,6 +81,7 @@ async function mountNetworkStatus(t, { appState = 'active' } = {}) {
     online: () => seen.at(-1),
     everOffline: () => seen.includes(false),
     refreshes: () => refreshes,
+    unmount: () => act(async () => tree.unmount()),
     emit: state => act(async () => netListener(state)),
     app: state => act(async () => appListener(state)),
     wait: ms => { now += ms; },
@@ -91,6 +92,16 @@ const ONLINE = { isConnected: true, isInternetReachable: true };
 const CHECKING = { isConnected: true, isInternetReachable: null };
 const UNREACHABLE = { isConnected: true, isInternetReachable: false };
 const DISCONNECTED = { isConnected: false, isInternetReachable: false };
+
+test('a late initial connectivity reading cannot start a probe or timer after unmount', async t => {
+  const net = await mountNetworkStatus(t);
+  await net.unmount();
+  await net.emit(UNREACHABLE);
+  assert.equal(net.refreshes(), 0);
+  await net.emit(ONLINE);
+  await net.emit(DISCONNECTED);
+  assert.equal(net.timers.size, 0);
+});
 
 test('a reachability probe cut off in the background does not report an outage on return', async t => {
   const net = await mountNetworkStatus(t);
@@ -339,6 +350,7 @@ async function mountProvider(t, options = {}) {
     },
     '../utils/analytics/crashlytics': { logCrashlyticsError() {} },
     '../widgets/widgetService': {
+      clearWidgetScheduleData: async optionsToClear => options.clearWidget?.(optionsToClear),
       getWidgetSelectedScheduleId: async () => null,
       setWidgetSelectedScheduleId: async () => {},
       syncScheduleToWidget: (...args) => options.syncWidget?.(...args),
@@ -357,15 +369,24 @@ async function mountProvider(t, options = {}) {
   const useNetworkStatus = load('src/hooks/useNetworkStatus.js', mocks).default;
   let snapshot, tree;
   const { useTimeFormat } = mocks['./TimeFormatContext'];
-  function Probe() { snapshot = { ...useSchedule(), clock: useTimeFormat() }; return null; }
+  function Probe() {
+    const current = { ...useSchedule(), clock: useTimeFormat() };
+    snapshot = current;
+    React.useEffect(() => { options.onSession?.(current); }, [current.user?.uid]);
+    return null;
+  }
   function Session({ user }) {
     return React.createElement(ScheduleProvider, { guest: options.guest, user, isOnline: useNetworkStatus() }, React.createElement(Probe));
   }
-  const render = user => React.createElement(Session, { user });
+  const render = user => {
+    const session = React.createElement(Session, { user });
+    return options.strict ? React.createElement(React.StrictMode, null, session) : session;
+  };
   await act(async () => { tree = create(render(options.guest ? null : { uid: 'user-1' })); });
-  t.after(async () => act(async () => tree.unmount()));
+  const unmount = () => act(async () => tree.unmount());
+  t.after(unmount);
   return {
-    state: () => snapshot, writes, prefsWrites, appState: value => appStateListener(value),
+    state: () => snapshot, writes, prefsWrites, unmount, appState: value => appStateListener(value),
     connect: () => act(async () => networkListener(ONLINE)),
     async refreshUser(uid = 'user-1') { await act(async () => tree.update(render({ uid }))); },
   };
@@ -460,6 +481,34 @@ test('the iOS widget follows the loaded active schedule, edits and removal of th
     ['Existing schedule', 'Pinned'], ['Existing schedule', 'Updated'], [],
   ]);
 });
+
+for (const source of ['guest', 'local', 'cloud']) {
+  test(`Android keeps only the current widget on a failed ${source} read and still publishes recovery and deletion`, async t => {
+    const timers = mockTimers(t, [0]);
+    const updates = [], cleared = [];
+    let recovered = false;
+    const read = async () => {
+      if (!recovered) throw new Error('Read unavailable');
+      return fixture();
+    };
+    const guest = source === 'guest';
+    const userId = guest ? null : 'user-1';
+    const provider = await mountProvider(t, {
+      guest, platform: 'android', [source === 'cloud' ? 'readCloud' : 'readLocal']: read,
+      syncWidget: (schedule, _lang, uid) => updates.push([schedule?.id, uid]),
+      clearWidget: options => cleared.push(options),
+    });
+    assert.equal(provider.state().error, 'Read unavailable');
+    assert.deepEqual(cleared, [{ keepUserId: userId }]);
+    assert.equal(timers.timers.size, 0);
+    recovered = true;
+    await act(async () => provider.state().retryInitialization());
+    await timers.run(0);
+    await act(async () => provider.state().setData(prev => ({ ...prev, schedules: [] })));
+    await timers.run(0);
+    assert.deepEqual(updates, [['existing', userId], [undefined, userId]]);
+  });
+}
 
 test('guest web edits start saving on commit and protect reload until the local write finishes', async t => {
   const previousWindow = globalThis.window;
@@ -649,6 +698,79 @@ test('cold start reads the local schedule alongside preferences and skips a redu
   await act(async () => prefs.resolve({ currentScheduleId: 'existing' }));
   assert.equal(provider.state().schedule.name, 'Existing schedule');
   assert.equal(provider.writes.length, 0);
+});
+
+test('a class edit returns the current schedules and file library only after a real change', async t => {
+  const data = fixture();
+  data.global.fileLibrary = [{ id: 'a' }];
+  data.schedules.push({ ...data.schedules[0], id: 'deleted', isDeleted: true });
+  const provider = await mountProvider(t, { online: false, readLocal: async () => data });
+  let saved;
+  await act(async () => {
+    saved = provider.state().setScheduleDraft(previous => ({ ...previous, name: 'Edited' }));
+  });
+  assert.equal(saved.schedules[0].name, 'Edited');
+  assert.equal(saved.schedules[1].id, 'deleted');
+  assert.deepEqual(saved.global.fileLibrary, [{ id: 'a' }]);
+  assert.equal(provider.state().getDraftData(), saved);
+  assert.equal(provider.state().setScheduleDraft(previous => previous), undefined);
+});
+
+test('a closed guest session cannot accept an edit or confirm a durable write', async t => {
+  const provider = await mountProvider(t, { guest: true, strict: true, readLocal: async () => fixture() });
+  const actions = provider.state();
+  await provider.unmount();
+  const before = [provider.writes.length, provider.prefsWrites.length];
+  const stale = () => assert.fail('An expired editor must not run its updater');
+  assert.equal(actions.getDraftData(), null);
+  assert.equal(actions.setScheduleDraft(stale), undefined);
+  actions.setGlobalDraft(stale);
+  actions.setData(stale);
+  await assert.rejects(actions.setData(stale, { persistLocally: true }), /schedule_not_ready/);
+  await assert.rejects(actions.restoreSchedule('existing'), /schedule_not_ready/);
+  assert.deepEqual([provider.writes.length, provider.prefsWrites.length], before);
+});
+
+test('durable edits and device preferences stay with the mounted session across A to B to A', async t => {
+  const provider = await mountProvider(t, {
+    strict: true,
+    readLocal: async uid => {
+      const data = fixture();
+      data.schedules[0].name = uid;
+      return data;
+    },
+    onSession: ({ setData, user }) => {
+      // Child effects run before the provider starts loading the new account.
+      setData(previous => {
+        assert.equal(previous.schedules[0].name, user.uid);
+        return previous;
+      });
+    },
+  });
+  const first = provider.state();
+  const copy = { ...fixture().schedules[0], id: 'copy' };
+  const options = { persistLocally: true, select: true };
+  for (const uid of ['user-2', 'user-1']) {
+    await provider.refreshUser(uid);
+    const before = [provider.writes.length, provider.prefsWrites.length];
+    const stale = () => assert.fail('A previous session cannot edit this account');
+    assert.equal(first.getDraftData(), null);
+    assert.equal(provider.state().getDraftData().schedules[0].name, uid);
+    assert.equal(first.setScheduleDraft(stale), undefined);
+    first.setGlobalDraft(stale);
+    await assert.rejects(first.setData(fixture(), options), /schedule_not_ready/);
+    await assert.rejects(async () => first.addSchedule(copy, options), /schedule_not_ready/);
+    await assert.rejects(first.removeSchedule('existing'), /schedule_not_ready/);
+    assert.deepEqual([provider.writes.length, provider.prefsWrites.length], before);
+    assert.equal(provider.state().schedule.name, uid);
+  }
+  const active = provider.state();
+  await provider.refreshUser();
+  await act(async () => active.addSchedule(copy, options));
+  assert.equal(provider.state().schedule.id, 'copy');
+  assert.equal(provider.writes.at(-1).scope, 'user-1');
+  assert.equal(provider.writes.at(-1).data.schedules.at(-1).id, 'copy');
+  assert.equal(provider.prefsWrites.at(-1).currentScheduleId, 'copy');
 });
 
 test('continuous edits cannot postpone provider autosave past one minute', async t => {
@@ -1245,6 +1367,78 @@ test('a disk failure after receiving cloud data retains the fetched schedule ins
   assert.ok(provider.writes.every(write => write.data.schedules[0]?.id === 'existing'));
 });
 
+for (const offline of [false, true]) {
+  test(`an empty account recovers from a failed first disk write after ${offline ? 'reconnecting' : 'startup'}`, async t => {
+    const clock = captureProviderTimers(t);
+    const empty = { global: { ...fixture().global, currentScheduleId: null }, schedules: [] };
+    let deliver, writable = false;
+    const options = {
+      online: !offline, confirmSync: t.mock.fn(),
+      readCloud: async () => { if (offline) throw new Error('Unavailable'); return empty; },
+      writeLocal: async () => { if (!writable) throw new Error('Unavailable'); },
+      subscribe: (_uid, receive) => { deliver = receive; return () => {}; },
+    };
+    const provider = await mountProvider(t, options);
+    if (offline) {
+      await provider.connect();
+      await act(async () => deliver(empty, false));
+    }
+    assert.equal(provider.state().error, 'Unavailable');
+    assert.equal(options.confirmSync.mock.callCount(), 0);
+    writable = true;
+    await clock.advance(1000);
+    assert.equal(provider.writes.length, 2);
+    assert.deepEqual(provider.writes.at(-1), { data: empty, scope: 'user-1' });
+    if (!offline) await act(async () => deliver(empty, false));
+    assert.equal(provider.state().cloudSyncState, 'synced');
+    assert.equal(provider.state().error, null);
+    assert.deepEqual(provider.state().schedules, []);
+  });
+}
+
+test('a successful local startup retry preserves a subscription error received during the first write', async t => {
+  const clock = captureProviderTimers(t);
+  const writing = gate();
+  let deliver, failSubscription, attempts = 0;
+  const provider = await mountProvider(t, {
+    readCloud: async () => { throw new Error('Offline'); },
+    subscribe: (_uid, receive, fail) => { deliver = receive; failSubscription = fail; return () => {}; },
+    writeLocal: async () => {
+      if (++attempts > 1) return;
+      await writing.promise;
+      throw new Error('Disk unavailable');
+    },
+  });
+  await provider.connect();
+  let pending;
+  await act(async () => { pending = deliver(fixture(), false); });
+  await act(async () => failSubscription(new Error('Subscription denied')));
+  assert.equal(provider.state().error, 'Subscription denied');
+  await act(async () => { writing.resolve(); await pending; });
+  await clock.advance(1000);
+  assert.equal(provider.writes.length, 2);
+  assert.equal(provider.state().error, 'Subscription denied');
+});
+
+test('persistent startup write errors survive retry and never carry over to a different account', async t => {
+  const clock = captureProviderTimers(t);
+  const provider = await mountProvider(t, {
+    online: true, failWrite: true,
+    readCloud: async () => fixture(),
+    readLocal: async uid => uid === 'user-2' ? fixture() : null,
+  });
+  await clock.advance(3000);
+  assert.equal(provider.state().error, 'Disk unavailable');
+  await act(async () => provider.state().retryInitialization());
+  assert.equal(provider.state().error, 'Disk unavailable');
+  await provider.refreshUser('user-2');
+  const attempts = provider.writes.length;
+  await clock.advance(10000);
+  assert.equal(provider.writes.length, attempts);
+  assert.equal(provider.state().error, null);
+  assert.equal(provider.state().user.uid, 'user-2');
+});
+
 test('a successful empty read still permits first-run onboarding', async t => {
   const provider = await mountProvider(t, { guest: true });
   assert.equal(provider.state().error, null);
@@ -1374,7 +1568,7 @@ test('only imports from the schedule picker offer Back, while Close exits both s
   }
 });
 
-test('recognized preview keeps actions separate from the last class and scrolls below the iOS header', async t => {
+test('recognized preview labels the draft and pins actions outside the scroll area below the iOS header', async t => {
   const modal = await mountImport(t, undefined, '', 'ios', false, {
     active: { id: 'current', name: 'ІПЗ-23-фмб-іст, ІПЗ-24.2-1фмб' },
     props: { initialRecognition: true },
@@ -1384,18 +1578,25 @@ test('recognized preview keeps actions separate from the last class and scrolls 
     fromFile: true, recognized: true, scheduleName: 'Курс', scheduleData: { id: 'scan', name: 'Курс' },
   }));
   assert.equal(root.findByType('Scroll').props.underHeader, false);
+  assert.equal(root.findByType('Sheet').props.accessibilityLabel, 'Попередній перегляд');
+  assert.equal(root.findByType('SharedSchedulePreview').props.draft, true);
   const edit = button(root, 'common.edit');
   const createSchedule = button(root, 'onboarding.create_schedule');
   const actions = edit.parent;
-  assert.equal(actions.parent, root.findByType('SharedSchedulePreview').parent);
-  assert.equal(root.findByType('ScheduleUpdate').parent, actions);
+  assert.equal(actions.parent.parent, root.findByType('Sheet'));
+  assert.equal(root.findByType('Scroll').findAllByProps({ label: 'Створити розклад' }).length, 0);
+  const update = root.findByType('ScheduleUpdate').parent;
+  assert.equal(update.parent, root.findByType('SharedSchedulePreview').parent);
   assert.equal(createSchedule.parent, actions);
-  assert.equal(actions.props.style.width, '100%');
-  assert.ok(actions.props.style.marginTop > actions.props.style.gap);
+  assert.equal(update.props.style.width, '100%');
+  assert.ok(update.props.style.marginTop > update.props.style.gap);
+  assert.ok(Object.assign({}, ...actions.parent.props.style).paddingBottom >= 16);
   assert.ok(actions.props.style.gap >= 8);
   await act(async () => edit.props.onPress());
   assert.equal(root.findByType('Scroll').props.underHeader, true);
   assert.equal(root.findByType('Recognition').props.hidden, false);
+  assert.equal(root.findByType('Sheet').props.accessibilityLabel, 'Розпізнавання розкладу');
+  assert.equal(button(root, 'onboarding.create_schedule'), undefined);
   assert.equal(modal.added.length, 0);
 });
 
@@ -2501,10 +2702,12 @@ test('with an accent waiting in the changes bar Orbit changes ask to save it fir
   assert.deepEqual(screen.value().theme, ['dark', 'pine']);
 });
 
-function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions, presentation, onPreventRemove, changeLiveSchedule }) {
+function loadScheduleEditor({ navigation, route, dialog, schedules = [], active, loading, actions, presentation, onPreventRemove,
+  changeLiveSchedule, getLiveShare, watchLiveMembers, user = { uid: 'follower' } }) {
   return load('src/pages/Settings/components/ScheduleEditorScreen.jsx', {
     '../../../config/scheduleRecognition': { showScheduleRecognition: true },
     '../../../components/modals/ImportScheduleModal': { default: 'ImportModal' },
+    '../../../components/modals/ShareScheduleModal': { default: 'ShareModal' },
     'react-native': {
       View: 'View', Text: 'Text', Pressable: 'Button', TouchableOpacity: 'Button', TextInput: 'Input',
       StyleSheet: { create: x => x }, Platform: { OS: 'ios' }, LayoutAnimation: {}, UIManager: {},
@@ -2514,20 +2717,22 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     },
     '@react-navigation/native': {
       useNavigation: () => navigation, useRoute: () => route,
-      useFocusEffect: React.useEffect, usePreventRemove: onPreventRemove,
+      useFocusEffect: callback => React.useEffect(callback, [callback]), usePreventRemove: onPreventRemove,
     },
     '../../../hooks/useAppTheme': () => ({ colors: themes.getColors('light', 'blue') }),
     '@react-native-community/datetimepicker': 'TimePicker',
     'phosphor-react-native': new Proxy({}, { get: (_, key) => key }),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
     'expo-crypto': { randomUUID: () => 'new-schedule' },
-    '../../../services/liveScheduleService': { changeLiveSchedule },
-    '../../services/liveScheduleService': { changeLiveSchedule },
+    '../../../services/liveScheduleService': { changeLiveSchedule, getLiveShare },
+    '../../services/liveScheduleService': { changeLiveSchedule, watchLiveMembers, isLiveCode: code => code.startsWith('LIVE') },
     '../../context/AppDialogContext': { useAppDialog: () => dialog },
+    '../ui/AccountAvatar': 'Avatar', '../ui/MorphingLoader': 'Loader', '../ui/AppSwitch': 'Switch', './ReportPhotoButton': 'ReportPhoto',
+    '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' }, '../ui/CloseButton': 'Close',
     '../ui/TabSwitcher': 'Tabs', '../ui/SettingsKit/SettingsGroup': 'Group',
     '../ui/SettingsKit/SettingsRow': props => React.createElement('Row', props, props.rightContent),
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ schedules, global: {}, lang: 'uk', user: { uid: 'follower' } }),
+      useScheduleData: () => ({ schedules, schedule: active?.(), isLoading: loading?.(), global: {}, lang: 'uk', user, guest: !user }),
       useScheduleActions: () => actions,
       useScheduleLayout: () => ({ tabBarHeight: 80 }),
     },
@@ -2537,7 +2742,8 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     },
     '../../../context/AppDialogContext': { useAppDialog: () => dialog },
     '../context/AppDialogContext': { useAppDialog: () => dialog },
-    '../../../components/ui/SettingsHeader': props => React.createElement('Header', {}, props.rightButton),
+    '../../../components/ui/SettingsHeader': props => React.createElement('Header', { onBack: props.onBack }, props.rightButton),
+    '../../../components/ui/BlymLoader': 'Loader',
     '../../../components/ui/KeyboardAvoidingView': 'Keyboard',
     '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/CalendarSheet/CalendarSheet': 'Calendar',
     './ui/TabSwitcher': 'Tabs', './ui/SettingsKit/SettingsGroup': 'Group', './ui/SettingsKit/SettingsRow': 'Row', '../utils/haptics': { triggerHaptic() {} },
@@ -2551,6 +2757,63 @@ function loadScheduleEditor({ navigation, route, dialog, schedules = [], actions
     ...(presentation && { '../../../layouts/SettingsPresentationContext': { useSettingsPresentation: () => presentation } }),
   }).default;
 }
+
+test('a missing editor link waits for loading, offers the schedule list and opens a valid link on the same screen', async t => {
+  const route = { name: 'ScheduleEditorScreen', params: { scheduleId: 'new-schedule' } };
+  const schedules = [{ id: 'active', name: 'Мій розклад' }];
+  const popped = [];
+  let tree, loading = true;
+  const Component = loadScheduleEditor({
+    route, schedules, active: () => schedules[0], loading: () => loading,
+    navigation: { popTo: name => popped.push(name) }, actions: {}, dialog: {}, onPreventRemove() {},
+  });
+  const render = () => React.createElement(Component);
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  const names = () => tree.root.findAllByProps({ accessibilityLabel: tr('common.schedule_name') });
+  assert.equal(names().length, 0);
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityLabel, tr('schedule.loading'));
+  loading = false;
+  await act(async () => tree.update(render()));
+  assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, tr('settings.schedule_editor.unavailable'));
+  assert.equal(names().length, 0);
+  assert.equal(tree.root.findAllByProps({ accessibilityLabel: tr('common.save') }).length, 0);
+  assert.equal(tree.root.findByType('Header').props.onBack, tree.root.findByProps({ label: tr('settings.layer.schedules') }).props.onPress);
+  await act(async () => tree.root.findByProps({ label: tr('settings.layer.schedules') }).props.onPress());
+  assert.deepEqual(popped, ['ScheduleSwitcher']);
+  route.params = { scheduleId: 'active' };
+  await act(async () => tree.update(render()));
+  assert.equal(names()[0].props.value, 'Мій розклад');
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  route.params = { isNew: true, scheduleId: 'deleted' };
+  await act(async () => tree.update(render()));
+  assert.equal(names()[0].props.value, '');
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+});
+
+test('an explicit schedule arriving late keeps its open draft if later removed', async t => {
+  const schedules = [];
+  const route = { name: 'ScheduleEditorScreen', params: { scheduleId: 'late' } };
+  let tree, loading = true;
+  const Component = loadScheduleEditor({
+    route, schedules, active: () => schedules[0], loading: () => loading,
+    navigation: {}, actions: {}, dialog: {}, onPreventRemove() {},
+  });
+  const render = () => React.createElement(Component);
+  await act(async () => { tree = create(render()); });
+  t.after(() => act(async () => tree.unmount()));
+  schedules.push({ id: 'late', name: 'Курс' });
+  loading = false;
+  await act(async () => tree.update(render()));
+  const name = () => tree.root.findByProps({ accessibilityLabel: tr('common.schedule_name') });
+  assert.equal(name().props.value, 'Курс');
+  await act(async () => name().props.onChangeText('Чернетка'));
+  schedules.pop();
+  await act(async () => tree.update(render()));
+  assert.equal(name().props.value, 'Чернетка');
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+});
 
 test('scanning from the editor uses the open schedule and protects unsaved edits', async t => {
   const week = { id: 'week', name: 'Тиждень', repeat: 1 };
@@ -2573,6 +2836,96 @@ test('scanning from the editor uses the open schedule and protects unsaved edits
     await act(async () => tree.root.findByProps({ accessibilityLabel: tr('common.schedule_name') }).props.onChangeText('Змінено'));
     assert.equal(scan().props.disabled, true);
     assert.equal(scan().props.desc, tr('settings.layer.unsaved_changes_blocked'));
+  }
+});
+
+test('owners manage live access for the open schedule without changing their draft', async t => {
+  const schedules = [{ id: 'current' }, { id: 'group', name: 'Група', repeat: 1 }];
+  const code = 'LIVE' + 'A'.repeat(28), reads = [], changes = [], subscriptions = [];
+  let tree, deliver, closed = 0;
+  const Component = loadScheduleEditor({
+    navigation: {}, route: { name: 'ScheduleEditorScreen', params: { scheduleId: 'group' } },
+    schedules, active: () => schedules[0], user: { uid: 'owner' }, actions: {}, onPreventRemove() {},
+    dialog: { confirm: async () => true },
+    getLiveShare: async (...args) => { reads.push(args); return { code, requireSignIn: false, requireApproval: false }; },
+    watchLiveMembers: (uid, id, link, next) => { subscriptions.push([uid, id, link]); deliver = next; return () => { closed++; }; },
+    changeLiveSchedule: async (uid, operation) => { changes.push([uid, operation]); return operation; },
+  });
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = key => tree.root.findByProps({ label: tr('share.' + key) }).props;
+  const name = () => tree.root.findByProps({ accessibilityLabel: tr('common.schedule_name') }).props;
+  await act(async () => name().onChangeText('Чернетка'));
+  assert.deepEqual(reads, []);
+  await act(async () => row('live_access').onPress());
+  assert.deepEqual(reads, [['owner', 'group']]);
+  assert.deepEqual(subscriptions, [['owner', 'group', code]]);
+  assert.equal(row('require_sign_in').accessibilityState.checked, false);
+  await act(async () => row('approval').onPress());
+  assert.equal(row('require_sign_in').disabled, true);
+  await act(async () => deliver([{ uid: 'reader', publicId: 'ID', status: 'active', approved: true, revision: 'r1' }]));
+  await act(async () => row('collaboration.permissions_title').onPress());
+  await act(async () => row('collaboration.permissions.deleteClass').onPress());
+  await act(async () => row('collaboration.grantEdit').onPress());
+  assert.deepEqual(changes, [
+    ['owner', { action: 'policy', scheduleId: 'group', code, requireSignIn: true, requireApproval: true }],
+    ['owner', { action: 'setEditPermissions', scheduleId: 'group', code, memberId: 'reader', revision: 'r1',
+      editPermissions: ['addClass', 'updateClass', 'changeTime', 'deleteClass'] }],
+  ]);
+  await act(async () => row('live_access').onPress());
+  assert.equal(closed, 1);
+  assert.equal(name().value, 'Чернетка');
+});
+
+test('current schedule access ignores stale reads, retries failures and refreshes after publishing', async t => {
+  const schedules = [{ id: 'first' }, { id: 'second' }], reading = Promise.withResolvers();
+  const code = 'LIVE' + 'B'.repeat(28), subscriptions = [];
+  let active = schedules[0], attempts = 0, tree;
+  const Component = loadScheduleEditor({
+    navigation: {}, route: { name: 'SettingsOverview', params: {} }, schedules, active: () => active,
+    actions: {}, dialog: {}, onPreventRemove() {},
+    getLiveShare: async (_, id) => {
+      if (id === 'first') return reading.promise;
+      if (++attempts === 1) throw new Error('offline');
+      return attempts === 2 ? null : { code, requireApproval: true };
+    },
+    watchLiveMembers: (_, id, link) => { subscriptions.push([id, link]); return () => {}; },
+  });
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = key => tree.root.findAllByType('Row').find(node => node.props.label === tr(key))?.props;
+  const toggle = () => act(async () => row('share.live_access').onPress());
+  await toggle();
+  assert.equal(row('share.live_access').loading, true);
+  active = schedules[1];
+  await act(async () => tree.update(React.createElement(Component)));
+  await act(async () => reading.resolve({ code: 'LIVE' + 'A'.repeat(28) }));
+  assert.equal(row('share.live_access').accessibilityState.expanded, false);
+  await toggle();
+  assert.equal(row('share.publish_live'), undefined);
+  assert.equal(row('common.retry').desc, tr('share.manager_load_failed'));
+  await act(async () => row('common.retry').onPress());
+  await act(async () => row('share.publish_live').onPress());
+  const modal = tree.root.findByType('ShareModal').props;
+  assert.equal(modal.scheduleToShare, active);
+  assert.equal(modal.initialMethod, 'live');
+  assert.deepEqual(subscriptions, []);
+  await act(async () => modal.onClose());
+  assert.deepEqual(subscriptions, [['second', code]]);
+  assert.equal(row('share.approval').accessibilityState.checked, true);
+});
+
+test('guests and unsaved schedules have no owner access controls', async t => {
+  for (const [user, params] of [[null, {}], [{ uid: 'owner' }, { isNew: true }], [{ uid: 'owner' }, { isInitialSetup: true }]]) {
+    const current = { id: 'week' };
+    const Component = loadScheduleEditor({
+      navigation: {}, route: { name: 'ScheduleEditorScreen', params }, schedules: [current], active: () => current,
+      user, actions: {}, dialog: {}, onPreventRemove() {},
+    });
+    let tree;
+    await act(async () => { tree = create(React.createElement(Component)); });
+    assert.equal(tree.root.findAllByProps({ label: tr('share.live_access') }).length, 0);
+    await act(async () => tree.unmount());
   }
 });
 
@@ -2630,6 +2983,38 @@ test('followers can request editing access, copy a schedule, toggle its tasks an
   assert.deepEqual(calls.navigated, ['ScheduleSwitcher', 'popTo:ScheduleSwitcher'], 'leaving replaces the editor of the schedule that is gone');
 });
 
+test('live history explains App Check failures and lets the user retry loading backups', async t => {
+  const live = { id: 'live', name: 'Курс', liveCode: 'LIVE', editAccess: 'editor' };
+  const failures = [
+    ['recaptcha', 'Не вдалося пройти перевірку reCAPTCHA. Перевірте, чи браузер її не блокує.'],
+    ['throttled', 'Кількість перевірок PlanIt тимчасово обмежено. Спробуйте пізніше.'],
+    ['timeout', 'Час перевірки PlanIt минув. Оновіть сторінку й повторіть спробу.'],
+    [undefined, tr('task_assistant.app_check')],
+  ];
+  let attempt = 0;
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => true }, route: { name: 'ScheduleEditorScreen', params: { scheduleId: 'live' } },
+    schedules: [live], actions: {}, dialog: {}, onPreventRemove() {},
+    changeLiveSchedule: async (uid, operation) => {
+      assert.equal(uid, 'follower');
+      assert.deepEqual(operation, { action: 'collaboration', code: 'LIVE' });
+      if (attempt < failures.length) throw Object.assign(new Error('app_check'), { reason: failures[attempt++][0] });
+      return { sourceVersion: 2, events: [], backups: [] };
+    },
+  });
+  let tree;
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const press = key => act(async () => tree.root.findByProps({ label: tr('share.collaboration.' + key) }).props.onPress());
+  await press('history');
+  for (const [, message] of failures) {
+    assert.equal(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, message);
+    await press('refresh');
+  }
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  assert.ok(tree.root.findByProps({ label: tr('share.collaboration.no_backups') }));
+});
+
 test('editors can create backups and only restore the checkpoint authorized by the server', async t => {
   const requests = [], confirmations = [], alerts = [];
   const live = { id: 'live', name: 'Курс', version: 2, liveCode: 'LIVE', editAccess: 'editor' };
@@ -2676,6 +3061,18 @@ test('editors can create backups and only restore the checkpoint authorized by t
     { action: 'restoreBackup', code: 'LIVE', sourceVersion: 11, backupId: 'current' },
     { action: 'collaboration', code: 'LIVE' },
   ]);
+  live.editPermissions = ['changeTime', 'history'];
+  await act(async () => tree.update(React.createElement(Component)));
+  await act(async () => row('your_permissions').props.onPress());
+  assert.ok(row('permissions.changeTime'));
+  assert.equal(row('permissions.updateClass'), undefined);
+  assert.ok(row('history'));
+  assert.equal(row('createBackup'), undefined);
+  assert.equal(tree.root.findAllByType('Button').some(item => item.props.label === tr('share.collaboration.restore')), false);
+  live.editPermissions = ['changeTime'];
+  await act(async () => tree.update(React.createElement(Component)));
+  assert.equal(row('history'), undefined);
+  assert.equal(row('requestEdit'), undefined);
   delete live.editAccess;
   await act(async () => tree.update(React.createElement(Component)));
   assert.equal(row('history'), undefined, 'revocation removes the audit and cached backup rows');
@@ -2855,6 +3252,104 @@ test('the settings dialog keeps schedule edits in the changes bar instead of a s
   assert.equal(saved.at(-1).schedules[0].name, 'Renamed');
   assert.equal(changes, null);
   assert.equal(wentBack, 0, 'saving keeps the page open');
+});
+
+test('a draft for the current schedule stays with its own classes after the active schedule changes', async t => {
+  const schedules = [
+    { id: 'first', name: 'Перший', schedule: [{ week1: ['math'] }], tasks: [{ id: 'one' }] },
+    { id: 'second', name: 'Другий', schedule: [{ week1: ['history'] }], tasks: [{ id: 'two' }] },
+  ];
+  let active = schedules[0], tree, saved;
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => false }, route: { name: 'SettingsOverview' },
+    dialog: {}, schedules, active: () => active,
+    actions: { setData: update => { saved = update({ schedules }); } }, onPreventRemove() {},
+  });
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const name = () => tree.root.findByProps({ accessibilityLabel: tr('common.schedule_name') });
+  await act(async () => name().props.onChangeText('Нова назва'));
+  active = schedules[1];
+  await act(async () => tree.update(React.createElement(Component)));
+  assert.equal(name().props.value, 'Нова назва');
+  await act(async () => button(tree.root, 'common.save').props.onPress());
+  assert.equal(saved.schedules[0].name, 'Нова назва');
+  assert.equal(saved.schedules[0].schedule[0].week1[0].subjectId, 'math');
+  assert.deepEqual(saved.schedules[0].tasks, [{ id: 'one' }]);
+  assert.equal(saved.schedules[1], schedules[1]);
+});
+
+test('a remotely removed schedule cannot be saved through the next active schedule', async t => {
+  const schedules = [{ id: 'first', name: 'Перший' }, { id: 'second', name: 'Другий' }];
+  let tree, guard;
+  const alerts = [], saved = [];
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => false }, route: { name: 'SettingsOverview' },
+    dialog: { alert: options => alerts.push(options) }, schedules, active: () => schedules[0],
+    actions: { setData: update => saved.push(update({ schedules })) },
+    onPreventRemove: enabled => { guard = enabled; },
+  });
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByProps({ accessibilityLabel: tr('common.schedule_name') }).props.onChangeText('Зміни'));
+  schedules.shift();
+  await act(async () => tree.update(React.createElement(Component)));
+  await act(async () => button(tree.root, 'common.save').props.onPress());
+  assert.equal(saved.length, 0);
+  assert.equal(alerts[0].message, tr('settings.schedule_editor.unavailable'));
+  assert.equal(guard, true);
+});
+
+test('a slot removed while empty cannot silently erase a class synced before save', async t => {
+  const schedules = [{
+    id: 'week', name: 'Розклад', repeat: 1, duration: 45, breaks: [10], slotDurations: [45, 60],
+    schedule: [{ week1: [] }],
+  }];
+  const alerts = [], saved = [];
+  let tree;
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => false }, route: { name: 'SettingsOverview' },
+    dialog: { alert: options => alerts.push(options) }, schedules, active: () => schedules[0],
+    actions: { setData: update => saved.push(update({ schedules })) }, onPreventRemove() {},
+  });
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => button(tree.root, 'settings.schedule_editor.timing.remove').props.onPress());
+  schedules[0] = { ...schedules[0], dateLessons: [
+    { date: '2027-01-04', lessons: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 2 }] },
+  ] };
+  await act(async () => tree.update(React.createElement(Component)));
+  await act(async () => button(tree.root, 'common.save').props.onPress());
+  assert.equal(saved.length, 0);
+  assert.equal(alerts[0].message, tr('settings.schedule_editor.timing.changed'));
+});
+
+test('a slot used only on a specific date asks before removal and leaves that date overridden', async t => {
+  let tree, saved;
+  const confirms = [];
+  const schedules = [{
+    id: 'week', name: 'Тиждень', repeat: 1, start_time: '08:30', duration: 45, breaks: [10], slotDurations: [45, 60],
+    schedule: [{ week1: [{ subjectId: 'physics', timeMode: 'slot', slotNumber: 1 }] }],
+    dateLessons: [{ date: '2027-01-04', lessons: [{ subjectId: 'math', timeMode: 'slot', slotNumber: 2 }] }],
+  }];
+  const Component = loadScheduleEditor({
+    navigation: { canGoBack: () => false }, route: { params: { scheduleId: 'week' } },
+    dialog: { confirm: async options => { confirms.push(options); return confirms.length > 1; } },
+    schedules, actions: { setData: update => { saved = update({ schedules }); } }, onPreventRemove() {},
+  });
+  await act(async () => { tree = create(React.createElement(Component)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const remove = () => button(tree.root, 'settings.schedule_editor.timing.remove').props.onPress();
+  await act(async () => remove());
+  assert.equal(confirms.length, 1);
+  assert.equal(confirms[0].destructive, true);
+  assert.equal(confirms[0].message, i18n.t('settings.schedule_editor.timing.remove_lessons_one', 'uk', { count: 1 }));
+  await act(async () => remove());
+  assert.equal(confirms.length, 2);
+  await act(async () => button(tree.root, 'common.save').props.onPress());
+  assert.deepEqual(saved.schedules[0].slotDurations, [45]);
+  assert.deepEqual(saved.schedules[0].dateLessons, [{ date: '2027-01-04', lessons: [null] }]);
+  assert.equal(saved.schedules[0].schedule[0].week1[0].subjectId, 'physics');
 });
 
 test('a confirmed slot removal deletes the classes in that slot when the schedule is saved', async t => {
@@ -3247,6 +3742,25 @@ async function mountScheduleControl(t, name, initialValue, options = {}) {
   };
 }
 
+test('the cycle editor shows a legacy UTC Monday on the same day as the schedule west of UTC', async t => {
+  const { setTestTimeZone } = require('./testTimeZone.cjs');
+  setTestTimeZone(t, 'America/Los_Angeles');
+  const editor = await mountScheduleControl(t, 'ScheduleCycleEditor', { repeat: '2', starting_week: '2026-09-07T00:00:00.000Z' });
+  const monday = new Date(2026, 8, 7);
+  assert.equal(editor.root().findByType('Calendar').props.currentDate.toDateString(), monday.toDateString());
+  const row = editor.root().findAllByType('Row').find(item => item.props.icon === 'CalendarBlank');
+  assert.equal(row.props.value, monday.toLocaleDateString('uk', { day: 'numeric', month: 'long', year: 'numeric' }));
+});
+
+test('the cycle editor stores the chosen calendar day without converting local midnight to UTC', async t => {
+  const { setTestTimeZone } = require('./testTimeZone.cjs');
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const editor = await mountScheduleControl(t, 'ScheduleCycleEditor', { repeat: '2', starting_week: null });
+  await act(async () => editor.root().findByType('Calendar').props.onDateSelect(new Date(2026, 8, 7)));
+  assert.equal(editor.value().starting_week, '2026-09-07');
+  assert.equal(editor.root().findByType('Calendar').props.currentDate.getDay(), 1);
+});
+
 test('the weeks stepper stays within the supported range and clamps stored values', async t => {
   const editor = await mountScheduleControl(t, 'ScheduleCycleEditor', { repeat: '1', starting_week: '2026-10-12' });
   const fewer = () => rowControl(editor.root(), 'settings.schedule_editor.fewer_weeks');
@@ -3381,6 +3895,66 @@ test('native backup picker previews the copied JSON and preserves the imported t
   assert.deepEqual(modal.added, []);
   await act(async () => button(modal.root(), 'share.add_to_account_btn').props.onPress());
   assert.equal(modal.added[0].tasks[0].text, 'Read');
+});
+
+test('late native file metadata cannot replace a new backup after reopening the import sheet', async t => {
+  for (const platform of ['android', 'ios']) {
+    const info = Promise.withResolvers();
+    const reads = [], deleted = [];
+    let picks = 0;
+    const modal = await mountImport(t, undefined, '', platform, false, {
+      picker: { getDocumentAsync: async () => ({ assets: [++picks === 1
+        ? { uri: 'file:///old.json' } : { uri: 'file:///new.json', size: 120 }] }) },
+      files: {
+        EncodingType: { UTF8: 'utf8' },
+        getInfoAsync: () => info.promise,
+        readAsStringAsync: async uri => {
+          reads.push(uri);
+          return JSON.stringify({ name: uri, planitBackupVersion: 1, tasks: [] });
+        },
+        deleteAsync: async uri => deleted.push(uri),
+      },
+    });
+    const pick = () => button(modal.root(), 'share.import_file').props.onPress();
+    let first;
+    await act(async () => { first = pick(); await pick(); });
+    assert.equal(picks, 1);
+    await act(async () => modal.root().findByType('Sheet').props.onClose());
+    await modal.update(false);
+    await modal.update(true);
+    await act(async () => pick());
+    await act(async () => { info.resolve({ size: 100 }); await first; });
+    assert.deepEqual(reads, ['file:///new.json']);
+    assert.deepEqual(deleted, ['file:///new.json', 'file:///old.json']);
+    assert.equal(modal.root().findByType('SharedSchedulePreview').props.schedule.name, 'file:///new.json');
+    await act(async () => button(modal.root(), 'share.add_to_account_btn').props.onPress());
+    assert.deepEqual(modal.added.map(item => item.name), ['file:///new.json']);
+  }
+});
+
+test('a late import save does not dismiss a reopened sheet or discard its source file', async t => {
+  const save = Promise.withResolvers();
+  const onImported = t.mock.fn();
+  const modal = await mountImport(t, undefined, '', 'web', false, {
+    props: { initialRecognition: true, onImported }, save: () => save.promise,
+  });
+  const preview = name => act(async () => modal.root().findByType('Recognition').props.onPreview({
+    fromFile: true, recognized: true, scheduleName: name, scheduleData: { id: name, name },
+  }));
+  const add = () => button(modal.root(), 'onboarding.create_schedule').props.onPress();
+  await preview('First');
+  await act(async () => { void add(); });
+  assert.equal(modal.added.length, 1);
+  await modal.update(false);
+  await modal.update(true);
+  await preview('Second');
+  await act(async () => save.resolve());
+  assert.equal(onImported.mock.callCount(), 0);
+  assert.equal(modal.closed(), 0);
+  await act(async () => add());
+  assert.deepEqual(modal.active, ['First', 'Second']);
+  assert.equal(onImported.mock.callCount(), 1);
+  assert.equal(modal.closed(), 1);
 });
 
 test('schedule file import copy mentions drag-and-drop only on desktop web, not touch or native devices', async t => {

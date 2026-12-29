@@ -72,6 +72,7 @@ const makeFakes = (initialDocuments = []) => {
   return {
     documents,
     commits,
+    get listenerCount() { return [...snapshotListeners.values()].flat().length; },
     storageObjects,
     storageApi: {
       ref: (_storage, location) => location,
@@ -171,16 +172,28 @@ const makeFakes = (initialDocuments = []) => {
   };
 };
 
-const loadFirestore = (fakes) => {
-  const source = fs.readFileSync(firestorePath, 'utf8');
+const compileModule = (filePath, mocks = new Map()) => {
+  const source = fs.readFileSync(filePath, 'utf8');
   const transformed = babel.transformSync(source, {
-    filename: firestorePath,
+    filename: filePath,
     plugins: ['@babel/plugin-transform-modules-commonjs'],
   }).code;
-  const testModule = new Module(firestorePath, module);
-  testModule.filename = firestorePath;
-  testModule.paths = Module._nodeModulePaths(path.dirname(firestorePath));
+  const testModule = new Module(filePath, module);
+  testModule.filename = filePath;
+  testModule.paths = Module._nodeModulePaths(path.dirname(filePath));
+  const originalRequire = testModule.require.bind(testModule);
+  testModule.require = (request) => (
+    mocks.has(request) ? mocks.get(request) : originalRequire(request)
+  );
+  testModule._compile(transformed, filePath);
+  return testModule.exports;
+};
 
+const scheduleSync = compileModule(path.resolve(__dirname, '../src/utils/scheduleSync.js'), new Map([
+  ['./scheduleDisplay', compileModule(path.resolve(__dirname, '../src/utils/scheduleDisplay.js'))],
+]));
+
+const loadFirestore = (fakes) => {
   const mocks = new Map([
     ['firebase/firestore', fakes.api],
     ['firebase/storage', fakes.storageApi],
@@ -190,13 +203,9 @@ const loadFirestore = (fakes) => {
     ['../utils/analytics/crashlytics', { logCrashlyticsError: () => {} }],
     ['../utils/deviceService', { getDeviceId: async () => 'device-1' }],
     ['../utils/scheduleDataFingerprint', require('../src/utils/scheduleDataFingerprint.js')],
+    ['../utils/scheduleSync', scheduleSync],
   ]);
-  const originalRequire = testModule.require.bind(testModule);
-  testModule.require = (request) => (
-    mocks.has(request) ? mocks.get(request) : originalRequire(request)
-  );
-  testModule._compile(transformed, firestorePath);
-  return testModule.exports;
+  return compileModule(firestorePath, mocks);
 };
 
 const flushAsyncWork = async (turns = 3) => {
@@ -450,18 +459,21 @@ test('a task edit uploads only the changed list and version fields while acknowl
 test('a follower uploads only their own tasks beside a subscription the server has since updated', async () => {
   const path = 'users/follower/schedules/live-1';
   const liveCode = 'LIVE' + 'A'.repeat(28);
-  const stored = { version: 6, lastModified: 500, liveCode, includeTasks: true, allowTasks: true, sourceVersion: 9 };
+  const stored = { version: 6, lastModified: 500, liveCode, includeTasks: true, allowTasks: true, sourceVersion: 9,
+    editAccess: 'editor', editPermissions: ['changeTime'] };
   const fakes = makeFakes([{ path, data: stored }]);
   const firestore = loadFirestore(fakes);
   const tasks = [{ id: 'mine', text: 'Read', completed: false }];
   const draft = {
     id: 'live-1', liveCode, includeTasks: true, allowTasks: true, sourceVersion: 7, version: 4, baseVersion: 4,
+    editAccess: 'editor', editPermissions: ['addClass', 'deleteClass'],
     lastModified: 600, lastSynced: 400, tasks, liveCache: { name: 'Group' },
   };
   const result = await firestore.saveSchedule('follower', { schedules: [draft] }, true);
   assert.deepEqual(Object.keys(fakes.commits[0].value).sort(), ['lastModified', 'tasks', 'version']);
   assert.deepEqual(fakes.documents.get(path), { ...stored, tasks, version: 7, lastModified: result.committedAt });
   assert.equal(result.schedules[0].sourceVersion, 9, 'the server fields come from the stored subscription');
+  assert.deepEqual(result.schedules[0].editPermissions, ['changeTime'], 'a private task cannot restore older permissions');
   assert.equal(result.schedules[0].liveCache, undefined);
 
   const ended = makeFakes([{ path, data: { version: 8, lastModified: 700, isDeleted: true } }]);
@@ -580,12 +592,69 @@ test('an unsupported realtime cloud schema reaches the error handler without rep
   const firestore = loadFirestore(fakes);
   const errors = [], deliveries = [];
   const unsubscribe = firestore.subscribeToSchedule('schema-user', payload => deliveries.push(payload), error => errors.push(error));
+  assert.equal(fakes.listenerCount, 2);
   assert.doesNotThrow(() => fakes.emitDocument('users/schema-user/global/settings', { _c: 'old-format', _p: 'data' }));
   fakes.emitCollection('users/schema-user/schedules', []);
   await flushAsyncWork();
   assert.equal(errors[0]?.code, 'sync/unsupported-cloud-schema');
   assert.equal(deliveries.length, 0);
+  assert.equal(fakes.listenerCount, 0);
   unsubscribe();
+});
+
+test('a failed schedule listener releases the settings listener and reports the failure once', () => {
+  const fakes = makeFakes();
+  const listen = fakes.api.onSnapshot;
+  let fail;
+  fakes.api.onSnapshot = (ref, options, next, error) => {
+    const stop = listen(ref, options, next, error);
+    if (ref.kind === 'collection') fail = reason => { stop(); error(reason); };
+    return stop;
+  };
+  const firestore = loadFirestore(fakes);
+  const errors = [];
+  const unsubscribe = firestore.subscribeToSchedule('failed', () => {}, error => errors.push(error));
+  const denied = Object.assign(new Error('Access denied'), { code: 'permission-denied' });
+  fail(denied);
+  assert.equal(fakes.listenerCount, 0);
+  fail(denied);
+  unsubscribe();
+  assert.deepEqual(errors, [denied]);
+});
+
+test('a failure while registering the second listener releases the first', () => {
+  const fakes = makeFakes();
+  const listen = fakes.api.onSnapshot;
+  const failure = new Error('Failed to start the schedule listener');
+  fakes.api.onSnapshot = (ref, ...args) => {
+    if (ref.kind === 'collection') throw failure;
+    return listen(ref, ...args);
+  };
+  const firestore = loadFirestore(fakes);
+  const errors = [];
+  const unsubscribe = firestore.subscribeToSchedule('partial', () => {}, error => errors.push(error));
+  assert.deepEqual(errors, [failure]);
+  assert.equal(fakes.listenerCount, 0);
+  unsubscribe();
+});
+
+test('a delivery that rejects after unsubscribing cannot surface a stale error', async () => {
+  const fakes = makeFakes();
+  const firestore = loadFirestore(fakes);
+  const errors = [];
+  const delivery = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const unsubscribe = firestore.subscribeToSchedule('old', () => {
+    started.resolve();
+    return delivery.promise;
+  }, error => errors.push(error));
+  fakes.emitDocument('users/old/global/settings', { version: 1, lastModified: 10 });
+  fakes.emitCollection('users/old/schedules', []);
+  await started.promise;
+  unsubscribe();
+  delivery.reject(new Error('Unable to apply an old snapshot'));
+  await flushAsyncWork();
+  assert.deepEqual(errors, []);
 });
 
 test('missing cloud document is a conflict for a previously synced active schedule', async () => {
@@ -749,6 +818,38 @@ test('an attachment deletion intent commits only with the schedule changes that 
   assert.equal(committed.schedules[0].version, 3);
   assert.deepEqual(fakes.documents.get(globalPath).attachmentDeletionQueue, draft.global.attachmentDeletionQueue);
   assert.deepEqual(fakes.documents.get(schedulePath).tasks, []);
+});
+
+test('only deleting a missing schedule skips checking unpublished attachment references', async t => {
+  const path = 'users/owner/schedules/draft';
+  const storagePath = 'users/owner/attachments/file/new/note.pdf';
+  const fakes = makeFakes();
+  const metadata = t.mock.method(fakes.storageApi, 'getMetadata');
+  const firestore = loadFirestore(fakes);
+  const remove = (baseVersion) => firestore.saveSchedule('owner', {
+    schedules: [{
+      id: 'draft', version: baseVersion, baseVersion, lastModified: 250, isDeleted: true, deletedAt: 250,
+      tasks: [{ attachments: [{ storagePath }] }],
+    }],
+  }, true);
+
+  const result = await remove(0);
+  assert.ok(result.schedules[0].lastSynced >= 250);
+  assert.equal(result.schedules[0].version, 0);
+  assert.equal(fakes.documents.has(path), false);
+  assert.equal(metadata.mock.callCount(), 0);
+
+  const existing = { version: 3, lastModified: 200, tasks: [{ attachments: [{ fileId: 'old' }] }] };
+  fakes.documents.set(path, existing);
+  await assert.rejects(remove(2), { code: 'sync/conflict' });
+  assert.equal(metadata.mock.callCount(), 0);
+  await assert.rejects(remove(3), { code: 'sync/attachment-unavailable' });
+  assert.equal(metadata.mock.callCount(), 1);
+  assert.deepEqual(fakes.documents.get(path), existing);
+  fakes.storageObjects.add(storagePath);
+  await remove(3);
+  assert.equal(fakes.documents.get(path).isDeleted, true);
+  assert.equal(fakes.documents.get(path).version, 4);
 });
 
 test('a stale device cannot add a reference to an attachment being removed or already unavailable', async () => {

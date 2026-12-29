@@ -11,6 +11,7 @@ import { RAIL_WIDTH, SIDEBAR_WIDTH } from '../config/layoutMetrics';
 import { CURVES, motionDuration } from '../config/motion';
 import { CONTROL_HEIGHT, RADIUS, SPACE } from '../config/uiTokens';
 import ScheduleIcon from '../components/ScheduleIcon';
+import { PublishedScheduleMark } from '../components/schedule/LiveScheduleBadge';
 import { CurrentAccountIcon } from '../components/ui/AccountAvatar';
 import { KeyCaps, useHoverTip } from '../components/ui/HoverTip';
 import IconButton from '../components/ui/IconButton';
@@ -27,7 +28,7 @@ import SidebarCalendar, { getMonthCalendarHeight } from './SidebarCalendar';
 import {
   createTooltipController, getSidebarTransition, getTooltipTransition, shouldAnimateToggle, TOOLTIP_SHIFT,
 } from './sidebarMotion';
-import { getScheduleDisplayName } from '../utils/scheduleDisplay';
+import { getScheduleListLabels } from '../utils/scheduleDisplay';
 import { resolveScheduleColor, scheduleColorWithAlpha } from '../utils/scheduleColors';
 import { t } from '../utils/i18n';
 
@@ -117,7 +118,7 @@ export default function PlanItSidebar({
   // Under the settings dialog the sidebar stays visible but must not react to the app's shortcuts.
   covered = false,
 }) {
-  const { user, guest, global: globalSettings, schedule, schedules, lang } = useScheduleData();
+  const { user, guest, global: globalSettings, schedule, schedules, publishedScheduleIds, lang } = useScheduleData();
   const { setGlobalDraft } = useScheduleActions();
   const { setSidebarPreference } = useScheduleLayout();
   const { hasPresentedSheets } = useBottomSheetPresentation();
@@ -156,9 +157,9 @@ export default function PlanItSidebar({
   }, [hidden]);
 
   const focusedKey = state.routes[state.index]?.key;
-  const scheduleName = schedule
-    ? getScheduleDisplayName(schedule, lang, t('common.schedule', lang))
-    : t('common.schedule', lang);
+  const { buttonTitle: scheduleName, label: scheduleLabel, published } = getScheduleListLabels(
+    schedule, lang, publishedScheduleIds, t('common.schedule', lang),
+  );
   const scheduleColor = resolveScheduleColor(schedule, themeColors.accentColor);
   const scheduleList = Array.isArray(schedules) ? schedules.filter(Boolean) : [];
 
@@ -264,7 +265,7 @@ export default function PlanItSidebar({
       <Pressable
         ref={scheduleChipRef}
         accessibilityRole="button"
-        accessibilityLabel={`${t('schedule.header.switch_schedule', lang)}: ${scheduleName}`}
+        accessibilityLabel={`${t('schedule.header.switch_schedule', lang)}: ${scheduleLabel}`}
         onPress={() => setSchedulePickerVisible(true)}
         style={({ hovered, pressed }) => [
           layoutExpanded ? styles.scheduleChip : styles.railScheduleChip,
@@ -283,6 +284,7 @@ export default function PlanItSidebar({
           backgroundColor={scheduleColorWithAlpha(scheduleColor, 0.16)}
           color={scheduleColor}
         />
+        {published && <PublishedScheduleMark themeColors={themeColors} />}
         {layoutExpanded && (
           <Animated.View style={[styles.scheduleLabel, labelStyle]}>
             <Text numberOfLines={1} style={[styles.scheduleName, { color: themeColors.textColor }]}>
@@ -304,7 +306,7 @@ export default function PlanItSidebar({
               schedule={schedule}
               themeColors={themeColors}
               lang={lang}
-              onSelectDate={scheduleDate.requestDate}
+              onSelectDate={date => scheduleDate.requestDate(date, schedule?.id)}
               compact={lowWindow}
               coarsePointer={coarsePointer}
             />

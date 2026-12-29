@@ -13,8 +13,7 @@ import { useScheduleData } from "../../../context/ScheduleProvider";
 import { triggerHaptic } from "../../../utils/haptics";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import { t } from "../../../utils/i18n";
-import { usePlannerClock } from "../../../utils/plannerClock";
-import { normalizeScheduleDate, normalizeScheduleRepeat } from "../../../utils/scheduleTime";
+import { normalizeScheduleDate, normalizeScheduleRepeat, parseScheduleCycleStart } from "../../../utils/scheduleTime";
 import { dateFromCalendarDayNumber, getCalendarDayNumber } from "../dayNavigation";
 
 const DAY_LABEL_OPTIONS = { weekday: "long", day: "numeric", month: "long" };
@@ -37,20 +36,6 @@ const formatDayAccessibilityLabel = (date, locale) => {
   }
   const formatter = dayLabelFormatters.get(locale);
   return formatter ? formatter.format(date) : date.toLocaleDateString(locale, DAY_LABEL_OPTIONS);
-};
-
-const parseStartDayNumber = (startingWeek) => {
-  if (!startingWeek) return null;
-  let parsed;
-  if (typeof startingWeek === "string") {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startingWeek.trim());
-    parsed = match
-      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-      : new Date(startingWeek);
-  } else {
-    parsed = new Date(startingWeek);
-  }
-  return Number.isNaN(parsed.getTime()) ? null : getCalendarDayNumber(parsed);
 };
 
 const selectionAmount = (number, progress, transition, amount) => {
@@ -135,7 +120,7 @@ const WeekRow = React.memo(({ week, offset, camera, progress, weekTransition, we
   );
 });
 
-const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTransition, weekProgress }) => {
+const WeekStrip = React.memo(({ currentDate, today, onSelectDate, dayProgress, weekTransition, weekProgress }) => {
   const { global: globalSettings, lang, schedule } = useScheduleData();
   const { drawerProgress } = useNotificationDrawer();
   const { fontScale } = useWindowDimensions();
@@ -146,7 +131,8 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
   const scheduleClassMatrix = useMemo(() => {
     if (!Array.isArray(schedule?.schedule)) return null;
     const repeatWeeks = normalizeScheduleRepeat(schedule.repeat);
-    const startDayNumber = repeatWeeks > 1 ? parseStartDayNumber(schedule.starting_week) : null;
+    const cycleStart = repeatWeeks > 1 ? parseScheduleCycleStart(schedule.starting_week) : null;
+    const startDayNumber = cycleStart && getCalendarDayNumber(cycleStart);
     const matrix = Array.from({ length: repeatWeeks }, (_, weekIndex) => {
       const weekKey = `week${weekIndex + 1}`;
       return Array.from({ length: 7 }, (_, dayIndex) => {
@@ -175,12 +161,8 @@ const WeekStrip = React.memo(({ currentDate, onSelectDate, dayProgress, weekTran
   const reduceMotion = useReducedMotionPreference();
   const locale = t("locale", lang);
   const selected = getCalendarDayNumber(currentDate);
-  const today = getCalendarDayNumber(usePlannerClock() ?? Date.now());
-  const startDay = useMemo(() => {
-    if (!globalSettings?.starting_week) return 1;
-    const date = new Date(globalSettings?.starting_week);
-    return Number.isNaN(date.getTime()) ? 1 : date.getDay();
-  }, [globalSettings?.starting_week]);
+  const startDay = useMemo(() => parseScheduleCycleStart(globalSettings?.starting_week)?.getDay() ?? 1,
+    [globalSettings?.starting_week]);
   const offset = (startDay - 4 + 7) % 7;
   const selectedWeek = Math.floor((selected - offset) / 7);
   const fallbackProgress = useSharedValue(selected);

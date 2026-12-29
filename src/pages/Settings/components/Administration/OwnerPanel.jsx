@@ -20,12 +20,20 @@ import AvatarReports from './AvatarReports';
 import OwnerAudit from './OwnerAudit';
 import PremiumMetrics from './PremiumMetrics';
 import PremiumMembers from './PremiumMembers';
+import SystemControls from './SystemControls';
 
 const ownerOrigin = app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID
   ? 'https://planitflow-dev.firebaseapp.com' : WEB_APP_URL;
-const setupErrors = ['unsupported', 'passkey_build', 'passkey_configuration', 'app_check'];
+const setupErrors = ['unsupported', 'passkey_build', 'passkey_configuration',
+  'app_check', 'app_check_throttled', 'app_check_recaptcha', 'app_check_timeout'];
 const pickerErrors = ['verification', 'wrong_key', 'passkey_missing', 'passkey_timeout', 'passkey_interrupted', 'passkey_request'];
-const errors = [...pickerErrors, ...setupErrors, 'not_found', 'review_required', 'too_many_requests', 'premium_duration'];
+const errors = [...pickerErrors, ...setupErrors, 'not_found', 'review_required', 'too_many_requests', 'premium_duration',
+  'announcements_disabled', 'announcements_full', 'announcement_image_invalid', 'announcement_rejected',
+  'announcement_stale', 'announcement_review_limit', 'publication_limit', 'ai_state_changed'];
+const sections = ['systemSettings', 'audit', 'members', 'metrics', 'avatarReports'];
+const refreshLabels = { systemSettings: 'system_refresh', audit: 'audit_refresh', members: 'members_refresh' };
+const lookups = ['status', 'diagnostics', ...sections];
+const quotaActions = ['grant', 'revoke', 'bonus', 'removeBonus'];
 
 export default function OwnerPanel({ uid, ownId, stage, lang, themeColors }) {
   const session = useOwnerSession();
@@ -95,29 +103,35 @@ function Countdown({ until, color, copy }) {
 }
 
 function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, copy, dialog, session, onOpenSite }) {
-  const [metrics, setMetrics] = useState(null);
-  const [auditPages, setAuditPages] = useState([]);
-  const [memberPages, setMemberPages] = useState([]);
-  const [avatarReports, setAvatarReports] = useState(null);
+  const [view, setView] = useState(null);
+  const [settings, setSettings] = useState(null);
   const [ticket, setTicket] = useState(null);
   const [id, setId] = useState('');
-  const [status, setStatus] = useState(null);
   const [pending, setPending] = useState(null);
   const [error, setError] = useState(null);
+  const [systemError, setSystemError] = useState(null);
   const [fingerprint, setFingerprint] = useState(null);
   const [chooseKey, setChooseKey] = useState(false);
   const [copied, setCopied] = useState(false);
   const request = useRef(null);
   const styles = getAccountFormStyles(themeColors);
   const target = id.trim().toUpperCase();
+  const status = view?.status;
+  const busy = !!pending && !lookups.includes(pending);
 
+  const clearReview = () => {
+    if (request.current?.action === 'diagnostics') {
+      request.current.controller.abort();
+      request.current = null;
+      setPending(null);
+    }
+    setView(null);
+  };
   const clearAccess = () => {
-    setMetrics(null);
-    setAuditPages([]);
-    setMemberPages([]);
-    setAvatarReports(null);
+    setSystemError(null);
+    setView(null);
+    setSettings(null);
     setTicket(null);
-    setStatus(null);
     setId('');
     setFingerprint(null);
     setCopied(false);
@@ -157,30 +171,50 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
     if (!status) return;
     const premiumEnd = status.premiumUntil === 'lifetime' ? Infinity : status.premiumUntil || Infinity;
     const deadline = Math.min(status.reviewUntil || Date.now() + 180000, status.bonusUntil || Infinity,
-      status.restrictedUntil || Infinity, premiumEnd);
+      status.assistantBonusUntil || Infinity, status.restrictedUntil || Infinity, premiumEnd);
     const timer = setTimeout(() => {
-      setStatus(null);
+      clearReview();
       setError('review_required');
     }, Math.max(0, deadline - Date.now()));
     return () => clearTimeout(timer);
   }, [status]);
 
-  const perform = async (action, parameters = {}, publicId = target) => {
-    if (request.current) return;
+  const perform = async (action, parameters = {}, publicId = target, summary) => {
+    const browsing = lookups.includes(action);
+    if (request.current) {
+      if (!request.current.browsing || !browsing || request.current.action === action) return;
+      request.current.controller.abort();
+    }
+    const system = publicId === null;
     const controller = new AbortController();
-    const operation = { controller, prompting: false, backgrounded: false };
+    const operation = { action, browsing, controller, prompting: false, backgrounded: false };
     request.current = operation;
+    if (action === 'status' || (sections.includes(action) && action !== view?.action)) setView(null);
     setPending(action);
     setError(null);
-    const timer = setTimeout(() => controller.abort(), 120000);
+    setSystemError(null);
+    const timer = setTimeout(() => {
+      if (request.current !== operation) return;
+      controller.abort();
+      if (browsing) {
+        request.current = null;
+        setPending(null);
+        setError('load_failed');
+      }
+    }, browsing ? 35000 : 120000);
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     try {
-      if (stage === 'active' && !['unlock', 'status', 'metrics', 'members', 'avatarReports', 'audit'].includes(action)) {
+      if (stage === 'active' && !browsing && action !== 'unlock' && action !== 'reviewAnnouncement') {
         const replacing = action === 'setPremium' && !!status.premiumUntil;
+        let message = summary;
+        if (quotaActions.includes(action)) message = copy('ai_' + (parameters.service || 'recognition'));
+        if (action === 'setLimits') message = copy('limits_summary', parameters);
         const confirmed = await dialog.confirm({
           title: copy('confirm_' + action, { id: publicId, count: parameters.days ?? parameters.count }),
-          message: action === 'setLimits' ? copy('limits_summary', parameters) : copy(action === 'restrict' ? 'scope' : replacing ? 'replace_warning' : 'verification_hint'),
+          message: message ?? copy(action === 'restrict' ? 'scope' : replacing ? 'replace_warning' : 'verification_hint'),
           confirmLabel: copy(action),
-          destructive: replacing || ['restrict', 'revoke', 'removeBonus', 'removePremium', 'removeAvatar', 'blockAvatar'].includes(action),
+          destructive: replacing || ['restrict', 'revoke', 'removeBonus', 'removePremium', 'removeAvatar', 'blockAvatar',
+            'pauseAi', 'withdrawAnnouncement'].includes(action),
         });
         if (!confirmed || controller.signal.aborted) return;
       }
@@ -190,30 +224,34 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
         chooseKey, ticket, parameters,
         onPrompt: visible => { operation.prompting = visible; },
       });
-      if (controller.signal.aborted || AppState.currentState === 'background') {
+      if (request.current !== operation || controller.signal.aborted || AppState.currentState === 'background') {
         if (result.ticket) lockOwnerSession(uid, result.ticket);
         if (request.current === operation) clearAccess();
         return;
       }
-      if (result.ticket) setTicket(result.ticket);
-      else if (result.metrics) setMetrics(result.metrics);
-      else if (result.audit) setAuditPages(pages => parameters.cursor ? [...pages, result.audit] : [result.audit]);
-      else if (result.members) setMemberPages(pages => parameters.cursor ? [...pages, result.members] : [result.members]);
-      else if (result.avatarReports) setAvatarReports(result.avatarReports);
-      else if (result.updated) setMetrics(previous => ({ ...previous, limits: {
-        free: parameters.free, premium: parameters.premium,
-      }, dailyLimitMicros: parameters.dailyLimitMicros }));
-      else if (result.registered) onRegistered();
+      if (action === 'systemSettings') {
+        setSettings(result);
+        setView({ action });
+      } else if (system || action === 'diagnostics') return result;
+      else if (result.ticket) setTicket(result.ticket);
+      else if (result.status) setView({ action: 'status', status: result.status });
+      else if (browsing) setView({ action, data: result[action], previous: parameters.cursor ? view : null });
+      else if (result.updated) {
+        const { free, premium, dailyLimitMicros } = parameters;
+        setView({ ...view, data: { ...view.data, limits: { free, premium }, dailyLimitMicros } });
+      } else if (result.registered) onRegistered();
       else if (result.fingerprint) setFingerprint(result.fingerprint);
-      else { setMemberPages([]); setStatus(result.status); }
     } catch (failure) {
       if (request.current !== operation) return;
       if (failure.message === 'recent_sign_in') return session.expire();
-      if (operation.backgrounded || ['locked', 'verification', 'forbidden', 'account_changed'].includes(failure.message)) {
-        clearAccess();
-      } else setStatus(null);
-      setError(errors.includes(failure.message) ? failure.message
-        : failure.name === 'NotAllowedError' ? 'verification' : 'unavailable');
+      const locked = operation.backgrounded || ['locked', 'verification', 'forbidden', 'account_changed'].includes(failure.message);
+      if (locked) clearAccess();
+      else if (status && (!browsing || failure.message === 'review_required')) setView(null);
+      const report = system && !locked && !browsing ? setSystemError : setError;
+      const code = failure.message === 'app_check' && failure.reason ? 'app_check_' + failure.reason : failure.message;
+      report(errors.includes(code) ? code
+        : failure.name === 'NotAllowedError' ? 'verification' : browsing && !locked ? 'load_failed'
+          : system && !locked ? 'system_unavailable' : 'unavailable');
     } finally {
       clearTimeout(timer);
       if (request.current === operation) {
@@ -240,12 +278,18 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
   const changeId = text => {
     const normalized = text.toUpperCase().trim().replace(/[–—]/g, '-');
     setId(normalized.replace(/^([A-HJ-NP-Z2-9]{4})([A-HJ-NP-Z2-9]{1,4})$/, '$1-$2'));
-    setStatus(null);
+    if (status) clearReview();
     setError(null);
   };
   const openAccount = publicId => {
     changeId(publicId);
     perform('status', {}, publicId);
+  };
+  const page = {
+    data: view?.data, copy, themeColors, lang, busy: !!pending,
+    onPrevious: view?.previous ? () => setView(view.previous) : null,
+    onLoad: cursor => perform(view.action, { cursor }),
+    onClose: () => setView(null),
   };
 
   return <>
@@ -253,14 +297,14 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
       <View style={{ padding: 16, gap: 10 }}>
         {ticket ? <>
           <TextInput accessibilityLabel={copy('target')} style={[styles.input, { marginBottom: 0 }]}
-            value={id} editable={!pending} autoCapitalize="characters" autoCorrect={false}
+            value={id} editable={!busy && pending !== 'status'} autoCapitalize="characters" autoCorrect={false}
             autoComplete="off" maxLength={16} placeholder={copy('target')} placeholderTextColor={themeColors.textColor2}
             onChangeText={changeId} onSubmitEditing={() => valid && perform('status')} />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <AppButton label={copy('status')} themeColors={themeColors} style={{ flexGrow: 1 }}
-              loading={pending === 'status'} disabled={!!pending || !valid} onPress={() => perform('status')} />
+              loading={pending === 'status'} disabled={busy || !valid} onPress={() => perform('status')} />
             <AppButton label={copy(id ? 'clear' : 'own_id')} variant="secondary" themeColors={themeColors}
-              disabled={!!pending} onPress={() => changeId(id ? '' : ownId)} />
+              disabled={busy || pending === 'status'} onPress={() => changeId(id ? '' : ownId)} />
           </View>
         </> : stage === 'active' ? button('unlock', 'primary') : fingerprint ? <>
           <Text style={styles.infoText}>{copy('activate')}</Text>
@@ -285,21 +329,32 @@ function OwnerControls({ uid, ownId, stage, onRegistered, lang, themeColors, cop
           onPress={() => setChooseKey(value => !value)}
           rightContent={<AppSwitch value={chooseKey} themeColors={themeColors} interactive={false} />} />}
     </SettingsGroup>
-    {ticket && <OwnerAudit data={auditPages.at(-1)} copy={copy} themeColors={themeColors} lang={lang}
-      busy={!!pending} loading={pending === 'audit'}
-      onPrevious={auditPages.length > 1 ? () => setAuditPages(pages => pages.slice(0, -1)) : null}
-      onLoad={cursor => perform('audit', { cursor })} onClose={() => setAuditPages([])} />}
-    {ticket && <PremiumMembers data={memberPages.at(-1)} copy={copy} themeColors={themeColors} lang={lang}
-      busy={!!pending} loading={pending === 'members'} onOpen={openAccount}
-      onPrevious={memberPages.length > 1 ? () => setMemberPages(pages => pages.slice(0, -1)) : null}
-      onLoad={cursor => perform('members', { cursor })} onClose={() => setMemberPages([])} />}
-    {ticket && <PremiumMetrics data={metrics} button={button} copy={copy} themeColors={themeColors}
+    {ticket && <SettingsGroup themeColors={themeColors}>
+      <View style={{ padding: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {sections.map(action => {
+          const selected = view?.action === action;
+          const refresh = selected && refreshLabels[action] ? copy(refreshLabels[action]) : undefined;
+          return <AppButton key={action} label={copy(action)} accessibilityLabel={refresh} tooltip={refresh}
+            themeColors={themeColors} style={{ flexGrow: 1 }} variant={selected ? 'tinted' : 'secondary'}
+            disabled={busy} loading={pending === action} aria-expanded={selected}
+            onPress={() => perform(action, {}, action === 'systemSettings' ? null : target)} />;
+        })}
+      </View>
+    </SettingsGroup>}
+    {settings && <View style={view?.action !== 'systemSettings' && { display: 'none' }}>
+      <SystemControls {...{ copy, themeColors, lang, pending, onOpenSite, settings, setSettings }} error={systemError}
+        onAction={(action, parameters, summary) => perform(action, parameters, null, summary)} />
+    </View>}
+    {view?.action === 'audit' && <OwnerAudit {...page} />}
+    {view?.action === 'members' && <PremiumMembers {...page} onOpen={openAccount} />}
+    {view?.action === 'metrics' && <PremiumMetrics data={view.data} button={button} copy={copy} themeColors={themeColors}
       busy={!!pending} lang={lang} />}
-    {ticket && <AvatarReports data={avatarReports} button={button} copy={copy} themeColors={themeColors}
+    {view?.action === 'avatarReports' && <AvatarReports data={view.data} copy={copy} themeColors={themeColors}
       busy={!!pending} onOpen={openAccount} />}
     {ticket && status && app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID &&
       button('resetAssistant', 'dangerSoft')}
     {status && <AccessControls key={status.publicId} status={status} ownId={ownId} busy={!!pending}
+      onDiagnostics={() => perform('diagnostics', {}, status.publicId)} loadingDiagnostics={pending === 'diagnostics'}
       copy={copy} lang={lang} themeColors={themeColors} button={button} />}
   </>;
 }

@@ -61,7 +61,7 @@ export function sendWidgetPush(token, sandbox, jwt) {
 
 export async function sendClassPush(token, preferSandbox, aps) {
   const hasSandbox = !!JSON.parse(process.env.WIDGET_APNS).sandbox;
-  const quietEdit = aps.event === 'update' && aps['content-state']?.lesson.kind !== 'break';
+  const quietEdit = aps.event === 'update' && !aps.alert && aps['content-state']?.lesson.kind !== 'break';
   const headers = {
     'apns-topic': 'com.artomk.planit.push-type.liveactivity',
     'apns-push-type': 'liveactivity', 'apns-priority': quietEdit ? '5' : '10',

@@ -1,6 +1,6 @@
 {
   "name": "planit",
-  "version": "0.3.10",
+  "version": "0.3.12",
   "main": "index.js",
   "expo": {
     "autolinking": {
@@ -70,6 +70,7 @@
     "ultimate:minor": "npm version minor --no-git-tag-version && npm run build:ultimate",
     "ultimate:major": "npm version major --no-git-tag-version && npm run build:ultimate",
     "build:testflight": "npm run build:eas -- ios testflight",
+    "build:ios-store:free": "npm run build:eas -- ios production free",
     "build:ios-store": "npm run build:eas -- ios production",
     "ios-store:patch": "npm version patch --no-git-tag-version && npm run build:ios-store",
     "ios-store:minor": "npm version minor --no-git-tag-version && npm run build:ios-store",

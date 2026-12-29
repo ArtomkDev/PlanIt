@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, before, beforeEach, after } = require('node:test');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, getDoc, deleteDoc, deleteField, updateDoc, serverTimestamp, Timestamp, collection, query, where, getDocs, writeBatch, runTransaction } = require('firebase/firestore');
+const { doc, setDoc, getDoc, getDocFromServer, onSnapshot, deleteDoc, deleteField, updateDoc, serverTimestamp, Timestamp, collection, query, where, getDocs, writeBatch, runTransaction } = require('firebase/firestore');
 const { ref, uploadBytes, getBytes, getMetadata, deleteObject } = require('firebase/storage');
 
 let environment;
@@ -33,17 +33,132 @@ before(async () => {
 beforeEach(async () => { await environment.clearFirestore(); await environment.clearStorage(); });
 after(async () => { await environment?.cleanup(); });
 
+test('guests and accounts can only get the published board and live image, never list, author or alter them', async () => {
+  const board = 'public_announcements/current';
+  const image = 'announcement_images/live';
+  const draft = '_internalAnnouncementDrafts/live';
+  const live = { hasImage: true, createdAt: Date.now() - 1000, expiresAt: Date.now() + 60000 };
+  const approved = { expiresAt: Timestamp.fromMillis(live.expiresAt), items: { live, old: { ...live, expiresAt: 1 },
+    future: { ...live, createdAt: Date.now() + 30000 }, noImage: { ...live, hasImage: false } } };
+  const picture = { image: 'image', expiresAt: Timestamp.fromMillis(live.expiresAt) };
+  const clients = [environment.unauthenticatedContext(), context(), context('other')].map(client => client.firestore());
+  assert.equal((await assertSucceeds(getDoc(doc(clients[0], board)))).exists(), false);
+  await environment.withSecurityRulesDisabled(async admin => {
+    const db = admin.firestore();
+    await setDoc(doc(db, board), approved);
+    await setDoc(doc(db, draft), { draft: {} });
+    await setDoc(doc(db, image), picture);
+    await setDoc(doc(db, 'announcement_images/unlisted'), picture);
+    await setDoc(doc(db, 'announcement_images/old'), { ...picture, expiresAt: Timestamp.fromMillis(1) });
+    await setDoc(doc(db, 'announcement_images/future'), picture);
+    await setDoc(doc(db, 'announcement_images/noImage'), picture);
+  });
+  for (const db of clients) {
+    await assertSucceeds(getDoc(doc(db, board)));
+    await assertSucceeds(getDoc(doc(db, image)));
+    for (const name of ['public_announcements', 'announcement_images']) {
+      await assertFails(getDocs(collection(db, name)));
+    }
+    for (const path of [draft, 'public_announcements/other', 'announcement_images/unlisted', 'announcement_images/old',
+      'announcement_images/future', 'announcement_images/noImage']) {
+      await assertFails(getDoc(doc(db, path)));
+    }
+    for (const path of [board, image, draft, 'public_announcements/other', 'announcement_images/new']) {
+      await assertFails(setDoc(doc(db, path), approved));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+  }
+  await environment.withSecurityRulesDisabled(admin => updateDoc(doc(admin.firestore(), board), { enabled: false }));
+  for (const db of clients) {
+    await assertFails(getDoc(doc(db, board)));
+    await assertFails(getDoc(doc(db, image)));
+  }
+  const cleared = { expiresAt: Timestamp.now(), items: {} };
+  await environment.withSecurityRulesDisabled(admin => setDoc(doc(admin.firestore(), board), cleared));
+  for (const db of clients) {
+    assert.deepEqual((await assertSucceeds(getDoc(doc(db, board)))).data(), cleared);
+    await assertFails(getDoc(doc(db, image)));
+  }
+  await environment.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), board), { ...approved, ticket: 'private' });
+  });
+  await assertFails(getDoc(doc(clients[0], board)));
+  await assertFails(getDoc(doc(clients[0], image)));
+});
+
+test('one guest listener sees the real server transaction once, then loses the withdrawn image', { timeout: 60000 }, async t => {
+  const { Firestore } = serverRequire('@google-cloud/firestore');
+  const sharp = serverRequire('sharp');
+  const { announcementBoard, reviewAnnouncement, saveAnnouncementReview, changeAnnouncement } =
+    await import('../functions/src/announcements.js');
+  const { BOARD_PATH, IMAGE_COLLECTION, activeAnnouncements } = require('../functions/src/announcementContract.cjs');
+  const db = new Firestore({ projectId: 'demo-planit-release' });
+  const guest = environment.unauthenticatedContext().firestore();
+  let update = Promise.withResolvers();
+  const next = async () => {
+    const messages = await update.promise;
+    update = Promise.withResolvers();
+    return messages;
+  };
+  const stop = onSnapshot(doc(guest, BOARD_PATH), { includeMetadataChanges: true }, snapshot => {
+    if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+      update.resolve(activeAnnouncements(snapshot.data(), Date.now()));
+    }
+  }, error => update.reject(error));
+  t.after(async () => { stop(); await db.terminate(); });
+  assert.deepEqual(await next(), []);
+  const draft = {
+    days: 1, link: 'store', translations: {
+      uk: { title: 'Новини', body: 'Нове оновлення.', alt: 'Синій фон' },
+      en: { title: 'News', body: 'New update.', alt: 'Blue background' },
+    },
+    image: (await sharp({ create: { width: 32, height: 32, channels: 3, background: 'blue' } }).jpeg().toBuffer()).toString('base64'),
+  };
+  const preview = await reviewAnnouncement(draft, { apiKey: 'test',
+    fetchImpl: async () => ({ ok: true, json: async () => ({ results: [{ flagged: false }] }) }) });
+  const lookup = { sessionId: 'moderated', expiresAt: Date.now() + 60000 };
+  await db.runTransaction(async tx => saveAnnouncementReview(db, tx, preview, lookup));
+  const change = action => db.runTransaction(async tx => {
+    const now = Date.now();
+    const board = await announcementBoard(db, tx, now, true);
+    return changeAnnouncement(db, tx, { lookup }, { action, announcementId: preview.id }, board, now);
+  });
+  const results = await Promise.all([change('publishAnnouncement'), change('publishAnnouncement')]);
+  assert.equal(results.filter(result => result.board).length, 1);
+  assert.equal(results.filter(result => result.error === 'announcement_stale').length, 1);
+  const items = await next();
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, preview.id);
+  assert.deepEqual(items[0].translations, draft.translations);
+  assert.equal(items[0].hasImage, true);
+  const image = doc(guest, IMAGE_COLLECTION, preview.id);
+  const stored = (await db.doc(image.path).get()).data();
+  assert.equal(stored.expiresAt.toMillis(), items[0].expiresAt);
+  assert.equal(stored.image, preview.draft.image);
+  const readImage = () => runTransaction(guest, tx => tx.get(image), { maxAttempts: 1 });
+  const published = await readImage();
+  assert.equal(published.metadata.hasPendingWrites, false);
+  assert.equal(published.metadata.fromCache, false);
+  assert.equal(published.data().image, stored.image);
+  await change('withdrawAnnouncement');
+  assert.deepEqual(await next(), []);
+  assert.equal((await db.doc(image.path).get()).get('image'), undefined);
+  await assertFails(readImage());
+  await assertFails(getDocFromServer(image));
+});
+
 test('recognition quotas, account rights and ID mappings are server-only for guests and signed-in users', async () => {
   const paths = ['_internalTaskAssistant/settings', '_internalTaskAssistant/budget',
     '_internalTaskAssistant/usage-2026-12-16', '_internalAdministration/billingCursor', '_internalRecognition/settings', '_internalRecognition/budget', '_internalRecognition/receipt',
-    '_internalAccounts/owner', '_internalPublicIds/ABCD-2345', '_internalAdministration/owner', '_internalOwnerAudit/event', '_internalAvatars/owner'];
+    '_internalAccounts/owner', '_internalPublicIds/ABCD-2345', '_internalAdministration/owner', '_internalOwnerAudit/event',
+    '_internalAvatars/owner', '_internalDiagnostics/owner'];
   await environment.withSecurityRulesDisabled(async admin => {
     for (const location of paths) await setDoc(doc(admin.firestore(), location), { enabled: true });
   });
   for (const client of [context(), context('other'), context('owner', false), environment.unauthenticatedContext()]) {
     const db = client.firestore();
     for (const name of ['_internalTaskAssistant', '_internalRecognition', '_internalAccounts', '_internalPublicIds', '_internalAdministration',
-      '_internalOwnerAudit', '_internalAvatars', 'account_profiles']) {
+      '_internalOwnerAudit', '_internalAvatars', '_internalDiagnostics', 'account_profiles']) {
       await assertFails(getDocs(collection(db, name)));
     }
     for (const location of paths) {
@@ -56,6 +171,7 @@ test('recognition quotas, account rights and ID mappings are server-only for gue
     await assertFails(setDoc(doc(db, '_internalAccounts/new'), { entitlements: { unlimitedRecognition: true } }));
     await assertFails(setDoc(doc(db, '_internalPublicIds/AAAA-2222'), { uid: 'owner' }));
     await assertFails(setDoc(doc(db, '_internalOwnerAudit/new'), { action: 'unlock' }));
+    await assertFails(setDoc(doc(db, '_internalDiagnostics/new'), { entries: [] }));
     await assertFails(setDoc(doc(db, '_internalAdministration/new'), { uid: 'owner', stage: 'active' }));
     await assertFails(setDoc(doc(db, '_internalAdministration/owner/keys/new'), { enabled: true }));
   }
@@ -1086,6 +1202,196 @@ test('live edits serialize concurrent editors, protect private data and keep ser
   assert.equal(await run('editor', 'updateClass', { code: next.code, ...edit, sourceVersion: 9 }), null);
 });
 
+test('the live lesson editor applies slots, series, catalogs and dated overrides without exposing owner fields', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { liveOperation } = await import('../functions/src/liveSchedules.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' });
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const source = db.doc('users/owner/schedules/schedule');
+  const selection = { mode: 'all', weeks: [1, 2] };
+  const arts = { subjectId: 'a', timeMode: 'slot', slotNumber: 1 };
+  const original = { ...arts, recurrence: { id: 'series', ...selection } };
+  const tasks = [{ id: 'task', text: 'PRIVATE', lessonRef: {
+    scheduleId: 'schedule', dayIndex: 0, weekKey: 'week1', lessonIndex: 0, subjectId: 'a', seriesId: 'series',
+  } }];
+  const timing = { duration: 45, start_time: '08:00', slotDurations: [45, 45, 45], breaks: [5, 5] };
+  const date = '2027-01-05';
+  await source.set({ ...schedule(), ...timing, starting_week: '2027-01-04', repeat: 2, tasks,
+    subjects: [{ id: 'a', name: 'Arts', note: 'PRIVATE' }],
+    schedule: [{
+      week1: [{ ...original, room: '101', attachments: [{ fileId: 'PRIVATE' }] }],
+      week2: [{ ...original, room: '102', note: 'PRIVATE', links: ['PRIVATE'] }],
+    }], dateLessons: [{ date, lessons: [null, { ...arts, note: 'PRIVATE' }] }],
+  });
+  const { code } = await liveOperation(db, 'owner', { action: 'publish', scheduleId: 'schedule' });
+  const run = (action, options) => liveOperation(db, 'editor', { action, code, ...options });
+  const grant = async editPermissions => {
+    const member = await db.doc('users/owner/liveShares/schedule/liveMembers/editor').get();
+    return liveOperation(db, 'owner', { action: 'setEditPermissions', code, memberId: 'editor',
+      revision: member.get('revision'), editPermissions });
+  };
+  const save = (sourceVersion, edit, target = {}) => run('updateClass', {
+    dayIndex: 0, week: 1, index: 0, sourceVersion, edit, ...target,
+  });
+  const add = (sourceVersion, edit) => run('addClass', { dayIndex: 0, week: 1, sourceVersion, edit });
+  await run('follow');
+  await grant(['addClass']);
+  const lab = { subjectId: 'b', timeMode: 'slot', slotNumber: 2, teachers: ['teacher'] };
+  const catalog = { subjects: [{ id: 'b', name: 'Biology' }], teachers: [{ id: 'teacher', name: 'Lee' }] };
+  assert.equal(await add(1, { lesson: lab, catalog: { ...catalog, subjects: [{ id: 'a', name: 'Changed' }] } }), null);
+  const added = await add(1, { lesson: lab, catalog, slotNumbers: [2, 3], selection });
+  assert.equal(added.sourceVersion, 2);
+  assert.ok(!JSON.stringify(added).includes('PRIVATE'));
+  const both = added.scheduleData.schedule[0];
+  for (const list of [both.week1, both.week2]) assert.deepEqual(list.map(item => item.slotNumber), [1, 2, 3]);
+  assert.equal(both.week1[1].recurrence.id, both.week2[1].recurrence.id);
+  assert.notEqual(both.week1[1].recurrence.id, both.week1[2].recurrence.id);
+  assert.equal(await add(2, { lesson: arts, conflictActions: { 1: 'replace' } }), null);
+  await grant(['updateClass']);
+  for (const unsafe of [{ note: 'no' }, { recurrence: { id: 'forged' } }, { attachments: [] }, { links: [] },
+    { reminder: {} }, { teachers: ['missing'] }, { gradient: 'missing' }]) {
+    await assert.rejects(save(2, { lesson: { ...arts, ...unsafe } }), /invalid_class/);
+  }
+  assert.equal(await save(2, { lesson: { ...arts, timeMode: 'slot', slotNumber: 2 }, conflictActions: { 2: 'overlap' } }), null);
+  const edited = await save(2, { lesson: { ...arts, room: '101', type: 'Seminar' }, editScope: 'series',
+    unchangedFields: ['room'], selection });
+  assert.equal(edited.sourceVersion, 3);
+  const saved = (await source.get()).data();
+  assert.deepEqual(saved.tasks, tasks);
+  assert.equal(saved.schedule[0].week1[0].attachments[0].fileId, 'PRIVATE');
+  assert.equal(saved.schedule[0].week2[0].note, 'PRIVATE');
+  assert.equal(saved.schedule[0].week2[0].room, '102');
+  assert.equal(saved.schedule[0].week2[0].type, 'Seminar');
+  assert.ok(!JSON.stringify(edited).includes('PRIVATE'));
+  const renamed = await save(3, { catalog: { subjects: [{ id: 'a', name: 'Art history' }] } });
+  assert.equal(renamed.scheduleData.subjects[0].name, 'Art history');
+  assert.equal((await source.get()).get('subjects')[0].note, 'PRIVATE');
+  await grant(['changeTime']);
+  const dated = { date, dayIndex: 1, week: 1, index: 1 };
+  assert.equal(await save(4, { lesson: { ...arts, room: 'New' } }, dated), null);
+  const moved = await save(4, { lesson: { ...arts, slotNumber: 2 }, editScope: 'week' }, dated);
+  assert.equal(moved.scheduleData.dateLessons[0].lessons[0], null);
+  assert.equal(moved.scheduleData.dateLessons[0].lessons[1].slotNumber, 2);
+  assert.equal((await source.get()).get('dateLessons')[0].lessons[1].note, 'PRIVATE');
+  const retimed = await save(5, { timing: { ...timing, start_time: '08:15' } });
+  assert.equal(retimed.scheduleData.start_time, '08:15');
+  await grant(['deleteClass']);
+  const remove = index => run('deleteClass', { dayIndex: 0, week: 1, index, sourceVersion: 6, edit: { editScope: 'series' } });
+  await assert.rejects(remove(0), /protected_class/);
+  const removed = await remove(1);
+  for (const list of Object.values(removed.scheduleData.schedule[0])) assert.deepEqual(list.map(item => item.slotNumber), [1, 3]);
+  assert.deepEqual((await source.get()).get('tasks'), tasks);
+  await grant(['changeTime']);
+  const swap = { lesson: { ...arts, type: 'Seminar', room: '101', slotNumber: 3 },
+    selection, editScope: 'week', slotNumbers: [3], conflictActions: { 3: 'swap' } };
+  assert.equal((await save(7, swap)).sourceVersion, 8);
+  const swapped = (await source.get()).data();
+  assert.equal(swapped.schedule[0].week1[1].attachments[0].fileId, 'PRIVATE');
+  assert.equal(swapped.schedule[0].week2[0].slotNumber, 1);
+  assert.equal(swapped.tasks[0].lessonRef.lessonIndex, 1);
+  assert.equal(swapped.tasks[0].lessonRef.seriesId, swapped.schedule[0].week1[1].recurrence.id);
+  await grant(['addClass', 'deleteClass']);
+  const beside = { lesson: { ...lab, slotNumber: 3 }, selection: { mode: 'selected', weeks: [1] } };
+  await assert.rejects(add(8, { ...beside, conflictActions: { 3: 'replace' } }), /protected_class/);
+  const overlap = await add(8, { ...beside, conflictActions: { 3: 'overlap' } });
+  assert.deepEqual(overlap.scheduleData.schedule[0].week1.map(item => item.slotNumber), [1, 3, 3]);
+  assert.ok(!JSON.stringify(overlap).includes('PRIVATE'));
+});
+
+test('live permissions apply per member and per changed field, independently of private tasks', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { liveOperation } = await import('../functions/src/liveSchedules.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' });
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const source = db.doc('users/owner/schedules/schedule');
+  await source.set({ ...schedule(), duration: 45, start_time: '08:00', repeat: 1,
+    subjects: [{ id: 'a', name: 'Arts' }, { id: 'b', name: 'Biology' }], schedule: [{ week1: ['a'] }] });
+  const { code } = await liveOperation(db, 'owner', { action: 'publish', scheduleId: 'schedule', allowTasks: true });
+  const run = (action, body, uid = 'editor') => liveOperation(db, uid, { action, code, ...body });
+  const member = db.doc('users/owner/liveShares/schedule/liveMembers/editor');
+  const decide = async (editPermissions, action = 'setEditPermissions') =>
+    run(action, { memberId: 'editor', revision: (await member.get()).get('revision'), editPermissions }, 'owner');
+  const pointer = await run('follow');
+  const subscription = doc(context('editor').firestore(), 'users/editor/schedules/' + pointer.id);
+  const current = async () => (await getDoc(subscription)).data();
+  const revision = (await member.get()).get('revision');
+  for (const invalid of [undefined, null, [], 'addClass', ['addClass', 'addClass'], ['admin'], ['undoEdit'], ['createBackup']]) {
+    assert.equal(await decide(invalid), null);
+  }
+  assert.equal(await decide(['changeTime'], 'grantEdit'), null);
+  assert.equal(await run('setEditPermissions', { memberId: 'editor', revision, editPermissions: ['addClass'] }), null);
+  assert.equal((await current()).editAccess, undefined);
+  await decide(['changeTime']);
+  await assert.rejects(run('setEditPermissions', { memberId: 'editor', revision, editPermissions: ['addClass'] }, 'owner'), /stale_version/);
+  assert.equal(await decide(undefined, 'grantEdit'), null);
+  const restricted = await current();
+  assert.equal(restricted.editAccess, 'editor');
+  assert.deepEqual(restricted.editPermissions, ['changeTime']);
+  const version = restricted.version + 1;
+  await assertFails(updateDoc(subscription, { version, editPermissions: ['addClass'] }));
+  await assertFails(updateDoc(subscription, { version, editPermissions: deleteField() }));
+  const tasks = [{ id: 'private', text: 'Bring a pencil' }];
+  await assertSucceeds(updateDoc(subscription, { version, tasks }));
+  const changed = await run('follow', { includeTasks: true, editPermissions: ['deleteClass'] });
+  assert.deepEqual(changed.tasks, tasks);
+  assert.deepEqual(changed.editPermissions, ['changeTime']);
+  assert.deepEqual((await member.get()).get('editPermissions'), ['changeTime']);
+
+  const target = { dayIndex: 0, week: 1, index: 0 };
+  const time = { startTime: '09:00', endTime: '09:45' };
+  const details = { subjectId: 'b', room: 'A1', type: 'Lab', building: 'Campus' };
+  const update = (sourceVersion, values) => run('updateClass', { ...target, sourceVersion, values });
+  const add = sourceVersion => run('addClass', { dayIndex: 0, week: 1, sourceVersion, values: { ...details, ...time } });
+  assert.equal(await add(1), null);
+  assert.equal(await run('deleteClass', { ...target, sourceVersion: 1 }), null);
+  assert.equal(await update(1, details), null);
+  assert.equal(await update(1, { ...time, room: 'A1' }), null);
+  assert.equal((await update(1, time)).sourceVersion, 2);
+  assert.equal(await run('collaboration', { editPermissions: ['history'] }), null);
+  assert.equal(await run('createBackup', { sourceVersion: 2 }), null);
+  await decide(['updateClass', 'history']);
+  const page = await run('collaboration');
+  const backup = { backupId: page.backups[0].id, sourceVersion: 2 };
+  assert.equal(page.backups[0].canRestore, false);
+  assert.equal(await run('restoreBackup', backup), null);
+  assert.equal(await run('createBackup', { sourceVersion: 2 }), null);
+  assert.equal(await update(2, { ...details, startTime: '09:15', endTime: '10:00' }), null);
+  assert.equal(page.events.filter(event => event.action === 'grantEdit').length, 1);
+  assert.equal(page.events.filter(event => event.action === 'setEditPermissions').length, 1);
+  await decide(['history', 'undoEdit', 'createBackup']);
+  assert.equal((await run('collaboration')).backups[0].canRestore, true);
+  assert.ok((await run('createBackup', { sourceVersion: 2 })).backupId);
+  assert.equal((await run('restoreBackup', backup)).sourceVersion, 3);
+  assert.equal(await update(3, details), null);
+  await decide(['updateClass']);
+  assert.equal((await update(3, details)).sourceVersion, 4);
+  await decide(['addClass']);
+  assert.equal((await add(4)).sourceVersion, 5);
+  const remove = { ...target, index: 1, sourceVersion: 5 };
+  assert.equal(await run('deleteClass', remove), null);
+  await decide(['deleteClass']);
+  assert.equal((await run('deleteClass', remove)).sourceVersion, 6);
+  assert.equal((await source.get()).get('tasks'), undefined);
+  await decide(undefined, 'revokeEdit');
+  assert.equal((await member.get()).get('editPermissions'), undefined);
+  assert.equal((await current()).editPermissions, undefined);
+  assert.deepEqual((await current()).tasks, tasks);
+  assert.equal(await add(6), null);
+  await decide(['addClass']);
+  await decide(undefined, 'block');
+  assert.equal((await member.get()).get('editPermissions'), undefined);
+  assert.equal((await current()).editPermissions, undefined);
+  assert.equal(await add(6), null);
+  await decide(undefined, 'unblock');
+  const again = await run('follow');
+  assert.equal(again.editAccess, undefined);
+  assert.equal(again.editPermissions, undefined);
+});
+
 test('live deletions have no daily quota and still protect task references and the last class', async t => {
   const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
   const { getFirestore } = serverRequire('firebase-admin/firestore');
@@ -1266,6 +1572,83 @@ test('live requests, owner decisions and schedule-specific blocks protect conten
   await hidden('request');
 });
 
+test('current member profiles update existing requests and subscriptions without changing access', async t => {
+  const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
+  const { getAuth } = serverRequire('firebase-admin/auth');
+  const { getFirestore } = serverRequire('firebase-admin/firestore');
+  const { liveOperation, updateMemberPhoto } = await import('../functions/src/liveSchedules.js');
+  const app = initializeApp({ projectId: 'demo-planit-release' });
+  t.after(() => deleteApp(app));
+  const db = getFirestore(app);
+  const owner = context().firestore();
+  const reader = 'other';
+  const profile = db.doc('account_profiles/' + reader);
+  const lookups = [];
+  let name = ' New name ';
+  let duringLookup;
+  t.mock.method(getAuth(app), 'getUsers', async ids => {
+    lookups.push(ids);
+    if (duringLookup) {
+      const action = duringLookup;
+      duringLookup = null;
+      await action();
+    }
+    return { users: [{ uid: reader, displayName: name, email: 'private@example.com', photoURL: 'unmoderated' }] };
+  });
+  await setDoc(scheduleRef(owner), schedule());
+  const { code } = await liveOperation(db, 'owner', { action: 'publish', scheduleId: 'schedule', requireApproval: true });
+  await liveOperation(db, reader, { code, action: 'follow', comment: 'Group 1' }, { name: 'Old' });
+  const member = db.doc('users/owner/liveShares/schedule/liveMembers/other');
+  const initial = (await member.get()).data();
+  const request = db.doc('users/owner/notifications/' + initial.notificationId);
+  const refresh = (uid, memberIds = [reader]) => liveOperation(db, uid, { action: 'refreshMembers', code, memberIds });
+  await profile.set({ photoURL: 'published', avatarBlocked: false });
+  await assertFails(getDoc(doc(owner, profile.path)));
+  assert.equal(await refresh(reader), null);
+  assert.equal(await refresh('stranger'), null);
+  assert.equal(await refresh('owner', ['../other']), null);
+  assert.equal(await refresh('owner', Array(51).fill(reader)), null);
+  assert.deepEqual(lookups, []);
+  await refresh('owner', [reader, reader, 'unrelated']);
+  assert.deepEqual(lookups, [[{ uid: reader }]]);
+  assert.deepEqual((await member.get()).data(), { ...initial, displayName: 'New name', photoURL: 'published' });
+  const pending = (await request.get()).data();
+  assert.equal(pending.displayName, 'New name');
+  assert.equal(pending.photoURL, 'published');
+  assert.equal(pending.comment, 'Group 1');
+  const decide = (action, revision) => liveOperation(db, 'owner', { code, action, memberId: reader, revision });
+  name = 'Approved reader';
+  duringLookup = () => decide('approve', initial.revision);
+  await refresh('owner');
+  assert.equal((await member.get()).get('displayName'), name);
+  assert.equal((await member.get()).get('status'), 'active');
+  assert.equal((await request.get()).exists, false);
+  await decide('grantEdit', (await member.get()).get('revision'));
+  const editor = (await member.get()).data();
+  assert.equal(editor.editAccess, 'editor');
+  name = 'Editor';
+  await liveOperation(db, 'stranger', { action: 'syncProfile', uid: reader });
+  assert.deepEqual((await member.get()).data(), editor);
+  await liveOperation(db, reader, { action: 'syncProfile', displayName: 'Forged', photoURL: 'forged' });
+  assert.deepEqual((await member.get()).data(), { ...editor, displayName: name });
+  const before = await profile.get();
+  await profile.set({ photoURL: '', avatarBlocked: true });
+  const event = { params: { uid: reader }, data: { before, after: await profile.get() } };
+  await updateMemberPhoto.run(event);
+  assert.equal((await member.get()).get('photoURL'), undefined);
+  assert.equal((await request.get()).exists, false);
+  await profile.set({ photoURL: 'second' });
+  await updateMemberPhoto.run(event);
+  assert.deepEqual((await member.get()).data(), { ...editor, displayName: name, photoURL: 'second' });
+  await decide('block', editor.revision);
+  const blocked = (await member.get()).data();
+  assert.equal(blocked.status, 'blocked');
+  name = 'Private';
+  await liveOperation(db, reader, { action: 'syncProfile' });
+  await refresh('owner');
+  assert.deepEqual((await member.get()).data(), blocked);
+});
+
 test('restricted copies expose only access settings until the owner approves this account', async t => {
   const { initializeApp, deleteApp } = serverRequire('firebase-admin/app');
   const { getFirestore } = serverRequire('firebase-admin/firestore');
@@ -1314,6 +1697,11 @@ test('restricted copies expose only access settings until the owner approves thi
   assert.equal((await read()).scheduleData, undefined);
   assert.equal((await getDocs(notifications)).size, 1);
   const member = async () => (await getDoc(doc(owner, 'users/owner/codeShares/' + code + '/liveMembers/other'))).data();
+  const { getAuth } = serverRequire('firebase-admin/auth');
+  let displayName = 'New reader';
+  t.mock.method(getAuth(app), 'getUsers', async () => ({ users: [{ uid: 'other', displayName }] }));
+  await run('owner', 'refreshMembers', { memberIds: ['other'] });
+  assert.equal((await member()).displayName, 'New reader');
   const decision = async () => ({ memberId: 'other', revision: (await member()).revision });
   const first = await decision();
   const replies = async () => (await getDocs(collection(reader, 'users/other/notifications'))).docs.map(item => item.data());
@@ -1321,6 +1709,9 @@ test('restricted copies expose only access settings until the owner approves thi
   assert.equal((await getDocs(notifications)).docs[0].data().comment, comment);
   assert.equal(await run('stranger', 'approve', first), null);
   await run('owner', 'decline', first);
+  displayName = 'Private';
+  await run('other', 'syncProfile');
+  assert.equal((await member()).displayName, 'New reader');
   assert.equal((await replies())[0].decision, 'declined');
   assert.equal((await replies())[0].scheduleName, undefined);
   assert.equal((await read()).access, 'declined');
@@ -1352,6 +1743,11 @@ test('restricted copies expose only access settings until the owner approves thi
   await run('other', 'request');
   const original = await db.doc(path).get();
   await db.doc(path).update({ expiresAt: new Date(0) });
+  const expired = await member();
+  displayName = 'After expiry';
+  await run('other', 'syncProfile');
+  assert.equal(await run('owner', 'refreshMembers', { memberIds: ['other'] }), null);
+  assert.deepEqual(await member(), expired);
   assert.equal(await read(), null);
   assert.equal(await run('owner', 'approve', await decision()), null);
   await db.doc(path).delete();

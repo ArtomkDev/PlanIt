@@ -17,7 +17,8 @@ test('retention check verifies deployed TTL states, including public shares and 
   assert.equal(count, fields.length);
   for (const group of ['account_deletion_receipts', 'public_shared_schedules', 'shared_schedules',
     '_internalRestoreCredentialChallenges', '_internalRestoreCredentials', '_internalPasswordEmailRateLimits',
-    '_internalWidgetSync', 'notifications', '_internalRecognition', '_internalTaskAssistant', '_internalScheduleSync']) {
+    '_internalWidgetSync', 'notifications', '_internalRecognition', '_internalTaskAssistant', '_internalScheduleSync',
+    '_internalAnnouncementDrafts', 'announcement_images', 'public_announcements']) {
     assert.ok(fields.includes(field(group)), group);
   }
   await assert.rejects(checkPolicies('demo-test', async name => {

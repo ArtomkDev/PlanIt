@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../config/storeEdition.cjs';
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
@@ -14,6 +15,7 @@ export default function PlanningButton({ lang, themeColors, navigation, schedule
   useEffect(() => {
     if (!focused) setVisible(false);
   }, [focused]);
+  if (!orbitEnabled && !onStudy) return null;
   const openPlanner = () => {
     if (navigation.isFocused?.() === false) return;
     navigation.navigate("SettingsTab", {
@@ -56,7 +58,7 @@ export default function PlanningButton({ lang, themeColors, navigation, schedule
           themeColors={themeColors}
           accessibilityLabel={label}
           items={[
-            { key: "week", label: planner, icon: CalendarCheck, onPress: openPlanner },
+            ...(orbitEnabled ? [{ key: "week", label: planner, icon: CalendarCheck, onPress: openPlanner }] : []),
             { key: "focus", label: t("study.focus", lang), icon: Timer, onPress: () => onStudy("focus") },
             { key: "report", label: t("study.report", lang), icon: ChartBar, onPress: () => onStudy("report") },
             { key: "duplicate", label: t("study.duplicate", lang), icon: Copy, onPress: () => onStudy("duplicate") },

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -46,7 +47,7 @@ async function mountTasks(t, platform = 'android', {
   const layout = { placement, width, windowClass };
   const dialog = { alert: async () => {} };
   let patternRenders = 0, savedData, updateCount = 0, focused = true, listRenders = 0;
-  const animations = [], scrolls = [], exits = [];
+  const animations = [], scrolls = [], exits = [], selections = [];
   const PatternIcon = props => { patternRenders++; return React.createElement('PatternIcon', props); };
   const schedule = {
     id: 'schedule', name: 'Study', repeat: 1, schedule: [], links, ...scheduleFields,
@@ -140,7 +141,7 @@ async function mountTasks(t, platform = 'android', {
     '../../context/ScheduleProvider': { useScheduleData: () => data, useOptionalScheduleData: () => data, useScheduleActions: () => actions, useScheduleLayout: () => ({ tabBarHeight: 80 }) },
     '../context/ScheduleProvider': { useScheduleActions: () => actions },
     '../../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => ({
-      selectedIds: selectedIds ?? [schedule.id], setSelectedIds() {}, viewPreferences, isPreferencesLoaded,
+      selectedIds: selectedIds ?? [schedule.id], setSelectedIds: ids => selections.push(ids), viewPreferences, isPreferencesLoaded,
     }) },
     '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({ openImagePreview }) },
     '../../context/AppDialogContext': { useAppDialog: () => dialog },
@@ -199,7 +200,7 @@ async function mountTasks(t, platform = 'android', {
   t.after(async () => act(async () => tree.unmount()));
   return {
     tree, animations, scrolls, exits, patternRenders: () => patternRenders, savedSchedule: () => savedData.schedules[0],
-    savedData: () => savedData, updateCount: () => updateCount, clearedParams, destinations,
+    savedData: () => savedData, updateCount: () => updateCount, clearedParams, destinations, selections,
     async routeParams(params) {
       route = { params };
       await act(async () => tree.update(screen()));
@@ -326,6 +327,68 @@ test('a create-task request survives a schedule refresh while the discard prompt
   assert.deepEqual(tasks.clearedParams, [{ createTaskIntent: undefined }]);
   await tasks.refreshSchedules();
   assert.equal(tasks.clearedParams.length, 1);
+});
+
+test('a phone task request targets the live subscription even when only another schedule is selected', async t => {
+  const live = { id: 'live', liveCode: 'LIVE', version: 1, includeTasks: false, tasks: [] };
+  const tasks = await mountTasks(t, 'ios', { otherSchedules: [live], selectedIds: ['schedule'] });
+  await tasks.requestTask({ requestId: 1, scheduleId: live.id });
+  const editor = tasks.tree.root.findByType('Editor').props;
+  assert.equal(editor.presentation, 'sheet');
+  assert.equal(editor.sourceSchedule.id, live.id);
+  assert.deepEqual(tasks.selections, [], 'opening the sheet leaves the filter unchanged until save');
+  await act(async () => editor.onSave({ scheduleId: live.id, task: { id: 'mine', text: 'My task' } }));
+  assert.equal(tasks.savedData().schedules[1].tasks[0].text, 'My task');
+  assert.equal(tasks.savedSchedule().tasks.some(task => task.id === 'mine'), false);
+});
+
+test('a copied task with the same ID in another schedule cannot silently replace the open draft or receive a move', async t => {
+  const source = { id: 'shared', text: 'Original', createdAt: 2 };
+  const copy = { ...source, text: 'Separate assignment', createdAt: 1 };
+  const tasks = await mountTasks(t, 'web', {
+    placement: 'sidebar', selectedIds: ['schedule', 'copy'], taskList: [source],
+    otherSchedules: [{ id: 'copy', name: 'Copy', tasks: [copy] }],
+  });
+  const open = index => act(async () => tasks.tree.root.findAllByType('Gradient')[index].props.onPress());
+  const editor = () => tasks.tree.root.findByType('Editor').props;
+  await open(0);
+  assert.equal(editor().sourceSchedule.id, 'schedule');
+  const refuse = t.mock.fn(async () => false);
+  editor().onLeaveGuardChange(refuse);
+  await open(1);
+  assert.equal(refuse.mock.callCount(), 1);
+  assert.equal(editor().sourceSchedule.id, 'schedule');
+  assert.throws(() => editor().onSave({ scheduleId: 'copy', task: source, originalTask: source }), /task_changed/);
+  assert.equal(tasks.savedData(), undefined);
+  assert.equal(editor().sourceSchedule.tasks[0].text, 'Original');
+  editor().onLeaveGuardChange(async () => true);
+  await open(1);
+  assert.equal(editor().sourceSchedule.id, 'copy');
+  assert.equal(editor().task.text, 'Separate assignment');
+  editor().onLeaveGuardChange(refuse);
+  await open(0);
+  assert.equal(refuse.mock.callCount(), 2);
+  assert.equal(editor().sourceSchedule.id, 'copy');
+  assert.equal(editor().task.text, 'Separate assignment');
+});
+
+test('moving a task cannot import concurrent source links or overwrite the destination links', async t => {
+  const task = { id: 'shared', text: 'Original', links: ['source-link'] };
+  const link = { id: 'docs', name: 'Current' };
+  const tasks = await mountTasks(t, 'web', {
+    placement: 'sidebar', taskList: [task], otherSchedules: [{ id: 'copy', name: 'Copy', links: [link], tasks: [] }],
+  });
+  await act(async () => tasks.tree.root.findAllByType('Gradient')[0].props.onPress());
+  const { onSave } = tasks.tree.root.findByType('Editor').props;
+  const move = { scheduleId: 'copy', task: { ...task, links: ['docs'] }, originalTask: task };
+  assert.throws(() => onSave({ ...move, originalTask: { ...task, links: [] } }), /task_changed/);
+  assert.throws(() => onSave({ ...move, originalLinks: [{ ...link, name: 'Old' }], links: [{ ...link, name: 'Edit' }] }), /task_changed/);
+  assert.equal(tasks.savedData(), undefined);
+  assert.equal(onSave({ ...move, originalLinks: [link], links: [link] }), true);
+  const [source, destination] = tasks.savedData().schedules;
+  assert.deepEqual(source.tasks, []);
+  assert.deepEqual(destination.tasks[0].links, ['docs']);
+  assert.deepEqual(destination.links, [link]);
 });
 
 test('resizing between panel and sheet keeps the current task editor mounted', async t => {
@@ -963,6 +1026,24 @@ test('quick add creates a task in the filtered schedule and Shift+Enter transfer
   assert.equal(tasks.savedSchedule().tasks.length, 4);
 });
 
+test('quick add shows a first personal task on a live schedule with owner tasks disabled', async t => {
+  const tasks = await mountTasks(t, 'web', {
+    placement: 'sidebar', taskCount: 0,
+    scheduleFields: { liveCode: 'LIVE', version: 3, editAccess: 'editor', includeTasks: false, allowTasks: false },
+  });
+  const input = () => tasks.tree.root.findByType('QuickInput').props;
+  await act(async () => input().onChangeText('Personal reminder'));
+  await act(async () => input().onKeyPress({ nativeEvent: { key: 'Enter' }, preventDefault() {} }));
+  const [task] = tasks.savedSchedule().tasks;
+  assert.equal(task.text, 'Personal reminder');
+  assert.equal(task.lessonRef.scheduleId, 'schedule');
+  assert.equal(task.lessonRef.lessonIndex, undefined);
+  await tasks.applySavedSchedule();
+  const rows = tasks.tree.root.findByType('List').props.data.filter(row => row.type === 'task');
+  assert.deepEqual(rows.map(row => row.entry.task.id), [task.id]);
+  assert.ok(tasks.tree.root.findAllByType('Text').some(node => node.props.children === 'Лише для вас'));
+});
+
 test('a linked edit keeps a task completion change made while its panel was open', async t => {
   const tasks = await mountTasks(t, 'web', { placement: 'sidebar' });
   await act(async () => tasks.tree.root.findAllByType('Gradient')[0].props.onPress());
@@ -1231,6 +1312,350 @@ test('the list opens at Today and stays there until it settles or someone uses i
     await tick(500);
     assert.deepEqual(used.scrolls, [], `${name}: nor by a pending retry`);
   }
+});
+
+const weeklyMath = () => ({
+  id: 'study', starting_week: '2026-12-14', repeat: 1, start_time: '08:30', duration: 45,
+  subjects: [{ id: 'math', name: 'Math' }, { id: 'bio', name: 'Biology' }],
+  schedule: [{ week1: [{ subjectId: 'math', recurrence: { id: 'math-series', mode: 'all', weeks: [1] } }] }],
+});
+
+test('a task can select a subject taught only on a one-time day without counting copied classes twice', () => {
+  const { planOneTimeClass } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const { buildScheduleLessonGroups } = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const { createTaskDraftResolver } = load(path.join(root, 'src/utils/taskDraftLinking.js'), {});
+  const now = new Date(2026, 11, 14);
+  const date = '2026-12-21';
+  const schedule = planOneTimeClass(weeklyMath(), {
+    operation: 'addClass', date, lesson: { subjectId: 'bio' }, start: '10:00', end: '11:00',
+  }, now);
+  const groups = buildScheduleLessonGroups(schedule);
+  assert.deepEqual(groups.map(group => [group.subjectId, group.occurrenceCount]), [['bio', 1], ['math', 1]]);
+  assert.deepEqual(buildScheduleLessonGroups(schedule, 'bio'), [groups[0]]);
+  assert.equal(groups[0].positions[0].timeInfo.start, '10:00');
+  const resolve = createTaskDraftResolver(schedule, now);
+  for (const draft of [{ text: 'Biology' }, { text: 'Read chapter', chosenSubjectId: 'bio' }]) {
+    const { fields } = resolve({ ...draft, date });
+    assert.equal(fields.subjectId, 'bio');
+    assert.equal(fields.lessonRef.date, date);
+    assert.equal(fields.lessonRef.start, '10:00');
+  }
+});
+
+test('moving a class to another occurrence of the same series keeps both task deadlines distinct', t => {
+  const scheduleTime = load(path.join(root, 'src/utils/scheduleTime.js'), {});
+  const build = t.mock.method(scheduleTime, 'buildLessonOccurrences');
+  const { planOneTimeClass } = load(path.join(root, 'src/utils/oneTimeClasses.js'), { './scheduleTime': scheduleTime });
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = weeklyMath();
+  const now = new Date(2026, 11, 14);
+  const tasks = linking.buildTaskLessonOptions(schedule, { from: now, horizonDays: 8 }).map((item, index) => ({
+    id: String(index), lessonRef: linking.createLessonRefFromOccurrence(schedule, item),
+  }));
+  const moved = planOneTimeClass({ ...schedule, tasks }, {
+    operation: 'moveClass', fromDate: '2026-12-14', date: '2026-12-21', lessonIndex: 0, start: '10:00', end: '11:00',
+  }, now);
+  assert.equal(build.mock.callCount(), 2, 'only the source and destination days need class times');
+  assert.deepEqual(moved.tasks.map(task => task.lessonRef.start), ['10:00', '08:30']);
+  assert.equal(linking.refreshTaskLessonRef(moved, moved.tasks[0]), moved.tasks[0]);
+  assert.equal(linking.refreshScheduleTaskRefs(moved), moved);
+  const [later, earlier] = moved.tasks.map(task => task.lessonRef);
+  assert.equal(linking.areLessonRefsSame(earlier, later, moved), false);
+  assert.equal(linking.areLessonRefsSame(later, later, moved), true);
+  const legacy = { ...later, seriesId: undefined };
+  assert.equal(linking.areLessonRefsSame(legacy, later, moved), true);
+  assert.equal(linking.areLessonRefsSame(legacy, earlier, moved), false);
+  assert.deepEqual(linking.refreshTaskLessonRef(moved, { lessonRef: legacy }).lessonRef, later);
+  const source = linking.resolveOccurrenceFromLessonRef(moved, earlier);
+  const next = linking.findNextSameLessonOccurrence(moved, source, source.date, now);
+  assert.deepEqual(linking.createLessonRefFromOccurrence(moved, next), later);
+  const retimed = planOneTimeClass(moved, {
+    operation: 'moveClass', fromDate: later.date, date: later.date, lessonIndex: later.lessonIndex, start: '12:00', end: '13:00',
+  }, now);
+  assert.deepEqual(retimed.tasks.map(task => task.lessonRef.start), ['12:00', '08:30']);
+});
+
+test('moving or retiming a one-time class preserves the original completion statistics', () => {
+  const { planOneTimeClass } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const { markScheduleDataDirty, isSyncEntityDirty } = load(path.join(root, 'src/utils/scheduleSync.js'), {});
+  const { studyReport } = load(path.join(root, 'src/utils/studyReport.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = weeklyMath();
+  const now = new Date(2026, 11, 14, 12);
+  const [original] = linking.buildTaskLessonOptions(schedule, { from: now, horizonDays: 1 });
+  const lessonRef = linking.createLessonRefFromOccurrence(schedule, original);
+  const completedAt = new Date(2026, 11, 14, 9).getTime();
+  const earlierDeadline = new Date(2026, 11, 14, 8).getTime();
+  const done = { id: 'done', completed: true, completedAt, updatedAt: completedAt, lessonRef };
+  schedule.tasks = [done, { ...done, id: 'saved', completedDeadline: earlierDeadline },
+    { id: 'open', completed: false, lessonRef }];
+  const statistics = source => {
+    const entries = source.tasks.map(linking.createTaskLessonRefresher(source)).map(task => ({ scheduleId: source.id, task }));
+    const { late, onTimeRate } = studyReport(entries, [], now.getTime());
+    return { late, onTimeRate };
+  };
+  assert.deepEqual(statistics(schedule), { late: 2, onTimeRate: 0 });
+  for (const [operation, date] of [['moveClass', '2026-12-15'], ['shiftClass', lessonRef.date]]) {
+    const next = planOneTimeClass(schedule, {
+      operation, date, fromDate: lessonRef.date, lessonIndex: 0, start: '10:00', end: '11:00',
+    }, now);
+    const synced = markScheduleDataDirty({ schedules: [schedule] }, { schedules: [next] }, now.getTime()).schedules[0];
+    assert.equal(isSyncEntityDirty(synced), true);
+    assert.deepEqual(statistics(synced), statistics(schedule));
+    assert.deepEqual(synced.tasks.map(task => task.completedDeadline), [original.startAt.getTime(), earlierDeadline, undefined]);
+    assert.ok(synced.tasks.every(task => task.lessonRef.date === date && task.lessonRef.start === '10:00'));
+    assert.equal(synced.tasks[0].completedAt, completedAt);
+    assert.equal(synced.tasks[0].updatedAt, completedAt);
+  }
+  assert.equal(done.completedDeadline, undefined);
+  assert.equal(done.lessonRef.start, '08:30');
+});
+
+const doubledMathDay = linking => {
+  const schedule = weeklyMath();
+  const date = '2026-12-21';
+  const [original] = schedule.schedule[0].week1;
+  schedule.dateLessons = [{ date, lessons: [original,
+    { ...original, timeMode: 'custom', startTime: '10:00', endTime: '11:00' }] }];
+  schedule.tasks = linking.buildTaskLessonOptions(schedule, { from: date, horizonDays: 1 }).map((item, index) => ({
+    id: String(index), subjectId: 'math', completed: true, completedAt: new Date(2026, 11, 21, 9).getTime(),
+    lessonRef: linking.createLessonRefFromOccurrence(schedule, item),
+  }));
+  return schedule;
+};
+
+test('expiring one-time days preserves completion history while current tasks follow their own classes', () => {
+  const { planOneTimeClass } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const { studyReport } = load(path.join(root, 'src/utils/studyReport.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = doubledMathDay(linking);
+  const [regular, moved] = schedule.tasks;
+  const now = new Date(2026, 11, 29, 12);
+  const retained = { date: '2026-12-22', lessons: [{ subjectId: 'bio' }] };
+  schedule.dateLessons.push(retained);
+  const refFor = date => linking.createLessonRefFromOccurrence(schedule,
+    linking.buildTaskLessonOptions(schedule, { from: date, horizonDays: 1 })[0]);
+  const recent = { id: 'recent', lessonRef: refFor(retained.date) };
+  const current = { id: 'current', lessonRef: refFor('2027-01-04') };
+  const open = { id: 'open', subjectId: 'math', lessonRef: moved.lessonRef };
+  schedule.tasks.push(recent, current, open);
+  const onTimeRate = source => {
+    const entries = source.tasks.map(linking.createTaskLessonRefresher(source)).map(task => ({ scheduleId: source.id, task }));
+    return studyReport(entries, [], now.getTime()).onTimeRate;
+  };
+  assert.equal(onTimeRate(schedule), 50);
+  for (const operation of ['addClass', 'moveClass', 'shiftClass']) {
+    const date = operation === 'shiftClass' ? current.lessonRef.date : '2027-01-05';
+    const next = planOneTimeClass(schedule, {
+      operation, date, fromDate: current.lessonRef.date, lessonIndex: 0, lesson: { subjectId: 'bio' },
+      start: '13:00', end: '14:00',
+    }, now);
+    assert.equal(next.dateLessons[0], retained, operation);
+    assert.equal(onTimeRate(next), 50, operation);
+    assert.equal(next.tasks[0], regular);
+    assert.equal(next.tasks[1].completedDeadline, new Date(2026, 11, 21, 10).getTime());
+    assert.equal(next.tasks[2], recent);
+    const historical = { scheduleId: schedule.id, subjectId: 'math', date: '2026-12-21', start: '10:00', end: '11:00' };
+    assert.deepEqual(next.tasks[1].lessonRef, historical);
+    assert.deepEqual(next.tasks[4].lessonRef, historical);
+    assert.equal(linking.refreshTaskLessonRef(next, next.tasks[4]), next.tasks[4]);
+    assert.equal(linking.createLessonRefResolver(next)(historical), null);
+    if (operation === 'addClass') assert.equal(next.tasks[3], current);
+    else {
+      assert.equal(next.tasks[3].lessonRef.date, date);
+      assert.equal(next.tasks[3].lessonRef.start, '13:00');
+    }
+  }
+  assert.equal(moved.completedDeadline, undefined);
+  assert.equal(moved.lessonRef.start, '10:00');
+});
+
+test('cleanup keeps the actual past time of a shifted class and ignores unrelated days', t => {
+  const scheduleTime = load(path.join(root, 'src/utils/scheduleTime.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const { getTaskDeadline } = load(path.join(root, 'src/utils/taskViewFilter.js'), {});
+  const { planOneTimeClass, setOneTimeDay } = load(path.join(root, 'src/utils/oneTimeClasses.js'), { './scheduleTime': scheduleTime });
+  const date = '2026-12-21';
+  const schedule = planOneTimeClass(weeklyMath(), {
+    operation: 'shiftClass', date, lessonIndex: 0, start: '10:00', end: '11:00',
+  }, new Date(2026, 11, 20));
+  const [previous] = linking.buildTaskLessonOptions(schedule, { from: date, horizonDays: 1 });
+  const lessonRef = linking.createLessonRefFromOccurrence(schedule, previous);
+  schedule.dateLessons.push({ date: 123, lessons: [] });
+  schedule.tasks = [{ id: 'late', lessonRef },
+    ...linking.buildTaskLessonOptions(schedule, { from: '2026-12-28', horizonDays: 84 }).map((item, index) => ({
+      id: String(index), lessonRef: linking.createLessonRefFromOccurrence(schedule, item),
+    }))];
+  const build = t.mock.method(scheduleTime, 'buildLessonOccurrences');
+  const retained = setOneTimeDay(schedule, '2026-12-31', [], new Date(2026, 11, 28));
+  assert.deepEqual(retained.dateLessons.map(day => day.date), [date, '2026-12-31']);
+  assert.equal(retained.tasks, schedule.tasks);
+  assert.equal(build.mock.callCount(), 0);
+  const next = setOneTimeDay(retained, '2027-01-01', [], new Date(2026, 11, 29));
+  assert.equal(build.mock.callCount(), 2);
+  const [task] = next.tasks;
+  assert.equal(getTaskDeadline(linking.refreshTaskLessonRef(next, task)), previous.startAt.getTime());
+  assert.equal(task.lessonRef.seriesId, undefined);
+  assert.equal(task.lessonRef.lessonIndex, undefined);
+  assert.ok(next.tasks.slice(1).every((other, index) => other === schedule.tasks[index + 1]));
+});
+
+test('deleting one of two classes in the same series detaches only its own tasks', () => {
+  const { setOneTimeDay } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = doubledMathDay(linking);
+  const [{ date, lessons }] = schedule.dateLessons;
+  const now = new Date(2026, 11, 21, 12);
+  const [regular, moved] = schedule.tasks;
+  const dateOnly = { id: 'date', lessonRef: { date, scheduleId: schedule.id } };
+  const other = { ...regular, id: 'foreign', lessonRef: { ...regular.lessonRef, scheduleId: 'other' } };
+  schedule.tasks.push(dateOnly, other);
+  const deadlines = [new Date(2026, 11, 21, 8, 30), new Date(2026, 11, 21, 10)];
+  for (const removed of [0, 1]) {
+    const result = setOneTimeDay(schedule, date, lessons.map((lesson, i) => i === removed ? null : lesson), now);
+    const task = result.tasks[removed];
+    assert.equal(task.lessonRef, undefined);
+    assert.equal(task.subjectId, 'math');
+    assert.equal(task.completedDeadline, deadlines[removed].getTime());
+    assert.equal(result.tasks[1 - removed], schedule.tasks[1 - removed]);
+    assert.equal(result.tasks[2], dateOnly);
+    assert.equal(result.tasks[3], other);
+    assert.equal(linking.refreshScheduleTaskRefs(result), result);
+  }
+  const edited = setOneTimeDay(schedule, date, [{ ...lessons[0], room: '205' }, lessons[1]], now);
+  assert.equal(edited.tasks, schedule.tasks);
+  const replaced = setOneTimeDay(schedule, date, [{ ...lessons[0], subjectId: 'bio' }, lessons[1]], now);
+  assert.equal(replaced.tasks, schedule.tasks);
+  assert.equal(regular.lessonRef.start, '08:30');
+  assert.equal(moved.lessonRef.start, '10:00');
+});
+
+test('restoring a regular day removes only one-time class links, including older refs without an index', () => {
+  const { restoreRegularDay } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = doubledMathDay(linking);
+  const [regular, moved] = schedule.tasks;
+  const legacy = { ...moved, id: 'old', lessonRef: { ...moved.lessonRef, lessonIndex: undefined } };
+  schedule.tasks.push(legacy);
+  const result = restoreRegularDay(schedule, moved.lessonRef.date);
+  assert.equal(result.tasks[0], regular);
+  assert.equal(result.tasks[1].lessonRef, undefined);
+  assert.equal(result.tasks[2].lessonRef, undefined);
+  assert.equal(result.tasks[2].completedDeadline, new Date(2026, 11, 21, 10).getTime());
+});
+
+test('restoring a retimed class keeps the link and the deadline used when the task was completed', () => {
+  const { planOneTimeClass, restoreRegularDay } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const date = '2026-12-21';
+  const schedule = planOneTimeClass(weeklyMath(), {
+    operation: 'shiftClass', date, lessonIndex: 0, start: '10:00', end: '11:00',
+  }, new Date(2026, 11, 20));
+  const [classAtTen] = linking.buildTaskLessonOptions(schedule, { from: date, horizonDays: 1 });
+  const completedAt = new Date(2026, 11, 21, 9).getTime();
+  schedule.tasks = [{ id: 'done', completed: true, completedAt,
+    lessonRef: linking.createLessonRefFromOccurrence(schedule, classAtTen) }];
+  const [restored] = restoreRegularDay(schedule, date).tasks;
+  assert.equal(restored.lessonRef.start, '08:30');
+  assert.equal(restored.completedDeadline, classAtTen.startAt.getTime());
+  assert.equal(restored.completedAt, completedAt);
+});
+
+test('old refs with no position use the class time to disambiguate a series on a one-time day', () => {
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = doubledMathDay(linking);
+  const [regular, moved] = schedule.tasks.map(task => task.lessonRef);
+  const old = { ...moved, lessonIndex: undefined };
+  const ambiguous = { ...old, start: undefined, end: undefined };
+  const resolve = linking.createLessonRefResolver(schedule);
+  for (const lookup of [resolve, ref => linking.resolveOccurrenceFromLessonRef(schedule, ref)]) {
+    assert.equal(lookup(old).lessonIndex, moved.lessonIndex);
+    assert.equal(lookup(ambiguous), null);
+  }
+  assert.equal(linking.areLessonRefsSame(old, moved, schedule), true);
+  assert.equal(linking.areLessonRefsSame(old, regular, schedule), false);
+});
+
+test('two classes of the same series at the same time require an explicit position', () => {
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = doubledMathDay(linking);
+  const [{ lessons }] = schedule.dateLessons;
+  lessons[0] = { ...lessons[1] };
+  const second = schedule.tasks[1].lessonRef;
+  const first = { ...second, lessonIndex: 0 };
+  const ambiguous = { ...second, lessonIndex: undefined };
+  const resolve = linking.createLessonRefResolver(schedule);
+  for (const lookup of [resolve, ref => linking.resolveOccurrenceFromLessonRef(schedule, ref)]) {
+    assert.equal(lookup(ambiguous), null);
+    assert.equal(lookup(first).lessonIndex, 0);
+    assert.equal(lookup(second).lessonIndex, 1);
+  }
+  assert.equal(linking.areLessonRefsSame(ambiguous, first, schedule), false);
+  assert.equal(linking.areLessonRefsSame(ambiguous, second, schedule), false);
+});
+
+test('restoring a regular class refreshes its position when its time stays the same', () => {
+  const { restoreRegularDay } = load(path.join(root, 'src/utils/oneTimeClasses.js'), {});
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = weeklyMath();
+  const date = '2026-12-21';
+  const [math] = schedule.schedule[0].week1;
+  const bio = { subjectId: 'bio', timeMode: 'custom', startTime: '10:00', endTime: '11:00' };
+  schedule.schedule[0].week1.push(bio);
+  schedule.dateLessons = [{ date, lessons: [bio, { ...math, timeMode: 'slot', slotNumber: 1 }] }];
+  const [original] = linking.buildTaskLessonOptions(schedule, { from: date, horizonDays: 1, subjectId: 'math' });
+  assert.equal(original.lessonIndex, 1);
+  schedule.tasks = [{ id: 'task', lessonRef: linking.createLessonRefFromOccurrence(schedule, original) }];
+  const [restored] = restoreRegularDay(schedule, date).tasks;
+  assert.equal(restored.lessonRef.lessonIndex, 0);
+  assert.equal(restored.lessonRef.start, original.timeInfo.start);
+});
+
+test('older tasks follow a single recurring class after it moves to a different slot', () => {
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  const schedule = weeklyMath();
+  const [original] = linking.buildTaskLessonOptions(schedule, { from: '2026-12-14', horizonDays: 1 });
+  const ref = linking.createLessonRefFromOccurrence(schedule, original);
+  schedule.schedule[0].week1.unshift({ subjectId: 'bio' });
+  const current = linking.resolveOccurrenceFromLessonRef(schedule, ref);
+  assert.equal(current.lessonIndex, 1);
+  assert.deepEqual(linking.createLessonRefResolver(schedule)(ref), current);
+  assert.equal(linking.areLessonRefsSame(ref, linking.createLessonRefFromOccurrence(schedule, current), schedule), true);
+});
+
+test('the task catalogue shares one set of slots across all twelve weeks', t => {
+  const scheduleTime = load(path.join(root, 'src/utils/scheduleTime.js'), {});
+  const slots = t.mock.method(scheduleTime, 'buildScheduleSlots');
+  const linking = load(path.join(root, 'src/utils/taskLessonLinking.js'), { './scheduleTime': scheduleTime });
+  const week = Array.from({ length: 12 }, (_, index) => [`week${index + 1}`, [
+    { subjectId: 'math', timeMode: 'slot', slotNumber: 2 },
+  ]]);
+  const [group] = linking.buildScheduleLessonGroups({
+    ...weeklyMath(), repeat: 12, schedule: Array.from({ length: 7 }, () => Object.fromEntries(week)),
+    slotDurations: [55, 45], breaks: [10],
+  });
+  assert.equal(group.occurrenceCount, 84);
+  assert.ok(group.positions.every(position => position.timeInfo.start === '09:35'));
+  assert.equal(slots.mock.callCount(), 1);
+});
+
+test('task class options use local calendar dates west of UTC', t => {
+  const { buildTaskLessonOptions } = load(path.join(root, 'src/utils/taskLessonLinking.js'), {});
+  setTestTimeZone(t, 'America/Los_Angeles');
+  const search = (from, horizonDays) => buildTaskLessonOptions(weeklyMath(), {
+    from, horizonDays, pastDays: 21, includePast: false, maxOccurrences: 1,
+  }).map(item => item.startAt);
+  const monday = new Date(2026, 11, 14, 8, 30);
+  assert.deepEqual(search('2026-12-14', 1), [monday]);
+  assert.deepEqual(search(monday, 7), []);
+  assert.deepEqual(search(monday, 8), [new Date(2026, 11, 21, 8, 30)]);
+});
+
+test('date-only tasks expire at the next midnight even when their own day starts at 01:00', t => {
+  const { getTaskDeadline } = load(path.join(root, 'src/utils/taskViewFilter.js'), {});
+  setTestTimeZone(t, 'America/Santiago');
+  const deadline = getTaskDeadline({ lessonRef: { date: '2026-09-06' } });
+  assert.equal(deadline, new Date(2026, 8, 7).getTime());
 });
 
 test('linked tasks share one occurrence lookup and heading per date, ordered by class time and creation time', async t => {

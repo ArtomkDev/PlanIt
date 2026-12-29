@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { FieldValue } from 'firebase-admin/firestore';
+import { applyLiveCatalog } from '../src/liveClassCatalog.js';
 import {
   backupBeforeEdit, liveHistory, liveRevisionRef, logLiveChange, purgeLiveHistory,
 } from '../src/liveScheduleHistory.js';
+import { validators } from './liveValidators.js';
 
-function harness() {
+function harness(sharedFields = []) {
   const records = new Map();
   let counter = 0;
   const doc = path => ({
@@ -37,7 +40,7 @@ function harness() {
     teachers: [{ id: 't' }], gradients: [{ id: 'g' }],
     schedule: [{ week1: [{ subjectId: 'a', teachers: ['t'], gradient: 'g', room: '100' }] }],
   };
-  const context = { ref, source, code: 'first', actor: 'public-id', owner: false };
+  const context = { ref, source, code: 'first', actor: 'public-id', owner: false, member: { editAccess: 'editor' } };
   const run = async (operation, options) => {
     const writes = [];
     const tx = {
@@ -55,8 +58,13 @@ function harness() {
       delete: item => writes.push(() => records.delete(item.path)),
       update(item, value) {
         assert.equal(item.path, ref.path);
-        assert.deepEqual(Object.keys(value).sort(), ['dateLessons', 'lastModified', 'schedule', 'version']);
-        writes.push(() => Object.assign(source, structuredClone(value)));
+        assert.deepEqual(Object.keys(value).sort(), ['dateLessons', 'lastModified', 'schedule', 'version', ...sharedFields].sort());
+        writes.push(() => {
+          for (const [key, field] of Object.entries(value)) {
+            if (field === FieldValue.delete()) delete source[key];
+            else source[key] = structuredClone(field);
+          }
+        });
       },
     };
     const result = await operation({ ...context, ...options, tx });
@@ -70,6 +78,80 @@ function harness() {
 }
 
 const owner = { owner: true, actor: 'owner' };
+
+async function editCatalog({ source, run, context }, edit) {
+  const next = applyLiveCatalog(source, edit, context.member, validators, 'updateClass');
+  const updated = { ...next, version: source.version + 1 };
+  const backupId = await run(backupBeforeEdit, { updated, validators });
+  Object.assign(source, updated);
+  await run(logLiveChange, { action: 'updateClass', version: source.version, revision: true });
+  return backupId;
+}
+
+test('undo restores only the edited shared fields and an owner can reverse it without exposing private records', async () => {
+  const env = harness(['subjects', 'teachers', 'gradients', 'start_time', 'duration', 'slotDurations', 'breaks']);
+  const { act, source, records, ref } = env;
+  source.subjects[0] = { id: 'a', name: 'Algebra', room: '109', note: 'private', attachments: ['private'] };
+  source.teachers = [{ id: 't', name: 'Rosa', contacts: ['private'] }];
+  source.gradients = [{ id: 'g', colors: ['#aaaaaa'] }];
+  source.schedule[0].week1[0].note = 'private lesson';
+  const before = structuredClone(source);
+  const backupId = await editCatalog(env, {
+    catalog: {
+      subjects: [{ id: 'a', name: 'Math', teacher: 'new', typeColor: 'gradient', colorGradient: 'blue' }],
+      teachers: [{ id: 't', name: 'Rose' }, { id: 'new', name: 'Alex' }],
+      gradients: [{ id: 'g', colors: ['#bbbbbb'] }, { id: 'blue', colors: ['#0000ff'] }],
+    },
+    timing: { start_time: '09:00', duration: 55, slotDurations: [55], breaks: [] },
+  });
+  const snapshot = records.get(ref.path + '/liveHistory/first/backups/' + backupId);
+  assert.equal(snapshot.changes.length, 6);
+  assert.doesNotMatch(JSON.stringify(snapshot), /private|Biology/);
+  assert.doesNotMatch(JSON.stringify(await act('collaboration')), /private|Math|Rose|Alex/);
+  source.subjects[0].note = 'new private note';
+  source.subjects[0].icon = 'book';
+  source.teachers[0].contacts = ['new private number'];
+  const edited = structuredClone(source);
+  await act('restoreBackup', { backupId });
+  assert.deepEqual(source.subjects, [{ ...before.subjects[0], note: 'new private note', icon: 'book' }, before.subjects[1]]);
+  assert.deepEqual(source.teachers, [{ id: 't', name: 'Rosa', contacts: ['new private number'] }]);
+  assert.deepEqual(source.gradients, before.gradients);
+  assert.deepEqual(source.schedule, before.schedule);
+  for (const key of ['start_time', 'duration', 'slotDurations', 'breaks']) assert.ok(!Object.hasOwn(source, key));
+  const undo = (await act('collaboration')).backups[0];
+  await act('restoreBackup', { backupId: undo.id }, owner);
+  for (const key of ['subjects', 'teachers', 'gradients', 'start_time', 'duration', 'slotDurations', 'breaks', 'schedule']) {
+    assert.deepEqual(source[key], edited[key]);
+  }
+  assert.doesNotMatch(JSON.stringify([...records.values()]), /private/);
+});
+
+test('a catalog rollback fails atomically if newer edits, private data or task references would be lost', async () => {
+  for (const mutate of [
+    s => { s.subjects[0].name = 'Another name'; },
+    s => { s.subjects.at(-1).note = 'private'; },
+    s => { s.teachers.at(-1).contacts = ['private']; },
+    s => { s.subjects[1].teacher = 'new'; },
+    s => { s.tasks = [{ subjectId: 'c' }]; },
+    s => { s.tasks = [{ lessonRef: { subjectId: 'c' } }]; },
+    s => { s.start_time = '08:00'; },
+  ]) {
+    const env = harness();
+    const { act, source, records } = env;
+    const backupId = await editCatalog(env, {
+      catalog: {
+        subjects: [{ id: 'a', name: 'Math' }, { id: 'c', name: 'Chemistry' }],
+        teachers: [{ id: 'new', name: 'Alex' }],
+      },
+      timing: { start_time: '09:00', duration: 55, slotDurations: [55], breaks: [] },
+    });
+    mutate(source);
+    source.version++;
+    const before = structuredClone({ source, records });
+    await assert.rejects(act('restoreBackup', { backupId }, owner), /backup_unavailable/);
+    assert.deepEqual({ source, records }, before);
+  }
+});
 
 test('shared backups preserve private data and restore only the timetable, with an undo checkpoint', async () => {
   const { act, records, ref, source } = harness();
@@ -127,6 +209,11 @@ test('editors can only undo their own latest class edit and cannot chain restore
   assert.equal((await act('collaboration', {}, secondEditor)).backups[0].canRestore, false);
   await assert.rejects(act('restoreBackup', { backupId, actor: 'public-id' }, secondEditor), /backup_unavailable/);
   await assert.rejects(act('restoreBackup', { backupId: manual.backupId }), /backup_unavailable/);
+  const limited = { member: { editAccess: 'editor', editPermissions: ['history'] } };
+  assert.equal((await act('collaboration', {}, limited)).backups[0].canRestore, false);
+  assert.equal(await act('restoreBackup', { backupId }, limited), null);
+  assert.equal(await act('createBackup', {}, limited), null);
+  assert.equal(await act('collaboration', {}, { member: { editAccess: 'editor', editPermissions: ['addClass'] } }), null);
   assert.equal((await act('collaboration')).backups[0].canRestore, true);
   await act('restoreBackup', { backupId });
   assert.equal(source.schedule[0].week1[0].room, '100');

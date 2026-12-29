@@ -35,6 +35,166 @@ const presentationModule = load('src/layouts/SettingsPresentationContext.js');
 const colors = themes.getColors('light', 'blue');
 const flat = style => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
 
+async function mountDiagnostics(t, { user, postAccountRequest } = {}) {
+  const log = load('src/utils/appLog.js');
+  const hints = Promise.withResolvers();
+  const copies = [];
+  const Diagnostics = load('src/pages/Settings/components/Diagnostics.jsx', {
+    'react-native': animatedNative([]),
+    'phosphor-react-native': { Copy: 'Copy', Check: 'Check' },
+    'expo-device': { osVersion: '10' },
+    'expo-clipboard': { setStringAsync: async value => { copies.push(value); return true; } },
+    '../../../utils/appInfo': { APP_VERSION: '0.3.11', PLATFORM_NAME: 'Web', BUILD: { number: 402 } },
+    '../../../services/accountAccessService': { postAccountRequest },
+    '../../../utils/appLog': log,
+    '../../../utils/devicePresentation': { ...load('src/utils/devicePresentation.js'), getWindowsVersion: () => hints.promise },
+    '../../../utils/deviceService': { getDeviceInfo: () => ({ platform: 'Web', name: 'Windows NT 10.0 Chrome/134' }) },
+    '../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'uk', user }) },
+    '../../../hooks/useAppTheme': () => ({ colors }),
+    '../../../layouts/SettingsScreenLayout': 'Screen',
+    '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
+    '../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../components/ui/AppSwitch': 'Switch',
+    '../../../components/ui/AppButton': 'Button',
+  }).default;
+  log.setDiagnosticAccount(user?.emailVerified ? user.uid : null);
+  let tree;
+  await act(async () => { tree = create(React.createElement(Diagnostics)); });
+  t.after(async () => act(async () => tree.unmount()));
+  const row = label => tree.root.findByProps({ label }).props;
+  const press = label => act(async () => row(label).onPress());
+  const messages = () => tree.root.findAllByType('Text').map(node => node.props.children);
+  const switchUser = next => act(async () => {
+    user = next;
+    log.setDiagnosticAccount(next?.emailVerified ? next.uid : null);
+    tree.update(React.createElement(Diagnostics));
+  });
+  return { tree, row, press, messages, switchUser, hints, log, copies };
+}
+
+test('diagnostics updates and copies the selected log, including entries outside the first page', async t => {
+  const { row, press, messages, hints, log, copies, tree } = await mountDiagnostics(t);
+  assert.equal(tree.root.findAllByType('Button').length, 0);
+  assert.equal(row('Система').value.props.children, 'Windows');
+  assert.ok(messages().includes('Записів немає.'));
+  await act(async () => {
+    hints.resolve('11');
+    log.recordLog('error', 'AI assistant failed');
+    for (let i = 0; i < 50; i++) log.recordLog('info', 'Sync', i);
+  });
+  assert.equal(row('Система').value.props.children, 'Windows 11');
+  assert.ok(!messages().includes('AI assistant failed'));
+  await press('Скопіювати все');
+  assert.match(copies[0], /Система: Windows 11[\s\S]*error AI assistant failed[\s\S]*info Sync 49/);
+  await press('Показати попередні записи');
+  assert.ok(messages().includes('AI assistant failed'));
+  await press('Лише помилки й попередження');
+  assert.equal(row('Лише помилки й попередження').accessibilityState.checked, true);
+  await act(async () => log.recordLog('warn', 'Network offline'));
+  assert.ok(messages().indexOf('Network offline') < messages().indexOf('AI assistant failed'));
+  assert.ok(!messages().includes('Sync 49'));
+  await press('Скопіювати помилки й попередження');
+  assert.match(copies[1], /error AI assistant failed[\s\S]*warn Network offline/);
+  assert.doesNotMatch(copies[1], /Sync/);
+});
+
+test('sharing sends exactly the reviewed warnings and errors, then revokes only the server copy', async t => {
+  const calls = [];
+  const { log, press, row, messages, tree } = await mountDiagnostics(t, {
+    user: { uid: 'member', emailVerified: true },
+    postAccountRequest: async (uid, signal, endpoint, operation) => {
+      calls.push({ uid, endpoint, operation });
+      return { expiresAt: operation.action === 'share' ? Date.now() + 86400000 : 0 };
+    },
+  });
+  await press('Переглянути перед надсиланням');
+  assert.ok(messages().includes('У цьому сеансі ще немає помилок і попереджень.'));
+  await act(async () => {
+    log.recordLog('info', 'Local only');
+    log.recordLog('warn', 'Offline');
+    log.recordLog('error', 'Failed for person@example.org');
+  });
+  await press('Переглянути перед надсиланням');
+  assert.ok(messages().includes('Failed for [REDACTED_EMAIL]'));
+  assert.ok(!messages().includes('Local only'));
+  await press('Скасувати');
+  await press('Переглянути перед надсиланням');
+  const entries = log.getDiagnosticEntries('member');
+  await act(async () => log.recordLog('error', 'After preview'));
+  assert.ok(!messages().includes('After preview'));
+  assert.deepEqual(calls, [{ uid: 'member', endpoint: 'accountDiagnostics', operation: { action: 'status' } }]);
+  await press('Надіслати журнал підтримці');
+  assert.deepEqual(calls[1], { uid: 'member', endpoint: 'accountDiagnostics',
+    operation: { action: 'share', version: '0.3.11', platform: 'web', entries } });
+  assert.equal(row('Відкликати доступ до журналу').disabled, false);
+  await press('Відкликати доступ до журналу');
+  assert.deepEqual(calls[2].operation, { action: 'remove' });
+  assert.equal(tree.root.findAllByProps({ label: 'Відкликати доступ до журналу' }).length, 0);
+  assert.ok(messages().includes('After preview'));
+});
+
+test('diagnostic sharing survives a status retry, expires, and discards stale previews and responses on sign-out', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1700000000000 });
+  const late = Promise.withResolvers();
+  let attempts = 0, sending;
+  const { log, press, row, tree, switchUser } = await mountDiagnostics(t, {
+    user: { uid: 'member', emailVerified: true },
+    postAccountRequest: async (uid, signal, endpoint, { action }) => {
+      if (action === 'share') {
+        sending = signal;
+        return late.promise;
+      }
+      if (!attempts++) throw new Error('offline');
+      return { expiresAt: uid === 'member' ? Date.now() + 1000 : 0 };
+    },
+  });
+  await press('Спробувати ще раз');
+  assert.ok(row('Відкликати доступ до журналу'));
+  await act(async () => t.mock.timers.tick(1000));
+  assert.equal(tree.root.findAllByProps({ label: 'Відкликати доступ до журналу' }).length, 0);
+  await act(async () => log.recordLog('error', 'First account'));
+  await press('Переглянути перед надсиланням');
+  await act(async () => { row('Надіслати журнал підтримці').onPress(); });
+  await switchUser({ uid: 'unverified', emailVerified: false });
+  assert.ok(sending.aborted);
+  assert.equal(tree.root.findAllByType('Button').length, 0);
+  await switchUser({ uid: 'other', emailVerified: true });
+  await act(async () => late.resolve({ expiresAt: Date.now() + 86400000 }));
+  assert.equal(tree.root.findAllByProps({ label: 'Відкликати доступ до журналу' }).length, 0);
+  await press('Переглянути перед надсиланням');
+  assert.equal(tree.root.findAllByProps({ label: 'Надіслати журнал підтримці' }).length, 0);
+});
+
+test('an interrupted share checks the server copy without uploading again and lets the user retry revocation', async t => {
+  const calls = [];
+  let uploaded = false, removals = 0;
+  const { log, press, tree } = await mountDiagnostics(t, {
+    user: { uid: 'member', emailVerified: true },
+    postAccountRequest: async (uid, signal, endpoint, { action }) => {
+      calls.push(action);
+      if (action === 'share') {
+        uploaded = true;
+        throw new Error('network');
+      }
+      if (action === 'remove') {
+        if (!removals++) throw new Error('offline');
+        uploaded = false;
+      }
+      return { expiresAt: uploaded ? Date.now() + 86400000 : 0 };
+    },
+  });
+  await act(async () => log.recordLog('warn', 'Sync unavailable'));
+  await press('Переглянути перед надсиланням');
+  await press('Надіслати журнал підтримці');
+  assert.match(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, /підтвердити надсилання/);
+  await press('Скасувати');
+  await press('Відкликати доступ до журналу');
+  assert.match(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, /відкликати доступ/);
+  await press('Відкликати доступ до журналу');
+  assert.equal(uploaded, false);
+  assert.deepEqual(calls, ['status', 'share', 'status', 'remove', 'remove']);
+});
+
 test('the public ID row retries with the signed-in identity and copies only the returned code', async t => {
   const auth = { currentUser: { uid: 'owner', getIdToken: async () => 'user-token' } };
   const calls = [];
@@ -581,9 +741,281 @@ test('administration opens with a passkey, confirms each change and clears the r
   assert.equal(tree.root.findAllByProps({ label: 'Вимкнути безліміт ШІ' }).length, 1);
   await input('AAAA-2222');
   assert.deepEqual(tree.root.findAllByType('Button').map(node => node.props.label),
-    ['Перевірити доступ', 'Очистити', 'Журнал дій', 'Учасники Orbit', 'Показники Orbit', 'Показати фото зі скаргами']);
+    ['Перевірити доступ', 'Очистити', 'Оголошення й сервіси ШІ', 'Журнал дій', 'Учасники Orbit', 'Показники Orbit', 'Показати фото зі скаргами']);
   await press('Перевірити доступ');
   assert.equal(tree.root.findAllByProps({ label: 'Призупинити зміни в хмарі на добу' }).length, 0);
+});
+
+test('owner reviews both languages, confirms a single immutable preview and can withdraw the announcement', async ctx => {
+  const calls = [];
+  const prompts = [];
+  let allow = false;
+  let draft;
+  const env = await mountOwnerSession(ctx, {
+    confirm: async options => { prompts.push(options); return allow; },
+    action: async (uid, action, publicId, signal, { ticket, parameters }) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      assert.equal(ticket, 'verified');
+      assert.equal(publicId, null);
+      calls.push({ action, parameters });
+      if (action === 'systemSettings') return { board: { enabled: true, items: [] },
+        ai: { recognition: 'disabled', assistant: 'running' } };
+      if (action === 'reviewAnnouncement') {
+        draft = parameters.draft;
+        return { preview: { id: 'reviewed', draft } };
+      }
+      if (action === 'pauseAi') return { ai: { assistant: 'paused' } };
+      if (action === 'publishAnnouncement') return { board: { enabled: true,
+        items: [{ ...draft, id: 'reviewed', expiresAt: Date.now() + 3600000 }] } };
+      if (action === 'withdrawAnnouncement') return { board: { enabled: true, items: [] } };
+      throw Error(action);
+    },
+  });
+  const { press, tree } = env;
+  await env.open();
+  await press('Оголошення й сервіси ШІ');
+  const assistantAction = () => tree.root.findByProps({ label: 'Помічник' }).props.rightContent.props;
+  assert.equal(assistantAction().label, 'Призупинити');
+  assert.equal(tree.root.findByProps({ label: 'Хмарне розпізнавання розкладу' }).props.rightContent, false);
+  await act(async () => assistantAction().onPress());
+  assert.equal(calls.length, 1);
+  assert.equal(prompts.at(-1).message, 'Помічник');
+  allow = true;
+  await act(async () => assistantAction().onPress());
+  assert.deepEqual(calls.at(-1), { action: 'pauseAi', parameters: { service: 'assistant' } });
+  assert.equal(assistantAction().label, 'Відновити');
+  await press('Нове оголошення');
+  const change = (label, text) => act(async () => tree.root.findByProps({ accessibilityLabel: label }).props.onChangeText(text));
+  const check = () => tree.root.findByProps({ label: 'Перевірити й переглянути' }).props;
+  await change('Українська · Заголовок', ' Новини ');
+  await change('Українська · Текст оголошення', 'Оновлення в середу.');
+  assert.equal(check().disabled, true);
+  await change('English · Заголовок', 'News');
+  await change('English · Текст оголошення', 'https://example.org');
+  assert.equal(check().disabled, true);
+  await change('English · Текст оголошення', 'Update on Wednesday.');
+  assert.equal(check().disabled, false);
+  await press('Вебсайт PlanIt');
+  await press('1 день');
+  await press('Перевірити й переглянути');
+  assert.equal(draft.translations.uk.title, 'Новини');
+  assert.equal(draft.link, 'website');
+  assert.equal(draft.days, 1);
+  assert.ok(tree.root.findByProps({ children: 'Update on Wednesday.' }));
+  assert.ok(tree.root.findByProps({ children: 'Оновлення в середу.' }));
+  allow = false;
+  await press('Опублікувати оголошення');
+  assert.equal(calls.at(-1).action, 'reviewAnnouncement');
+  assert.equal(prompts.at(-1).message, 'Новини\nNews');
+  allow = true;
+  await press('Опублікувати оголошення');
+  assert.deepEqual(calls.at(-1), { action: 'publishAnnouncement', parameters: { announcementId: 'reviewed' } });
+  await press('Новини');
+  assert.ok(tree.root.findByProps({ children: 'Update on Wednesday.' }));
+  assert.ok(tree.root.findByProps({ children: 'Оновлення в середу.' }));
+  assert.equal(tree.root.findByProps({ label: 'Новини' }).props.accessibilityState.expanded, true);
+  assert.equal(calls.at(-1).action, 'publishAnnouncement');
+  await press('Відкликати оголошення');
+  assert.deepEqual(calls.at(-1), { action: 'withdrawAnnouncement', parameters: { announcementId: 'reviewed' } });
+  assert.equal(tree.root.findAllByProps({ label: 'Відкликати оголошення' }).length, 0);
+  await env.background();
+  assert.equal(tree.root.findAllByProps({ label: 'Нове оголошення' }).length, 0);
+});
+
+test('web images need translated descriptions, release local URLs and use the moderated preview until edited', async ctx => {
+  const revoke = ctx.mock.method(URL, 'revokeObjectURL', () => {});
+  const calls = [];
+  const asset = { uri: 'blob:source', width: 1600, height: 900, mimeType: 'image/png' };
+  const Editor = load('src/pages/Settings/components/Administration/AnnouncementEditor.jsx', {
+    'react-native': { Platform: { OS: 'web' }, Image: 'Image', Text: 'Text', View: 'View', StyleSheet: { create: styles => styles } },
+    '../services/announcementService': {},
+    './ui/AppButton': 'Button',
+    '../../../../components/ui/AppButton': 'Button',
+    '../../../../components/ui/AppTextInput': 'Input',
+    'expo-image-picker': { launchImageLibraryAsync: async () => ({ assets: [asset] }) },
+    'expo-image-manipulator': { SaveFormat: { JPEG: 'jpeg' }, manipulateAsync: async (uri, actions, options) => {
+      assert.equal(uri, asset.uri);
+      assert.deepEqual(actions, [{ resize: { width: 960 } }]);
+      assert.equal(options.format, 'jpeg');
+      assert.equal(options.base64, true);
+      return { uri: 'blob:jpeg', base64: '/9j/AAAA' };
+    } },
+  }).default;
+  const { t } = load('src/utils/i18n.js');
+  const copy = (key, params) => t('settings.account_settings.owner.' + key, 'en', params);
+  const run = async (action, parameters) => {
+    calls.push({ action, parameters });
+    return { id: 'preview', draft: { ...parameters.draft, image: '/9j/BBBB' } };
+  };
+  let tree;
+  await act(async () => { tree = create(React.createElement(Editor, { lang: 'en', themeColors: colors, run, copy })); });
+  ctx.after(() => act(async () => tree.unmount()));
+  const button = key => tree.root.findByProps({ label: copy(key) }).props;
+  const input = (name, value) => act(async () => tree.root.findByProps({ accessibilityLabel: name }).props.onChangeText(value));
+  for (const [lang, title, body] of [['Українська', 'Новини', 'У середу оновлення.'], ['English', 'News', 'An update on Wednesday.']]) {
+    await input(lang + ' · ' + copy('announcement_title'), title);
+    await input(lang + ' · ' + copy('announcement_body'), body);
+  }
+  assert.equal(button('reviewAnnouncement').disabled, false);
+  await act(async () => button('add_announcement_image').onPress());
+  assert.deepEqual(revoke.mock.calls.map(call => call.arguments[0]), ['blob:jpeg', 'blob:source']);
+  await input('Українська · Image description', 'Календар');
+  assert.equal(button('reviewAnnouncement').disabled, true);
+  await input('English · Image description', 'Calendar');
+  assert.equal(button('reviewAnnouncement').disabled, false);
+  await act(async () => button('reviewAnnouncement').onPress());
+  assert.equal(calls[0].parameters.draft.image, '/9j/AAAA');
+  assert.equal(tree.root.findByType('Image').props.source.uri, 'data:image/jpeg;base64,/9j/BBBB');
+  await act(async () => tree.root.findByProps({ label: 'Edit' }).props.onPress());
+  assert.equal(tree.root.findAllByProps({ label: copy('publishAnnouncement') }).length, 0);
+  await act(async () => button('remove_announcement_image').onPress());
+  assert.equal(tree.root.findAllByType('Image').length, 0);
+  asset.mimeType = 'image/svg+xml';
+  await act(async () => button('add_announcement_image').onPress());
+  assert.ok(tree.root.findByProps({ children: copy('announcement_image_invalid') }));
+  assert.equal(calls.length, 1);
+});
+
+test('owner opens a shared log for the reviewed ID only, clears it on expiry and can leave during refresh', async ctx => {
+  const late = Promise.withResolvers();
+  let report = null, reading;
+  const env = await mountOwnerSession(ctx, {
+    action: async (uid, action, publicId, signal, { ticket }) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      if (action === 'status') return { status: { publicId } };
+      if (action === 'audit') return { audit: { items: [] } };
+      assert.equal(action, 'diagnostics');
+      assert.equal(ticket, 'verified');
+      assert.equal(publicId, 'BBBB-3333');
+      reading = signal;
+      return report === late ? late.promise : { publicId, diagnostics: report };
+    },
+  });
+  const { tree, press, input } = env;
+  const visible = props => tree.root.findAllByProps(props).length > 0;
+  await env.open();
+  await input('BBBB-3333');
+  assert.equal(visible({ label: 'Журнал помилок' }), false);
+  await press('Перевірити доступ');
+  assert.equal(reading, undefined);
+  await press('Журнал помилок');
+  assert.ok(visible({ label: 'Немає доступного журналу.' }));
+  const snapshot = { entries: [{ at: Date.now(), message: 'Request failed', level: 'error' }],
+    platform: 'ios', version: '0.4.0', sharedAt: Date.now(), expiresAt: Date.now() + 1000 };
+  report = snapshot;
+  await press('Оновити журнал');
+  assert.ok(visible({ label: 'iOS · 0.4.0' }));
+  assert.ok(visible({ children: 'Request failed' }));
+  await env.tick(1000);
+  assert.equal(visible({ children: 'Request failed' }), false);
+  report = { ...snapshot, expiresAt: Date.now() + 60000 };
+  await press('Оновити журнал');
+  await press('Згорнути журнал');
+  assert.equal(visible({ children: 'Request failed' }), false);
+  await press('Журнал помилок');
+  await input('CCCC-4444');
+  assert.equal(visible({ children: 'Request failed' }), false);
+  await input('BBBB-3333');
+  await press('Перевірити доступ');
+  report = late;
+  await act(async () => { tree.root.findByProps({ label: 'Журнал помилок' }).props.onPress(); });
+  await press('Журнал дій');
+  assert.equal(reading.aborted, true);
+  await act(async () => late.resolve({ diagnostics: { ...snapshot, expiresAt: Date.now() + 60000 } }));
+  assert.ok(visible({ label: 'У журналі ще немає записів.' }));
+  assert.equal(visible({ children: 'Request failed' }), false);
+});
+
+test('the owner client rejects an unexpected account, malformed entries and invalid deadlines', async () => {
+  const sharedAt = Date.now();
+  const report = { entries: [{ at: sharedAt, level: 'warn', message: 'Offline' }],
+    platform: 'web', version: '0.3.11', sharedAt, expiresAt: sharedAt + 86400000 };
+  let result;
+  const { authorizeAccountAction } = load('src/services/ownerAccessService.js', {
+    './ownerPasskey': {}, 'expo-crypto': {},
+    './accountAccessService': { requestAccountAccess: async () => result },
+  });
+  const publicId = 'BBBB-3333';
+  const read = () => authorizeAccountAction('owner', 'diagnostics', publicId,
+    new AbortController().signal, { ticket: 'verified' });
+  result = { publicId, diagnostics: report };
+  assert.deepEqual(await read(), result);
+  for (result of [
+    { publicId: 'CCCC-4444', diagnostics: report }, { publicId },
+    { publicId, diagnostics: { ...report, entries: [{ ...report.entries[0], level: 'info' }] } },
+    { publicId, diagnostics: { ...report, expiresAt: sharedAt + 86400001 } },
+  ]) await assert.rejects(read(), /unavailable/);
+});
+
+test('a slow audit cannot block another section or overwrite a newer page when it finally responds', async ctx => {
+  const audit = Promise.withResolvers();
+  let signal;
+  const env = await mountOwnerSession(ctx, {
+    action: async (uid, action, publicId, request) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      if (action === 'audit') {
+        signal = request;
+        return audit.promise;
+      }
+      if (action === 'members') return { members: { checkedAt: Date.now(), items: [
+        { publicId: 'BBBB-3333', terms: [{ source: 'manual', until: Date.now() + 60000 }] },
+      ] } };
+      assert.equal(action, 'avatarReports');
+      return { avatarReports: [] };
+    },
+  });
+  await env.open();
+  const find = label => env.tree.root.findByProps({ label }).props;
+  await act(async () => { find('Журнал дій').onPress(); });
+  assert.equal(find('Журнал дій').loading, true);
+  assert.equal(find('Учасники Orbit').disabled, false);
+  assert.equal(env.tree.root.findByType('Input').props.editable, true);
+  await env.press('Учасники Orbit');
+  assert.equal(signal.aborted, true);
+  await act(async () => audit.resolve({ audit: { items: [] } }));
+  assert.match(find('BBBB-3333').desc, /Доступ надав адміністратор/);
+  assert.equal(find('Журнал дій').loading, false);
+  await env.press('Журнал дій');
+  assert.equal(env.tree.root.findAllByProps({ label: 'BBBB-3333' }).length, 0);
+  assert.ok(find('У журналі ще немає записів.'));
+  await env.press('Показати фото зі скаргами');
+  assert.equal(env.tree.root.findAllByProps({ label: 'У журналі ще немає записів.' }).length, 0);
+  assert.equal(env.lockOwnerSession.mock.callCount(), 0);
+});
+
+test('a timed out read releases the controls even if the transport ignores abort, while writes stay exclusive', async ctx => {
+  const slow = Promise.withResolvers();
+  const write = Promise.withResolvers();
+  let signal;
+  const env = await mountOwnerSession(ctx, {
+    confirm: async () => true,
+    action: async (uid, action, publicId, request) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      if (action === 'audit') {
+        signal = request;
+        return slow.promise;
+      }
+      if (action === 'status') return { status: { publicId } };
+      assert.equal(action, 'grant');
+      return write.promise;
+    },
+  });
+  await env.open();
+  const find = label => env.tree.root.findByProps({ label }).props;
+  await act(async () => { find('Журнал дій').onPress(); });
+  await env.tick(35000);
+  assert.equal(signal.aborted, true);
+  assert.equal(find('Журнал дій').loading, false);
+  assert.ok(env.tree.root.findByProps({ children: 'Не вдалося отримати дані. Спробуйте ще раз.' }));
+  await env.input('BBBB-3333');
+  await env.press('Перевірити доступ');
+  await act(async () => { find('Увімкнути безліміт ШІ').onPress(); });
+  await act(async () => slow.reject(new Error('locked')));
+  assert.equal(find('Журнал дій').disabled, true);
+  await act(async () => write.resolve({ status: { publicId: 'BBBB-3333', unlimited: true } }));
+  assert.ok(find('Вимкнути безліміт ШІ'));
+  assert.equal(find('Журнал дій').disabled, false);
+  assert.equal(env.lockOwnerSession.mock.callCount(), 0);
 });
 
 test('the owner audit displays details on demand, pages without mutating anything and clears on background', async ctx => {
@@ -621,6 +1053,29 @@ test('the owner audit displays details on demand, pages without mutating anythin
   assert.equal(tree.root.findAllByProps({ selectable: true }).length, 0);
 });
 
+test('account requests report transport and response failures without sharing the request or response body', async ctx => {
+  const user = { uid: 'reader', getIdToken: async () => 'private token' };
+  const log = load('src/utils/appLog.js');
+  const { postAccountRequest } = load('src/services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId: 'demo-test' } }, auth: { currentUser: user } },
+    '../utils/appLog': log,
+  });
+  const send = () => postAccountRequest(user.uid, new AbortController().signal, 'liveSchedules', { action: 'read', code: 'private' });
+  const failure = new Error('private network detail');
+  const fetch = ctx.mock.method(global, 'fetch', async () => { throw failure; });
+  await assert.rejects(send(), error => error === failure);
+  fetch.mock.mockImplementation(async () => Response.json({ error: 'private response' }, { status: 503 }));
+  await assert.rejects(send(), { status: 503, message: 'private response' });
+  fetch.mock.mockImplementation(async () => new Response('private invalid json'));
+  await assert.rejects(send(), SyntaxError);
+  assert.deepEqual(log.getLogEntries().map(({ level, message }) => [level, message]), [
+    ['error', 'Request failed {endpoint: liveSchedules, stage: network, status: null}'],
+    ['error', 'Request failed {endpoint: liveSchedules, stage: http, status: 503}'],
+    ['error', 'Request failed {endpoint: liveSchedules, stage: response, status: 200}'],
+  ]);
+});
+
 test('live collaboration sends a fresh App Check token for each protected request without device details', async ctx => {
   const user = { uid: 'reader', getIdToken: async () => 'token' };
   const fetch = ctx.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({}) }));
@@ -633,14 +1088,69 @@ test('live collaboration sends a fresh App Check token for each protected reques
   const send = action => postAccountRequest('reader', new AbortController().signal, 'liveSchedules', { action });
   await send('read');
   assert.equal(fetch.mock.calls[0].arguments[1].headers['X-Firebase-AppCheck'], undefined);
-  for (const action of ['requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
+  for (const action of ['requestEdit', 'grantEdit', 'setEditPermissions', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
     'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup']) {
     await send(action);
     const { headers } = fetch.mock.calls.at(-1).arguments[1];
     assert.equal(headers['X-Firebase-AppCheck'], 'attestation-' + (fetch.mock.callCount() - 1));
     assert.equal(headers['X-PlanIt-Client'], undefined);
   }
-  assert.equal(tokens, 11);
+  assert.equal(tokens, 12);
+});
+
+test('a rejected history token is replaced once, without retrying backup changes or other denials', async ctx => {
+  const user = { uid: 'owner', getIdToken: async () => 'token' };
+  let tokens = 0;
+  const { changeLiveSchedule } = load('src/services/liveScheduleService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    'firebase/firestore': {},
+    '../config/firebase': { app: { options: { projectId: 'demo-test' } }, auth: { currentUser: user } },
+    './recognitionAppCheck': { getRecognitionToken: async () => 'verification-' + ++tokens },
+  });
+  const sent = [];
+  let error = 'app_check';
+  ctx.mock.method(global, 'fetch', async (_, { headers }) => {
+    sent.push(headers['X-Firebase-AppCheck']);
+    return sent.length === 2 ? Response.json({ events: [] }) : Response.json({ error }, { status: 403 });
+  });
+  const run = action => changeLiveSchedule(user.uid, { action });
+  assert.deepEqual(await run('collaboration'), { events: [] });
+  assert.deepEqual(sent, ['verification-1', 'verification-2']);
+  await assert.rejects(run('collaboration'), /app_check/);
+  assert.equal(sent.length, 4);
+  await assert.rejects(run('restoreBackup'), /app_check/);
+  assert.equal(sent.length, 5);
+  error = 'forbidden';
+  await assert.rejects(run('collaboration'), /forbidden/);
+  assert.equal(sent.length, 6);
+});
+
+test('only live collaboration allows time for a slow App Check before sending one request', async ctx => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const verification = Promise.withResolvers();
+  const user = { uid: 'owner', getIdToken: async () => 'token' };
+  const { changeLiveSchedule } = load('src/services/liveScheduleService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    'firebase/firestore': {},
+    '../config/firebase': { app: { options: { projectId: 'demo-test' } }, auth: { currentUser: user } },
+    './recognitionAppCheck': { getRecognitionToken: () => verification.promise },
+  });
+  const fetch = ctx.mock.method(global, 'fetch', async () => Response.json({ updated: true }));
+  const pending = changeLiveSchedule(user.uid, { action: 'createBackup' });
+  ctx.mock.timers.tick(42_000);
+  assert.equal(fetch.mock.callCount(), 0);
+  verification.resolve('attestation');
+  assert.deepEqual(await pending, { updated: true });
+  assert.equal(fetch.mock.calls[0].arguments[1].headers['X-Firebase-AppCheck'], 'attestation');
+
+  user.getIdToken = () => new Promise(() => {});
+  const read = assert.rejects(changeLiveSchedule(user.uid, { action: 'read' }), /request_aborted/);
+  ctx.mock.timers.tick(15_000);
+  await read;
+  const history = assert.rejects(changeLiveSchedule(user.uid, { action: 'collaboration' }), /request_aborted/);
+  ctx.mock.timers.tick(60_000);
+  await history;
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test('only owner requests send device and native build information', async ctx => {
@@ -659,6 +1169,11 @@ test('only owner requests send device and native build information', async ctx =
   const signal = new AbortController().signal;
   await requestAccountAccess('owner', signal);
   await requestAccountAccess('owner', signal, { action: 'unlock' });
+  await requestAccountAccess('owner', signal, { action: 'reviewAnnouncement', ticket: 'test', draft: {} });
+  const [endpoint, request] = fetch.mock.calls[2].arguments;
+  assert.equal(endpoint, 'https://europe-west1-planitflow-dev.cloudfunctions.net/reviewAnnouncement');
+  assert.equal(request.headers['X-Firebase-AppCheck'], 'app-check');
+  assert.equal(request.headers.Authorization, 'Bearer token');
   const [regular, owner] = fetch.mock.calls.map(call => call.arguments[1].headers['X-PlanIt-Client']);
   assert.equal(regular, undefined);
   assert.deepEqual(JSON.parse(decodeURIComponent(owner)), {
@@ -669,11 +1184,13 @@ test('only owner requests send device and native build information', async ctx =
 
 test('Orbit members show overlapping terms, open a reviewed ID and clear when locked', async ctx => {
   const next = { source: 'trial', publicId: 'CCCC-4444' };
+  const avatarPreview = 'data:image/jpeg;base64,AA';
   const env = await mountOwnerSession(ctx, {
     action: async (uid, action, publicId, signal, { ticket, parameters }) => {
       if (action === 'unlock') return { ticket: 'verified' };
       assert.equal(ticket, 'verified');
-      if (action === 'status') return { status: { publicId, premiumUntil: 0 } };
+      if (action === 'status') return { status: { publicId, premiumUntil: 0, avatarPreview, avatarPhoto: true,
+        terms: [{ source: 'trial', until: Date.now() + 10000 }] } };
       assert.equal(action, 'members');
       const checkedAt = Date.now();
       if (parameters.cursor) {
@@ -681,7 +1198,7 @@ test('Orbit members show overlapping terms, open a reviewed ID and clear when lo
         return { members: { checkedAt, items: [{ publicId: 'CCCC-4444',
           terms: [{ source: 'trial', until: checkedAt + 10000 }] }] } };
       }
-      return { members: { checkedAt, next, items: [{ publicId: 'BBBB-3333', terms: [
+      return { members: { checkedAt, next, items: [{ publicId: 'BBBB-3333', avatarPreview, terms: [
         { source: 'subscription', store: 'play_store', startedAt: checkedAt - 10000, until: checkedAt + 10000 },
         { source: 'lifetime', startedAt: null, until: 'lifetime' },
       ] }] } };
@@ -691,18 +1208,68 @@ test('Orbit members show overlapping terms, open a reviewed ID and clear when lo
   await env.open();
   await press('Учасники Orbit');
   const { desc, accessibilityLabel } = tree.root.findByProps({ label: 'BBBB-3333' }).props;
-  assert.match(desc, /Підписка в Google Play\n.*2023.*\nДоступ від адміністратора\nДата початку невідома – Безстроково/);
+  assert.match(desc, /Передплата в Google Play\n.*2023.*\nДоступ надав адміністратор\nДата початку невідома – Безстроково/);
   assert.ok(accessibilityLabel.includes(desc));
+  let avatar;
+  const preview = label => tree.root.findByProps({ label }).props.leading;
+  await act(async () => { avatar = create(preview('BBBB-3333')); });
+  ctx.after(() => act(async () => avatar.unmount()));
+  assert.equal(avatar.root.findByType('Image').props.source.uri, avatarPreview);
+  assert.equal(avatar.root.findByType('Image').props.cachePolicy, 'none');
   await press('Наступна сторінка');
+  await act(async () => avatar.update(preview('CCCC-4444')));
+  assert.equal(avatar.root.findAllByType('Image').length, 0);
+  assert.equal(avatar.root.findByType('Text').props.children, 'C');
   assert.match(tree.root.findByProps({ label: 'CCCC-4444' }).props.desc, /Пробний період/);
   await press('Попередня сторінка');
   assert.equal(tree.root.findByProps({ label: 'BBBB-3333' }).props.desc, desc);
   await press('Наступна сторінка');
   await press('CCCC-4444');
   assert.equal(tree.root.findAllByType('Input')[0].props.value, 'CCCC-4444');
+  const account = tree.root.findByProps({ label: 'Доступ до Orbit' }).props;
+  assert.equal(account.leading.props.uri, avatarPreview);
+  assert.match(account.desc, /Пробний період/);
   await press('Учасники Orbit');
   await env.background();
   assert.equal(tree.root.findAllByProps({ label: 'BBBB-3333' }).length, 0);
+});
+
+test('personal assistant bonuses and unlimited access are confirmed separately from recognition', async ctx => {
+  const changes = [];
+  const prompts = [];
+  const status = { publicId: 'BBBB-3333', unlimited: true, assistantUnlimited: false };
+  const env = await mountOwnerSession(ctx, {
+    confirm: async prompt => { prompts.push(prompt); return true; },
+    action: async (uid, action, publicId, signal, { parameters }) => {
+      if (action === 'unlock') return { ticket: 'verified' };
+      assert.equal(publicId, status.publicId);
+      if (action !== 'status') changes.push([action, parameters]);
+      if (action === 'bonus') Object.assign(status, { assistantBonusUntil: Date.now() + 86400000, assistantBonusCount: parameters.count });
+      if (action === 'removeBonus') status.assistantBonusUntil = 0;
+      if (action === 'grant') status.assistantUnlimited = true;
+      if (action === 'revoke') status.unlimited = false;
+      return { status: { ...status } };
+    },
+  });
+  const { press, tree } = env;
+  await env.open();
+  await env.input(status.publicId);
+  await press('Перевірити доступ');
+  await press('3');
+  await press('Додати спроби на 24 години');
+  assert.match(tree.root.findByProps({ label: 'Помічник' }).props.desc, /3 додаткові спроби/);
+  await press('Забрати додаткові спроби');
+  await press('Увімкнути безліміт ШІ');
+  assert.equal(tree.root.findByProps({ label: 'Помічник' }).props.desc, 'Без ліміту');
+  await press('Розпізнавання розкладу ШІ');
+  await press('Вимкнути безліміт ШІ');
+  assert.deepEqual(changes, [
+    ['bonus', { service: 'assistant', count: 3 }], ['removeBonus', { service: 'assistant' }],
+    ['grant', { service: 'assistant' }], ['revoke', {}],
+  ]);
+  assert.deepEqual(prompts.map(prompt => prompt.message), ['Помічник', 'Помічник', 'Помічник', 'Хмарне розпізнавання розкладу']);
+  assert.equal(tree.root.findByProps({ label: 'Помічник' }).props.desc, 'Без ліміту');
+  assert.equal(tree.root.findByProps({ label: 'Розпізнавання розкладу ШІ' }).props.desc, 'Стандартний ліміт ШІ');
 });
 
 test('a reported photo opens its account, and removing it needs a confirmed change', async ctx => {
@@ -808,6 +1375,8 @@ async function mountOwnerSession(ctx, { age = 0, action = async () => ({ ticket:
     './ScheduleProvider': { useScheduleActions: () => ({ safeLogout: logout }) },
   });
   const Panel = load('src/pages/Settings/components/Administration/OwnerPanel.jsx', {
+    '../services/announcementService': {},
+    './ui/AppButton': 'Button',
     'react-native': native,
     'phosphor-react-native': {}, 'expo-clipboard': {}, 'expo-image': { Image: 'Image' },
     '../../../../components/ui/BrandIcons': { OrbitIcon: 'Orbit' },
@@ -1085,6 +1654,44 @@ test('reconfirming the pending passkey uses the browser assertion and computes i
   assert.deepEqual(requests, [{ action: 'confirmKey' }]);
 });
 
+test('only a draft goes to moderation and only the reviewed ID or service goes to a passkey challenge', async () => {
+  const calls = [];
+  const credential = { id: 'owner-key' };
+  const draft = { days: 7, link: 'none', translations: {
+    uk: { title: 'Зміни', body: 'Новий розклад.' }, en: { title: 'News', body: 'New schedule.' },
+  } };
+  const preview = { id: 'approved-id', draft };
+  const board = { enabled: true, items: [] };
+  const ai = { assistant: 'paused', recognition: 'running' };
+  const { authorizeAccountAction } = load('src/services/ownerAccessService.js', {
+    'expo-crypto': {},
+    './ownerPasskey': { requestPasskey: async () => { calls.push('verify'); return credential; } },
+    './accountAccessService': { requestAccountAccess: async (uid, signal, request) => {
+      calls.push(request);
+      if (request.action === 'systemSettings') return { board, ai };
+      if (request.action === 'reviewAnnouncement') return { preview };
+      if (request.action === 'finish') return { board, ai };
+      return { options: { allowCredentials: [{ id: credential.id }] } };
+    } },
+  });
+  const ticket = 'current';
+  const invoke = (action, parameters) => authorizeAccountAction('owner', action, 'AAAA-2222', new AbortController().signal,
+    { ticket, parameters });
+  await invoke('systemSettings');
+  assert.deepEqual((await invoke('reviewAnnouncement', { draft })).preview, preview);
+  assert.deepEqual(calls, [{ action: 'systemSettings', ticket }, { action: 'reviewAnnouncement', ticket, draft }]);
+  for (const [action, parameters] of [
+    ['publishAnnouncement', { announcementId: preview.id }], ['withdrawAnnouncement', { announcementId: preview.id }],
+    ['pauseAi', { service: 'assistant' }], ['resumeAi', { service: 'recognition' }],
+  ]) {
+    calls.length = 0;
+    await invoke(action, { ...parameters, draft, publicId: 'BBBB-3333' });
+    assert.deepEqual(calls, [{ action, ticket, ...parameters }, 'verify', { action: 'finish', ticket, credential }]);
+  }
+  preview.draft = { ...draft, link: 'https://example.org' };
+  await assert.rejects(invoke('reviewAnnouncement', { draft }), /unavailable/);
+});
+
 test('only the owner can mount admin tools, even via a direct route', async ctx => {
   const popTo = ctx.mock.fn();
   const access = { account: null };
@@ -1336,6 +1943,79 @@ test('Premium controls validate days, distinguish extending from replacing and k
   assert.equal(tree.root.findAllByProps({ label: grant }).length, 0);
 });
 
+test('web unlock retries App Check on both steps without repeating the passkey or either POST', async ctx => {
+  const previous = global.__DEV__;
+  global.__DEV__ = false;
+  ctx.after(() => { global.__DEV__ = previous; });
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const user = { uid: 'owner', getIdToken: async () => 'user-token' };
+  const firebase = { app: { options: { projectId: 'demo-test' } }, auth: { currentUser: user } };
+  let attempts = 0;
+  const appCheck = load('src/services/recognitionAppCheck.web.js', {
+    '../config/firebase': firebase,
+    '../config/scheduleRecognition': { recognitionDebug: false, recognitionSiteKey: 'site' },
+    'firebase/app-check': {
+      ReCaptchaEnterpriseProvider: class {}, initializeAppCheck: () => ({}),
+      async getLimitedUseToken() {
+        attempts++;
+        if (attempts === 1) throw Object.assign(new Error(), { code: 'appCheck/recaptcha-error' });
+        if (attempts === 3) throw Object.assign(new Error(), { code: 'appCheck/fetch-network-error' });
+        return { token: 'attestation-' + attempts };
+      },
+    },
+  });
+  const requestPasskey = ctx.mock.fn(async () => ({ id: 'key' }));
+  const { authorizeAccountAction } = load('src/services/ownerAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    'expo-crypto': {}, 'expo-device': {}, 'expo-application': {}, 'expo-constants': { default: {} },
+    '../utils/deviceService': { getDeviceId: async () => 'device', getDeviceInfo: () => ({}) },
+    '../config/firebase': firebase, './recognitionAppCheck': appCheck, './ownerPasskey': { requestPasskey },
+  });
+  const posts = [];
+  ctx.mock.method(global, 'fetch', async (url, { method, body, headers }) => {
+    const { action } = JSON.parse(body);
+    posts.push([method, action, headers['X-Firebase-AppCheck']]);
+    return Response.json(action === 'unlock' ? { options: { allowCredentials: [{ id: 'key' }] } } : { ticket: 'verified' });
+  });
+  const pending = authorizeAccountAction('owner', 'unlock', '', new AbortController().signal);
+  for (const count of [0, 1]) {
+    await new Promise(setImmediate);
+    assert.equal(posts.length, count);
+    ctx.mock.timers.tick(2000);
+  }
+  assert.deepEqual(await pending, { ticket: 'verified' });
+  assert.equal(requestPasskey.mock.callCount(), 1);
+  assert.deepEqual(posts, [['POST', 'unlock', 'attestation-2'], ['POST', 'finish', 'attestation-4']]);
+});
+
+test('web administration explains a blocked check, a timeout and reCAPTCHA without suggesting another passkey', async ctx => {
+  const failures = [
+    [{ code: 'appCheck/initial-throttle' }, 'Кількість перевірок PlanIt тимчасово обмежено. Спробуйте пізніше.'],
+    [{ code: 'appCheck/throttled' }, 'Кількість перевірок PlanIt тимчасово обмежено. Спробуйте пізніше.'],
+    [new Error('verification_timeout'), 'Час перевірки PlanIt минув. Оновіть сторінку й повторіть спробу.'],
+    [{ code: 'appCheck/recaptcha-error' }, 'Не вдалося пройти перевірку reCAPTCHA. Перевірте, чи браузер її не блокує.'],
+  ];
+  const user = { uid: 'owner', getIdToken: async () => 'token' };
+  let failure;
+  const { requestAccountAccess } = load('src/services/accountAccessService.js', {
+    'react-native': { Platform: { OS: 'web' } },
+    '../config/firebase': { app: { options: { projectId: 'demo-test' } }, auth: { currentUser: user } },
+    './recognitionAppCheck': { getRecognitionToken: async () => { throw failure; } },
+  });
+  const fetch = ctx.mock.method(global, 'fetch', async () => assert.fail('no request without App Check'));
+  const env = await mountOwnerSession(ctx, {
+    action: (uid, action, id, signal) => requestAccountAccess(uid, signal, { action }),
+  });
+  for (const [index, [error, message]] of failures.entries()) {
+    failure = error;
+    if (index) await env.press('Підтвердити ключем доступу');
+    else await env.open();
+    assert.equal(env.tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, message);
+    assert.equal(env.tree.root.findAllByProps({ accessibilityRole: 'switch' }).length, 0);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test('App Check rejection stops the owner request before the picker and gives a device-specific error', async ctx => {
   const user = { uid: 'owner', getIdToken: async () => 'user-token' };
   const fetch = ctx.mock.method(global, 'fetch', async () => assert.fail('Must not call the function'));
@@ -1451,6 +2131,8 @@ test('the native picker is used for authentication and no credential is sent aft
       requests.push(request);
       if (request.action === 'finish') return { ticket: 'verified', status: { publicId: 'BBBB-3333' } };
       if (request.action === 'status') return { status: { publicId: request.publicId } };
+      if (request.action === 'audit') return { audit: { items: [] } };
+      if (request.action === 'diagnostics') return { publicId: request.publicId, diagnostics: null };
       return { options };
     } },
   });
@@ -1459,21 +2141,57 @@ test('the native picker is used for authentication and no credential is sent aft
     { ...params, onPrompt: value => prompts.push(value) });
   const { ticket } = await run('unlock');
   await run('status', { ticket });
+  await run('diagnostics', { ticket });
   await run('audit', { ticket, parameters: { cursor: 'next' } });
   await run('setPremium', { ticket, parameters: { days: 11 } });
+  await run('bonus', { ticket, parameters: { service: 'assistant', count: 3 } });
   await lockOwnerSession('owner', ticket);
-  assert.deepEqual(prompts, [true, false, true, false]);
+  assert.deepEqual(prompts, [true, false, true, false, true, false]);
   assert.deepEqual(requests, [
     { action: 'unlock' }, { action: 'finish', credential: { id: 'key' } },
     { action: 'status', publicId: 'BBBB-3333', ticket: 'verified' },
+    { action: 'diagnostics', publicId: 'BBBB-3333', ticket: 'verified' },
     { action: 'audit', ticket: 'verified', cursor: 'next' },
     { action: 'setPremium', publicId: 'BBBB-3333', days: 11, ticket: 'verified' },
+    { action: 'finish', credential: { id: 'key' }, ticket: 'verified' },
+    { action: 'bonus', publicId: 'BBBB-3333', service: 'assistant', count: 3, ticket: 'verified' },
     { action: 'finish', credential: { id: 'key' }, ticket: 'verified' },
     { action: 'lock', ticket: 'verified' },
   ]);
   cancel = true;
   await assert.rejects(run('unlock'), /verification/);
   assert.deepEqual(requests.at(-1), { action: 'unlock' });
+});
+
+test('renaming updates the local profile and asks the server to refresh memberships without sending profile data', async t => {
+  const user = { uid: 'reader', displayName: 'Before', reload: async () => {} };
+  const updates = [], alerts = [];
+  const Screen = load('src/pages/Settings/components/AccountSettings/components/ChangeNameScreen.jsx', {
+    'react-native': { View: 'View', Text: 'Text' },
+    '@react-navigation/native': { useNavigation: () => ({ canGoBack: () => false }) },
+    'firebase/auth': { updateProfile: async (current, values) => Object.assign(current, values) },
+    '../../../../../config/firebase': { auth: { currentUser: user } },
+    '../../../../../context/ScheduleProvider': { useScheduleData: () => ({ lang: 'en' }) },
+    '../../../../../context/AppDialogContext': { useAppDialog: () => ({ alert: async data => alerts.push(data) }) },
+    '../../../../../hooks/useAccountProfile': { refreshAccountProfile: () => updates.push(user.displayName) },
+    '../../../../../services/liveScheduleService': { changeLiveSchedule: async (...args) => {
+      updates.push(args);
+      throw new Error('offline');
+    } },
+    '../../../../../hooks/useAppTheme': () => ({ colors }),
+    './accountFormStyles': { getAccountFormStyles: () => ({}) },
+    '../../../../../layouts/SettingsScreenLayout': 'Layout',
+    '../../../../../components/ui/AppTextInput': 'Input',
+    '../../../../../components/ui/AppButton': 'Button',
+  }).default;
+  let tree;
+  await act(async () => { tree = create(React.createElement(Screen)); });
+  t.after(() => act(async () => tree.unmount()));
+  await act(async () => tree.root.findByType('Input').props.onChangeText(' After '));
+  await act(async () => tree.root.findByType('Button').props.onPress());
+  assert.deepEqual(updates, ['After', ['reader', { action: 'syncProfile' }]]);
+  assert.equal(alerts.length, 1);
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
 });
 
 test('the open account page refreshes the same Firebase user on a token change, on resume and while focused', async t => {

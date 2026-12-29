@@ -5,6 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import * as accountEmailConfig from '../src/accountEmailConfig.js';
 import { accountRef, deliverOrbitWelcome, getOrCreateAccountAccess, ownerRef } from '../src/accountAccess.js';
+import { handleAccountDiagnostics } from '../src/accountDiagnostics.js';
 import * as refunds from '../src/orbitRefunds.js';
 import * as premium from '../src/premium.js';
 import { handleOwnerAccess, isOwnerSignIn, ownerStage } from '../src/ownerAccess.js';
@@ -96,6 +97,7 @@ const loadHandlers = ({
     createHash,
     getClientIp,
     guardAccountRequest,
+    handleAccountDiagnostics,
     ...premium, ...refunds, syncSubscription, accountRef, deliverOrbitWelcome, getOrCreateAccountAccess, ownerRef, isOwnerSignIn, ownerStage,
     handleOwnerAccess: (request, response, options) => handleOwnerAccess(request, response, {
       ...options, apps: ownerApps['planit-hub'],
@@ -144,9 +146,9 @@ const loadHandlers = ({
         set: (reference, value) => limits.set(reference.key || reference, value),
       }),
     }),
-    defineSecret: () => ({ value: () => 'abcdefghijklmnop' }),
+    defineSecret: name => ({ name, value: () => 'abcdefghijklmnop' }),
     defineString: () => ({ value: () => '' }),
-    onRequest: (_options, handler) => handler,
+    onRequest: (options, handler) => Object.assign(handler, { options }),
     onSchedule: (_options, handler) => handler,
     onDocumentUpdated: (_options, handler) => handler,
     createRemoteJWKSet: () => ({}),
@@ -163,7 +165,7 @@ const loadHandlers = ({
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\r?\n/gm, '')
     .replace(/^export \{.*\} from .*;$/gm, '')
     .replace(/^export /gm, '');
-  vm.runInContext(executable + '\nglobalThis.handlers = { liveSchedules, sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions, getAccountPublicId, manageAccountAccess, premiumAccess, premiumWebhook };', context);
+  vm.runInContext(executable + '\nglobalThis.handlers = { liveSchedules, sendAddPasswordEmail, sendPasswordResetEmail, sendAccountVerificationEmail, sendEmailChangeEmail, revokeAccountSessions, getAccountPublicId, accountDiagnostics, manageAccountAccess, reviewAnnouncement, premiumAccess, premiumWebhook };', context);
 
   const invoke = async (name, {
     body = name === 'revokeAccountSessions' ? undefined : { email: defaultUser.email, locale: 'uk' },
@@ -188,7 +190,8 @@ const loadHandlers = ({
     return result;
   };
 
-  return { invoke, mail, generatedLinks, lookups, limits, revoked, tokenChecks, serverTime: now, advanceTime: (ms) => { now += ms; } };
+  const options = name => context.handlers[name].options;
+  return { invoke, options, mail, generatedLinks, lookups, limits, revoked, tokenChecks, serverTime: now, advanceTime: (ms) => { now += ms; } };
 };
 
 test('RevenueCat delivery tests require authorization and never reconcile a receipt before launch', async () => {
@@ -207,7 +210,7 @@ test('live schedule reads, follows and moderation use only verified, unrevoked t
   const signed = loadHandlers({ tokenClaims: claims });
   const invalid = loadHandlers({ invalidToken: true });
   const unverified = loadHandlers({ tokenClaims: { email_verified: false } });
-  for (const action of ['read', 'follow', 'request', 'policy', 'approve', 'block']) {
+  for (const action of ['read', 'follow', 'request', 'policy', 'approve', 'block', 'refreshMembers', 'syncProfile']) {
     const body = { action, uid: 'owner', displayName: 'Forged', photoURL: 'https://example.com/forged.jpg', email_verified: true };
     const options = { body, authorization: 'Bearer valid-token' };
     assert.equal((await signed.invoke('liveSchedules', { body })).status, 401);
@@ -221,7 +224,7 @@ test('live schedule reads, follows and moderation use only verified, unrevoked t
 });
 
 test('live editing, grants and history require a verified session and a single-use App Check token', async () => {
-  for (const action of ['requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
+  for (const action of ['requestEdit', 'grantEdit', 'setEditPermissions', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
     'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup']) {
     const signed = loadHandlers({ tokenClaims: { email_verified: true } });
     const invoke = (token, authorization = 'Bearer valid-token') => signed.invoke('liveSchedules', {
@@ -270,6 +273,42 @@ test('the owner HTTP handler requires a recent, non-revoked login and a fresh Ap
   assert.equal(result.headers['Cache-Control'], 'no-store');
 });
 
+test('announcement moderation is off by default and never shares keys with the production owner handler', () => {
+  assert.equal(loadHandlers().options('reviewAnnouncement').secrets.length, 0);
+  const { options } = loadHandlers({ billingEnv: {
+    PLANIT_ANNOUNCEMENTS_ENABLED: 'true', PLANIT_RECOGNITION_ENABLED: 'true',
+    PLANIT_TASK_ASSISTANT_ENABLED: 'true', PLANIT_ASSISTANT_DEDICATED_KEY: 'true',
+  } });
+  const review = options('reviewAnnouncement');
+  const manage = options('manageAccountAccess');
+  assert.deepEqual(Array.from(review.secrets, entry => entry.name), ['ANNOUNCEMENT_MODERATION_KEY']);
+  assert.equal(manage.secrets.length, 0);
+  assert.equal(review.serviceAccount, 'planit-announcements@planit-hub.iam.gserviceaccount.com');
+  assert.notEqual(review.serviceAccount, manage.serviceAccount);
+  assert.deepEqual([...review.cors], ['https://app.planitflow.com']);
+});
+
+test('the moderation endpoint is isolated, authenticated, size limited and does not accept other owner actions', async () => {
+  const tokenClaims = { email_verified: true, firebase: { sign_in_provider: 'password' } };
+  const app = loadHandlers({ tokenClaims, billingEnv: { PLANIT_ANNOUNCEMENTS_ENABLED: 'true' } });
+  const body = { action: 'reviewAnnouncement', ticket: 'x'.repeat(43), draft: {
+    days: 1, link: 'none', translations: {
+      uk: { title: 'Новини', body: 'Сьогодні оновлення.' }, en: { title: 'News', body: 'An update today.' },
+    },
+  } };
+  const headers = { origin: 'https://app.planitflow.com', 'x-firebase-appcheck': 'fresh' };
+  const invoke = options => app.invoke('reviewAnnouncement', { headers, body, authorization: 'Bearer valid-token', ...options });
+  assert.equal((await invoke({ method: 'GET' })).status, 405);
+  assert.equal((await invoke({ body: { payload: 'a'.repeat(288 * 1024) } })).status, 413);
+  assert.equal((await invoke({ authorization: undefined })).status, 401);
+  assert.equal((await invoke({ body: { action: 'unlock' } })).status, 400);
+  assert.equal((await invoke({ headers: { ...headers, 'x-firebase-appcheck': 'used' } })).status, 403);
+  const result = await invoke({});
+  assert.equal(result.status, 403);
+  assert.equal(result.headers['Cache-Control'], 'no-store');
+  assert.equal(app.tokenChecks.at(-1).checkRevoked, true);
+});
+
 test('only the verified owner can get a stable public ID and no lookup or entitlement fields are accepted', async () => {
   const { invoke, limits, serverTime } = loadHandlers({ tokenClaims: { email_verified: true } });
   const options = { body: {}, authorization: 'Bearer valid-token' };
@@ -293,6 +332,21 @@ test('only the verified owner can get a stable public ID and no lookup or entitl
   assert.equal(limits.get('_internalPublicIds/' + response.body.publicId).uid, defaultUser.uid);
   limits.set('deleted_accounts/' + defaultUser.uid, { serverManaged: true });
   assert.equal((await invoke('getAccountPublicId', options)).status, 401);
+});
+
+test('account diagnostics requires a verified session, caps uploads and never caches responses', async () => {
+  const { invoke, limits, tokenChecks } = loadHandlers({ tokenClaims: { email_verified: true } });
+  const options = { body: { action: 'status' }, authorization: 'Bearer valid-token' };
+  assert.equal((await invoke('accountDiagnostics', { ...options, method: 'GET' })).status, 405);
+  assert.equal((await invoke('accountDiagnostics', { body: { value: 'x'.repeat(96 * 1024) } })).status, 413);
+  assert.equal((await invoke('accountDiagnostics', { body: options.body })).status, 401);
+  assert.equal((await loadHandlers().invoke('accountDiagnostics', options)).status, 403);
+  const result = await invoke('accountDiagnostics', options);
+  assert.deepEqual(result.body, { expiresAt: 0 });
+  assert.equal(result.headers['Cache-Control'], 'no-store');
+  assert.deepEqual(tokenChecks, [{ token: 'valid-token', checkRevoked: true }]);
+  limits.set('deleted_accounts/' + defaultUser.uid, {});
+  assert.equal((await invoke('accountDiagnostics', options)).status, 401);
 });
 
 test('membership responses reject client-provided access fields', async () => {

@@ -5,6 +5,7 @@ import { getTaskDeadline } from '../utils/taskViewFilter';
 import { REPEAT_DAYS, repeatTask } from '../utils/taskDetails';
 import { createTaskLessonRefresher, normalizeLessonRef, refreshTaskLessonRef, uniqueIds } from '../utils/taskLessonLinking';
 import { withStartingWeekFallback } from '../utils/scheduleRecordMerge';
+import { hasScheduleDataChanged } from '../utils/scheduleDataFingerprint';
 import { getLiveScheduleView, isLiveOwnerTask, LIVE_OWN_FIELDS, setLiveOwnerTaskCompleted, withLiveOwnFields } from '../utils/liveScheduleData';
 
 function taskEntry(scheduleId, task, previous) {
@@ -16,6 +17,60 @@ function taskEntry(scheduleId, task, previous) {
   if (lessonRef) entry.lessonRef = lessonRef;
   else delete entry.lessonRef;
   return entry;
+}
+
+function currentTask(schedule, global, task) {
+  const view = schedule.liveCache ? getLiveScheduleView(schedule) : schedule;
+  return refreshTaskLessonRef(withStartingWeekFallback(view, global), task);
+}
+
+function preserveCompletedDeadline(entry, previous, global, source, destination = source) {
+  let deadline = previous.completedDeadline;
+  if (previous.completed && !Number.isFinite(deadline) && previous.lessonRef) {
+    const due = getTaskDeadline(currentTask(source, global, previous));
+    if (Number.isFinite(due) && due !== getTaskDeadline(currentTask(destination, global, entry))) {
+      deadline = due;
+    }
+  }
+  if (Number.isFinite(deadline)) entry.completedDeadline = deadline;
+  else delete entry.completedDeadline;
+}
+
+// Completion is applied from the current task. Keep newer files and links unless the editor changed them too.
+function applyTaskEdit(task, original, current, moving) {
+  if (!original || !current || original === current) return task;
+  const next = { ...task };
+  for (const key of new Set([...Object.keys(original), ...Object.keys(current)])) {
+    if (['updatedAt', 'completed', 'completedAt', 'completedDeadline', 'nextTaskId'].includes(key)) continue;
+    if (!hasScheduleDataChanged(original[key], current[key])) continue;
+    const canKeepCurrent = key === 'attachments' || (key === 'links' && !moving);
+    if (!canKeepCurrent || hasScheduleDataChanged(original[key] || [], task[key] || [])) {
+      throw new Error('task_changed');
+    }
+    if (current[key]) next[key] = current[key];
+    else delete next[key];
+  }
+  return next;
+}
+
+function applyLinkEdits(schedule, original, links, selected) {
+  if (!Array.isArray(links)) return schedule.links;
+  if (!original) return links;
+  if (selected.length) {
+    const available = new Set((schedule.links || []).map(link => link.id));
+    if (schedule.liveCode) schedule.liveCache?.links?.forEach(link => available.add(link.id));
+    if (selected.some(id => !available.has(id) && original.some(link => link.id === id))) throw new Error('task_changed');
+  }
+  if (!hasScheduleDataChanged(original, links)) return schedule.links;
+  const before = new Map(original.map(link => [link.id, link]));
+  const current = new Map((schedule.links || []).map(link => [link.id, link]));
+  for (const link of links) {
+    const base = before.get(link.id);
+    if (!hasScheduleDataChanged(base, link)) continue;
+    if (hasScheduleDataChanged(base, current.get(link.id))) throw new Error('task_changed');
+    current.set(link.id, link);
+  }
+  return [...current.values()];
 }
 
 // On a followed schedule an update sees the owner's timetable but changes only the follower's own tasks and links.
@@ -51,44 +106,52 @@ function setCompletion(task, completed, schedule, global, now, isPremium, additi
 export default function useTaskActions({ isPremium = false } = {}) {
   const { setData } = useScheduleActions();
   const updateSchedules = useCallback((update) => {
+    let saved;
     setData((previous) => {
       if (!previous) return previous;
       const schedules = previous.schedules.map(schedule => updateSchedule(schedule, previous.global, update));
-      return schedules.some((schedule, index) => schedule !== previous.schedules[index])
-        ? { ...previous, schedules } : previous;
+      if (!schedules.some((schedule, index) => schedule !== previous.schedules[index])) return previous;
+      saved = { ...previous, schedules };
+      return saved;
     });
+    return saved;
   }, [setData]);
 
-  const saveTask = useCallback(({ scheduleId, task, links }, previousScheduleId = null) => {
+  const saveTask = useCallback(({ scheduleId, task, originalTask, links, originalLinks, returnData = false }, previousScheduleId = null) => {
     if (!scheduleId || !task?.id) return false;
     let saved = false;
 
     // The destination and source change together when the class belongs to another schedule.
     setData((previous) => {
       if (!previous?.schedules.some(schedule => schedule.id === scheduleId && !schedule.isDeleted)) return previous;
-      const sourceTask = previousScheduleId && previous.schedules.find(schedule => schedule.id === previousScheduleId)
-        ?.tasks?.find(item => item?.id === task.id);
+      const source = previousScheduleId && previous.schedules.find(schedule => schedule.id === previousScheduleId && !schedule.isDeleted);
+      const sourceTask = source?.tasks?.find(item => item?.id === task.id);
       if (previousScheduleId && !sourceTask) return previous;
-      saved = true;
       const completed = sourceTask ? sourceTask.completed === true : task.completed;
-      return {
+      const current = sourceTask && originalTask && sourceTask !== originalTask
+        ? currentTask(source, previous.global, sourceTask) : sourceTask;
+      const moving = previousScheduleId && previousScheduleId !== scheduleId;
+      const edited = applyTaskEdit(task, originalTask, current, moving);
+      saved = {
         ...previous,
         schedules: previous.schedules.map(schedule => {
           if (schedule.id === scheduleId) {
             const tasks = [...(schedule.tasks || [])];
             const index = tasks.findIndex(item => item?.id === task.id);
-            const entry = taskEntry(scheduleId, { ...task, completed }, tasks[index]);
+            if (moving && (index >= 0 || (schedule.liveCode && schedule.liveCache?.tasks?.some(item => item?.id === task.id)))) {
+              throw new Error('task_changed');
+            }
+            const entry = taskEntry(scheduleId, { ...edited, completed }, tasks[index]);
             delete entry.fromLiveOwner;
             if (sourceTask) {
               if (sourceTask.completedAt) entry.completedAt = sourceTask.completedAt;
               else delete entry.completedAt;
-              if (sourceTask.completedDeadline) entry.completedDeadline = sourceTask.completedDeadline;
-              else delete entry.completedDeadline;
+              preserveCompletedDeadline(entry, sourceTask, previous.global, source, schedule);
               if (sourceTask.nextTaskId) entry.nextTaskId = sourceTask.nextTaskId;
             }
             if (index < 0) tasks.push(entry);
             else tasks[index] = entry;
-            return { ...schedule, links: Array.isArray(links) ? links : schedule.links, tasks };
+            return { ...schedule, links: applyLinkEdits(schedule, originalLinks, links, entry.links), tasks };
           }
           if (schedule.id === previousScheduleId) {
             return { ...schedule, tasks: (schedule.tasks || []).filter(item => item?.id !== task.id) };
@@ -96,8 +159,9 @@ export default function useTaskActions({ isPremium = false } = {}) {
           return schedule;
         }),
       };
+      return saved;
     });
-    return saved;
+    return returnData ? saved : !!saved;
   }, [setData]);
 
   // Files the new or edited items refer to join the file library in the same change.
@@ -146,6 +210,7 @@ export default function useTaskActions({ isPremium = false } = {}) {
         }
         if (edit.fields) {
           entry.lessonRef = normalizeLessonRef(edit.fields.lessonRef, scheduleId);
+          preserveCompletedDeadline(entry, task, global, destination);
           entry.links = uniqueIds(edit.fields.links);
           if (edit.fields.subjectId) entry.subjectId = edit.fields.subjectId;
           else delete entry.subjectId;
@@ -258,15 +323,19 @@ export default function useTaskActions({ isPremium = false } = {}) {
   const deleteTask = useCallback((scheduleId, task) => {
     if (!scheduleId || !task?.id) return;
     let removedTask;
-    updateSchedules(schedule => {
-      if (schedule.id !== scheduleId) return schedule;
+    const saved = updateSchedules(schedule => {
+      if (schedule.id !== scheduleId || schedule.isDeleted) return schedule;
       removedTask = schedule.tasks?.find(item => item?.id === task.id);
       if (!removedTask) return schedule;
       return { ...schedule, tasks: schedule.tasks.filter(item => item?.id !== task.id) };
     });
     const attachments = normalizeAttachmentDraftList(removedTask?.attachments)
       .filter(attachment => !attachment.fileId && !attachment.libraryId);
-    if (attachments.length) deleteLocalAttachmentCaches(attachments).catch(() => {});
+    if (attachments.length && saved) {
+      deleteLocalAttachmentCaches(attachments, {
+        schedules: saved.schedules, fileLibrary: saved.global?.fileLibrary,
+      }).catch(() => {});
+    }
   }, [updateSchedules]);
 
   return { saveTask, addTasks, undoTaskBatch, editTasks, toggleCompleted, deleteTask };

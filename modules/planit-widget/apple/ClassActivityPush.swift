@@ -54,10 +54,10 @@ final class ClassActivityPush {
     private func retireOverlaps(with card: Card) async {
         let now = Date()
         let lesson = card.content.state.lesson
-        guard let scope = card.attributes.scope, lesson.interval.lowerBound <= now,
+        guard card.activityState == .active, let scope = card.attributes.scope, lesson.interval.lowerBound <= now,
               now < lesson.interval.upperBound else { return }
         for other in Card.activities where other.id != card.id && other.attributes.scope == scope {
-            guard other.activityState != .ended && other.activityState != .dismissed else { continue }
+            guard other.activityState == .active || other.activityState == .stale else { continue }
             let previous = other.content.state.lesson
             guard previous.interval.lowerBound <= now else { continue }
             if now < previous.interval.upperBound && ClassActivityScheduler.prefersCard(other, card) {
@@ -69,19 +69,24 @@ final class ClassActivityPush {
     }
 
     private func watch(_ card: Card) {
-        guard watchers[card.id] == nil else { return }
+        guard watchers[card.id] == nil, card.activityState != .ended, card.activityState != .dismissed else { return }
         watchers[card.id] = Task {
-            for await _ in card.pushTokenUpdates { publish() }
-        }
-        Task {
+            let tokens = Task {
+                for await _ in card.pushTokenUpdates { publish() }
+            }
+            // A transition can change the lesson without changing the activity state or token.
+            let content = Task {
+                for await _ in card.contentUpdates { publish() }
+            }
+            defer {
+                tokens.cancel()
+                content.cancel()
+                watchers.removeValue(forKey: card.id)
+            }
             for await state in card.activityStateUpdates {
-                if state == .ended || state == .dismissed {
-                    watchers.removeValue(forKey: card.id)?.cancel()
-                    publish()
-                    break
-                }
                 if state == .active { await retireOverlaps(with: card) }
                 publish()
+                if state == .ended || state == .dismissed { break }
             }
         }
     }
@@ -89,7 +94,7 @@ final class ClassActivityPush {
     func configure(scope: String, scheduleId: String, lang: String, is24Hour: Bool, enabled: Bool) async {
         configuration += 1
         let revision = configuration
-        let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        let pending = enabled ? await UNUserNotificationCenter.current().pendingNotificationRequests() : []
         guard configuration == revision else { return }
         let reminders = pending.filter { $0.identifier.hasPrefix("lesson-reminder-") }
             .map { hex(Data(SHA256.hash(data: Data($0.identifier.utf8)))) }.sorted()
@@ -146,8 +151,10 @@ final class ClassActivityPush {
             let lesson = card.content.state.lesson
             var info: [String: Any] = [
                 "id": hex(Data(SHA256.hash(data: Data(lesson.url.utf8)))),
+                "activityId": hex(Data(SHA256.hash(data: Data(card.id.utf8)))),
                 "start": lesson.start, "end": lesson.end,
             ]
+            if let startedAt = card.attributes.startedAt { info["startedAt"] = startedAt }
             if let token = card.pushToken { info["token"] = hex(token) }
             let slot = lesson.interval.lowerBound > now ? "pending" : "current"
             if live[slot] == nil { live[slot] = info }

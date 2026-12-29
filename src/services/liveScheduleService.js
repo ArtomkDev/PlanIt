@@ -11,11 +11,17 @@ export async function getLiveShare(uid, scheduleId) {
 }
 
 export async function changeLiveSchedule(uid, operation) {
-  const { postAccountRequest, previewPublicSchedule } = require('./accountAccessService');
+  const { isCollaborationAction, postAccountRequest, previewPublicSchedule } = require('./accountAccessService');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  // App Check can take two 20-second attempts before the request is sent.
+  const timeout = isCollaborationAction(operation.action) ? 60_000 : 15_000;
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     if (operation.action === 'preview') return await previewPublicSchedule(controller.signal, operation.code);
+    return await postAccountRequest(uid, controller.signal, 'liveSchedules', operation);
+  } catch (error) {
+    if (operation.action !== 'collaboration' || error.status !== 403 || error.message !== 'app_check') throw error;
+    // Retry only the history read, with a new limited-use token and the original deadline.
     return await postAccountRequest(uid, controller.signal, 'liveSchedules', operation);
   } finally {
     clearTimeout(timer);
@@ -26,10 +32,24 @@ export function watchLiveMembers(uid, scheduleId, code, onData, onError) {
   const members = isLiveCode(code)
     ? collection(db, 'users', uid, 'liveShares', scheduleId, 'liveMembers')
     : collection(db, 'users', uid, 'codeShares', code, 'liveMembers');
-  return onSnapshot(members, { includeMetadataChanges: true }, snapshot => {
-    if (snapshot.metadata.fromCache) return;
-    onData(snapshot.docs.map(item => item.data()).filter(item => item.code === code || item.status === 'blocked'));
-  }, onError);
+  let active = true;
+  let checked = new Set();
+  const refresh = async ids => {
+    for (let i = 0; active && i < ids.length; i += 50) {
+      await changeLiveSchedule(uid, { action: 'refreshMembers', code, memberIds: ids.slice(i, i + 50) });
+    }
+  };
+  const unsubscribe = onSnapshot(members, { includeMetadataChanges: true }, snapshot => {
+    if (!active || snapshot.metadata.fromCache) return;
+    const list = snapshot.docs.map(item => item.data()).filter(item => item.code === code || item.status === 'blocked');
+    onData(list);
+    // The same listener delivers profile changes. Only refresh people newly present in the list.
+    const ids = list.filter(item => item.status === 'active' || item.status === 'pending').map(item => item.uid);
+    const added = ids.filter(id => !checked.has(id));
+    checked = new Set(ids);
+    if (added.length) refresh(added).catch(() => { if (active) onError(new Error('profile_refresh_failed')); });
+  }, error => { active = false; onError(error); });
+  return () => { active = false; unsubscribe(); };
 }
 
 export async function previewLiveSchedule(code, includeTasks = false) {

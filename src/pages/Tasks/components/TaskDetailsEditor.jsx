@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../config/storeEdition.cjs';
 import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Check, CheckSquare, Plus, Square, Timer, X } from "phosphor-react-native";
@@ -110,7 +111,7 @@ export function TaskReminders({ isPremium, lessonRef, offsets = [], onChange, la
           </View>
         ))}
       </View>
-      {!isPremium && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
+      {orbitEnabled && !isPremium && <Text style={[TYPE.caption, { color: themeColors.textColor2 }]}>
         {t(offsets.length > 1 ? "study.one_reminder" : "study.reminder_limit", lang)}
       </Text>}
     </View>

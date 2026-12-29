@@ -21,7 +21,7 @@ const STEP_MINUTES = 5;
 const MAX_MINUTES = 600;
 // From this list width a slot fits on one line: number, start and end, and its length.
 const ONE_LINE_WIDTH = 460;
-const DURATION_PRESETS = [45, 60, 80, 90];
+export const DURATION_PRESETS = [45, 60, 80, 90];
 const BREAK_PRESETS = [0, 5, 10, 15, 20];
 const isWeb = Platform.OS === 'web';
 

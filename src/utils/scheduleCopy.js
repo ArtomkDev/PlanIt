@@ -8,6 +8,7 @@ export function createScheduleCopy(schedule, existingSchedules, lang) {
   delete copy.nameKey;
   delete copy.liveCode;
   delete copy.editAccess;
+  delete copy.editPermissions;
   delete copy.liveCache;
   delete copy.sourceVersion;
   delete copy.includeTasks;

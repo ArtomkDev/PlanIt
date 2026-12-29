@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { getTimeFormat } from "../utils/timeFormat";
 import { NativeModules, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -35,7 +36,10 @@ import {
   NOTIFICATION_TYPES,
 } from "../config/notificationTypes";
 import { t, normalizeLanguage } from "../utils/i18n";
-import { buildLessonOccurrences, formatLocalDateKey, timestampToMs } from "../utils/scheduleTime";
+import {
+  buildLessonOccurrences, createDateAtTime, formatLocalDateKey, getOccurrenceDisplayTimes,
+  getScheduleTimeZone, scheduleDayAtOffset, timestampToMs,
+} from "../utils/scheduleTime";
 import { formatDurationLabel, getScheduleDisplayName } from "../utils/scheduleDisplay";
 import {
   getDailySummarySettings,
@@ -84,13 +88,13 @@ function classPushScope(userId) {
   }
 }
 
-const syncLiveClasses = async (schedules, options) => {
+const syncLiveClasses = async (schedules, options, scope) => {
   if (!liveClassModule?.syncLiveClasses) return null;
   if (!schedules?.length) return liveClassModule.syncLiveClasses(null);
 
   const { buildLivePlan } = require("./liveClass");
   const plan = buildLivePlan(schedules, { ...options, now: new Date(getNowMs(options.now)) });
-  return liveClassModule.syncLiveClasses(JSON.stringify({ ...plan, scope: classPushScope(options.userId), sound: NOTIFICATION_SOUND }));
+  return liveClassModule.syncLiveClasses(JSON.stringify({ ...plan, scope, sound: NOTIFICATION_SOUND }));
 };
 
 let configuredChannelLanguage = null;
@@ -98,6 +102,7 @@ const configuredChannelIds = new Map();
 let launchNotificationUrl;
 let launchResponseKey = null;
 let localNotificationQueue = Promise.resolve();
+let classPushRevision = 0;
 let pendingUnregistration = null;
 let notificationFeed = null;
 let pendingFeedClears = 0;
@@ -508,6 +513,7 @@ export const clearAllLocalNotifications = ({ unregisterPush = false } = {}) => {
 
     try {
       if (Notifications) {
+        classPushRevision++;
         const notificationResults = await Promise.allSettled([
           syncLiveClasses(null),
           liveClassModule?.syncFocus?.(null),
@@ -650,43 +656,8 @@ const createLocalRequest = (type, identifier, fireAt, content, scheduleName) => 
   };
 };
 
-export const buildLessonReminderRequests = (schedule, options = {}) => {
-  if (!schedule?.id) return [];
-
-  const {
-    now = new Date(),
-    lang = "en",
-    horizonDays = LOCAL_NOTIFICATION_HORIZON_DAYS,
-  } = options;
-
-  const clock = getTimeFormat(options.is24Hour);
-  const nowDate = new Date(now);
-  const nowMs = Number.isNaN(nowDate.getTime()) ? Date.now() : nowDate.getTime();
-  const scheduleReminder = normalizeScheduleReminder(schedule.reminder, options.notificationPreferences);
-  const occurrences = buildLessonOccurrences(schedule, {
-    from: new Date(nowMs),
-    horizonDays,
-    includePast: false,
-  });
-
-  const requests = [];
-
-  for (const occurrence of occurrences) {
-    const reminder = normalizeSubjectReminder(occurrence.subject?.reminder) || scheduleReminder;
-    if (!reminder.enabled) continue;
-
-    const fireAt = new Date(occurrence.startAt.getTime() - reminder.minutesBefore * 60 * 1000);
-    if (fireAt.getTime() <= nowMs) continue;
-
-    const { identifier, content } = lessonReminderContent(schedule.id, occurrence, reminder, clock, lang);
-    requests.push(createLocalRequest(NOTIFICATION_TYPES.LESSON_REMINDER, identifier, fireAt, content, options.scheduleName));
-  }
-
-  return requests;
-};
-
-export const buildDailySummaryRequests = (schedule, options = {}) => {
-  if (!schedule?.id) return [];
+const buildClassRequests = (schedule, options, { lessons: includeLessons, summary, pendingReminders }) => {
+  if (!schedule?.id || (!includeLessons && !summary)) return [];
 
   const {
     now = new Date(),
@@ -694,42 +665,59 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
     horizonDays = LOCAL_NOTIFICATION_HORIZON_DAYS,
     notificationPreferences,
   } = options;
-
   const nowDate = new Date(now);
   const nowMs = Number.isNaN(nowDate.getTime()) ? Date.now() : nowDate.getTime();
-  const clock = getTimeFormat(options.is24Hour);
-  const { time, day } = getDailySummarySettings(notificationPreferences);
-  const [hours, minutes] = time.split(":").map(Number);
-  const dayOffset = day === DAILY_SUMMARY_DAYS.TOMORROW ? 1 : 0;
-  const titleKey = day === DAILY_SUMMARY_DAYS.TOMORROW
-    ? "schedule.reminders.summary_tomorrow"
-    : "schedule.reminders.summary_today";
-
-  const lessonsByDay = new Map();
-  buildLessonOccurrences(schedule, {
-    from: new Date(nowMs),
-    horizonDays: horizonDays + dayOffset,
-    includePast: true,
-  }).forEach((occurrence) => {
-    const dateKey = formatLocalDateKey(occurrence.date);
-    if (!lessonsByDay.has(dateKey)) lessonsByDay.set(dateKey, []);
-    lessonsByDay.get(dateKey).push(occurrence);
+  const from = new Date(nowMs);
+  const daily = summary && getDailySummarySettings(notificationPreferences);
+  const dayOffset = daily?.day === DAILY_SUMMARY_DAYS.TOMORROW ? 1 : 0;
+  const occurrences = buildLessonOccurrences(schedule, {
+    from,
+    horizonDays: dayOffset ? horizonDays + dayOffset : horizonDays,
+    includePast: summary,
   });
+  if (!occurrences.length) return [];
 
+  // Tomorrow's overview needs one more calendar day than the reminders.
+  const reminderEnd = includeLessons && dayOffset ? scheduleDayAtOffset(from, Math.ceil(horizonDays)) : null;
+  const clock = getTimeFormat(options.is24Hour);
   const requests = [];
-  lessonsByDay.forEach((lessons, dateKey) => {
-    const fireAt = new Date(lessons[0].date);
-    fireAt.setDate(fireAt.getDate() - dayOffset);
-    fireAt.setHours(hours, minutes, 0, 0);
-    if (fireAt.getTime() <= nowMs) return;
+  const scheduleReminder = includeLessons && normalizeScheduleReminder(schedule.reminder, notificationPreferences);
+  const lessonsByDay = summary ? new Map() : null;
+  for (const occurrence of occurrences) {
+    if (lessonsByDay) {
+      const date = occurrence.date.getTime();
+      if (!lessonsByDay.has(date)) lessonsByDay.set(date, []);
+      lessonsByDay.get(date).push(occurrence);
+    }
+    if (!includeLessons || (reminderEnd && occurrence.date >= reminderEnd)) continue;
+    const reminder = normalizeSubjectReminder(occurrence.subject?.reminder) || scheduleReminder;
+    if (!reminder.enabled) continue;
 
+    const fireAt = new Date(occurrence.startAt.getTime() - reminder.minutesBefore * 60 * 1000);
+    if (fireAt.getTime() <= nowMs) continue;
+
+    const create = () => {
+      const { identifier, content } = lessonReminderContent(schedule.id, occurrence, reminder, clock, lang);
+      return createLocalRequest(NOTIFICATION_TYPES.LESSON_REMINDER, identifier, fireAt, content, options.scheduleName);
+    };
+    if (pendingReminders) pendingReminders.push({ fireAt, create });
+    else requests.push(create());
+  }
+
+  if (!lessonsByDay) return requests;
+  const titleKey = dayOffset ? "schedule.reminders.summary_tomorrow" : "schedule.reminders.summary_today";
+  lessonsByDay.forEach((lessons) => {
     const first = lessons[0];
+    const fireAt = createDateAtTime(scheduleDayAtOffset(first.date, -dayOffset), daily.time);
+    if (!fireAt || fireAt.getTime() <= nowMs) return;
+    const dateKey = formatLocalDateKey(first.date);
     const last = lessons.reduce((latest, lesson) => (
       (lesson.endAt || lesson.startAt) > (latest.endAt || latest.startAt) ? lesson : latest
     ));
+    const lastTime = getOccurrenceDisplayTimes(last);
     const summaryFacts = {
-      start: first.timeInfo.start,
-      end: last.timeInfo.end || last.timeInfo.start,
+      start: getOccurrenceDisplayTimes(first).start,
+      end: lastTime.end || lastTime.start,
       subject: getSubjectName(first, lang),
     };
 
@@ -751,8 +739,16 @@ export const buildDailySummaryRequests = (schedule, options = {}) => {
   return requests;
 };
 
+export const buildLessonReminderRequests = (schedule, options = {}) => (
+  buildClassRequests(schedule, options, { lessons: true, summary: false })
+);
+
+export const buildDailySummaryRequests = (schedule, options = {}) => (
+  buildClassRequests(schedule, options, { lessons: false, summary: true })
+);
+
 export const buildPlannerRequests = (schedules, options = {}) => {
-  const plan = options.weeklyPlan;
+  const plan = orbitEnabled && options.weeklyPlan;
   if (plan?.options?.remind !== true) return [];
   const { getStudyBlocks } = require("../utils/weeklyPlanner");
   const now = getNowMs(options.now);
@@ -782,7 +778,7 @@ const buildTaskReminderRequests = (schedule, options) => {
     if (!task?.id || task.completed || task.isDeleted || !Array.isArray(task.reminderMinutes)) continue;
     const deadline = getTaskDeadline(refresh(task));
     for (const minutes of REMINDER_MINUTES) {
-      if (!task.reminderMinutes.includes(minutes)) continue;
+      if (!task.reminderMinutes.includes(minutes) || (!orbitEnabled && minutes !== task.reminderMinutes[0])) continue;
       const fireAt = deadline - minutes * 60000;
       if (fireAt <= now || fireAt > horizon) continue;
       const title = t("study.deadline", lang, { duration: formatDurationLabel(minutes, lang) });
@@ -802,26 +798,63 @@ const buildRequests = (schedules, options, hybrid) => {
   const preferences = options.notificationPreferences;
   const lessons = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.LESSON_REMINDER);
   const summary = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.DAILY_SUMMARY);
+  const tasks = isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER);
+  const limit = options.maxNotifications ?? MAX_LOCAL_NOTIFICATIONS;
+  if (limit === 0) return { candidates: [], limit };
+  const pendingReminders = [];
   const requests = [];
-  if (isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER)) {
+  if (tasks) {
     requests.push(...buildPlannerRequests(options.schedules || schedules, options));
   }
   for (const item of schedules) {
     const scoped = hybrid.enabled ? { ...options, scheduleName: getScheduleDisplayName(item, options.lang) } : options;
-    if (lessons) requests.push(...buildLessonReminderRequests(item, scoped));
-    if (summary) requests.push(...buildDailySummaryRequests(item, scoped));
-    if (isNotificationTypeEnabled(preferences, NOTIFICATION_TYPES.TASK_REMINDER)) {
+    requests.push(...buildClassRequests(item, scoped, { lessons, summary, pendingReminders }));
+    if (tasks) {
       requests.push(...buildTaskReminderRequests(item, scoped));
     }
   }
-  return requests
-    .sort((left, right) => left.trigger.date - right.trigger.date || left.identifier.localeCompare(right.identifier))
-    .slice(0, options.maxNotifications ?? MAX_LOCAL_NOTIFICATIONS);
+
+  // Format only the earliest reminders, including every tie for the final identifier sort.
+  let cutoff;
+  if (pendingReminders.length > limit) {
+    pendingReminders.sort((a, b) => a.fireAt - b.fireAt);
+    cutoff = pendingReminders[limit - 1]?.fireAt;
+  }
+  for (const item of pendingReminders) {
+    if (cutoff && item.fireAt > cutoff) break;
+    requests.push(item.create());
+  }
+  requests.sort((left, right) => left.trigger.date - right.trigger.date || left.identifier.localeCompare(right.identifier));
+  return { candidates: requests, limit };
 };
 
 export const buildScheduleNotificationRequests = (schedule, options = {}) => {
   const schedules = getNotificationSchedules(schedule, options.schedules || [schedule], options.notificationPreferences);
-  return buildRequests(schedules, options, getHybridSettings(options.notificationPreferences));
+  const { candidates, limit } = buildRequests(schedules, options, getHybridSettings(options.notificationPreferences));
+  return candidates.slice(0, limit);
+};
+
+// Moving west can put an overview back in the future. The local inbox records due times,
+// so only skip a repeat if the OS confirms it was shown to this account.
+const excludePresentedSummaries = async (candidates, delivered, userId) => {
+  if (!userId || !delivered.length || !Notifications?.getPresentedNotificationsAsync) return candidates;
+  const past = new Set(delivered.filter(item => item.type === NOTIFICATION_TYPES.DAILY_SUMMARY).map(item => item.id));
+  if (!past.size || !candidates.some(item => past.has(item.identifier))) return candidates;
+
+  let presented;
+  try {
+    presented = await Notifications.getPresentedNotificationsAsync();
+  } catch {
+    return candidates;
+  }
+  const shown = new Set();
+  for (const { request } of presented) {
+    const data = request.content?.data;
+    if (data?.type === NOTIFICATION_TYPES.DAILY_SUMMARY && data.userId === userId && past.has(request.identifier)) {
+      shown.add(request.identifier);
+    }
+  }
+  return shown.size ? candidates.filter(item => !shown.has(item.identifier)) : candidates;
 };
 
 const emptyNotificationFeed = () => ({ upcoming: [], delivered: [] });
@@ -833,6 +866,7 @@ const readNotificationFeed = async () => {
     notificationFeed = {
       upcoming: Array.isArray(parsed?.upcoming) ? parsed.upcoming : [],
       delivered: Array.isArray(parsed?.delivered) ? parsed.delivered : [],
+      ...(parsed?.announcementReads && { announcementReads: parsed.announcementReads }),
     };
   } catch (error) {
     notificationFeed = emptyNotificationFeed();
@@ -861,6 +895,7 @@ const deliverDueNotifications = (feed, nowMs) => {
     .map((item) => ({ ...item, readAt: null }));
   const oldest = nowMs - NOTIFICATION_FEED_LOOKBACK_DAYS * DAY_MS;
   return {
+    ...feed,
     upcoming: feed.upcoming.filter((item) => item.createdAt > nowMs),
     delivered: [...due, ...feed.delivered]
       .filter((item) => item.createdAt > oldest)
@@ -906,26 +941,27 @@ export const refreshNotificationFeed = ({ now } = {}) => runLocalNotificationOpe
   return next;
 });
 
-export const markLocalNotificationsRead = (ids) => runLocalNotificationOperation(async () => {
+export const markLocalNotificationsRead = (ids, announcementIds = []) => runLocalNotificationOperation(async () => {
   const readAt = Date.now();
   const feed = await readNotificationFeed();
+  const reads = { ...feed.announcementReads };
+  for (const id of announcementIds) reads[id] = readAt;
   await writeNotificationFeed({
     ...feed,
+    ...(announcementIds.length && { announcementReads: Object.fromEntries(Object.entries(reads).slice(-NOTIFICATION_INBOX_LIMIT)) }),
     delivered: feed.delivered.map((item) => (ids.includes(item.id) && !item.readAt ? { ...item, readAt } : item)),
   });
 });
 
-const cancelScheduleNotificationsNow = async (scheduleId, removed) => {
-  const state = await readLocalNotificationState();
+const cancelScheduleNotificationsNow = async (scheduleId, removed, snapshot) => {
+  const [state, feed, pending] = await snapshot;
   const all = !scheduleId;
-
-  const feed = deliverDueNotifications(await readNotificationFeed(), Date.now());
+  const current = deliverDueNotifications(feed, Date.now());
   await writeNotificationFeed({
-    ...feed,
-    upcoming: all ? [] : feed.upcoming.filter((item) => item.data?.scheduleId !== scheduleId),
+    ...current,
+    upcoming: all ? [] : current.upcoming.filter((item) => item.data?.scheduleId !== scheduleId),
   });
 
-  const pending = await getPendingScheduleNotifications(scheduleId);
   const ids = [...new Set([
     ...(all ? Object.keys(state.schedules) : [scheduleId]).flatMap(id => getTrackedRecords(state, id).map(record => record.id)),
     ...pending.map((notification) => notification.identifier),
@@ -949,9 +985,18 @@ const cancelScheduleNotificationsNow = async (scheduleId, removed) => {
 
 export const cancelScheduleNotifications = (scheduleId, { isCurrent, removed } = {}) => (
   runLocalNotificationOperation(async () => {
-    if (isCurrent && !await isCurrent()) return { canceled: 0 };
+    if (isCurrent && !await isCurrent()) return { canceled: 0, status: "stale" };
+    const snapshot = Promise.all([
+      readLocalNotificationState(), readNotificationFeed(), getPendingScheduleNotifications(scheduleId),
+    ]);
+    if (isCurrent) {
+      // Recheck after the reads, but handle their failures independently of live cleanup below.
+      await Promise.allSettled([snapshot]);
+      if (!await isCurrent()) return { canceled: 0, status: "stale" };
+    }
+    classPushRevision++;
     const [reminders, live] = await Promise.allSettled([
-      cancelScheduleNotificationsNow(scheduleId, removed),
+      cancelScheduleNotificationsNow(scheduleId, removed, snapshot),
       syncLiveClasses(null),
     ]);
     if (reminders.status === "rejected") throw reminders.reason;
@@ -964,8 +1009,10 @@ export const cancelScheduleNotifications = (scheduleId, { isCurrent, removed } =
 // canceled and only new or edited ones are scheduled, so reminders never disappear mid-sync.
 export const reconcileScheduleNotifications = (schedule, options = {}) => runLocalNotificationOperation(async () => {
   if (!schedule?.id) return { scheduled: 0, canceled: 0, status: "missing_schedule" };
-  if (options.isCurrent && !await options.isCurrent()) return { status: 'stale' };
-  if (options.userId && !isCurrentAccount(options.userId)) return { status: 'stale' };
+  const user = options.userId && auth.currentUser;
+  const sessionEnded = () => pendingFeedClears > 0
+    || (!!options.userId && (auth.currentUser !== user || !isCurrentAccount(options.userId)));
+  if ((options.isCurrent && !await options.isCurrent()) || sessionEnded()) return { status: 'stale' };
   const state = Notifications ? await readLocalNotificationState() : null;
   const hybrid = getHybridSettings(options.notificationPreferences);
   const schedules = getNotificationSchedules(schedule, options.schedules || [schedule], options.notificationPreferences);
@@ -984,36 +1031,76 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
   }
 
   const now = getNowMs(options.now);
-  const requests = buildRequests(schedules, { ...options, now }, hybrid);
-  // The center follows the same requests on every platform, including web and devices without permission.
-  await writeNotificationFeed({
-    ...deliverDueNotifications(await readNotificationFeed(), now),
-    upcoming: requests.map(toFeedItem),
-  });
-  if (!Notifications) return { scheduled: 0, canceled: 0, status: unsupportedNotificationStatus };
-
+  const horizonDays = options.horizonDays ?? LOCAL_NOTIFICATION_HORIZON_DAYS;
+  const originalZone = getScheduleTimeZone(now, horizonDays);
+  const build = () => buildRequests(schedules, { ...options, now }, hybrid);
+  const { candidates, limit } = build();
   const liveEnabled = !!liveClassModule?.syncLiveClasses
     && isNotificationTypeEnabled(options.notificationPreferences, NOTIFICATION_TYPES.LIVE_CLASS);
-  const permission = requests.length > 0 || liveEnabled || options.userId
+  // The provider owns the full queue. A single-schedule caller can still update its own records.
+  const fullQueue = !!options.schedules || !!options.userId;
+  const permission = Notifications && (candidates.length > 0 || liveEnabled || options.userId)
     ? await ensureNativeNotificationPermissions()
     : null;
-  if (permission?.error) throw permission.error;
+  let nativeError = permission?.error;
+  let pending;
+  if (Notifications && !nativeError) {
+    try {
+      await ensureAndroidChannels(options.lang);
+      pending = await getPendingScheduleNotifications(fullQueue ? null : schedule.id);
+    } catch (error) {
+      nativeError = error;
+    }
+  }
+  const feed = deliverDueNotifications(await readNotificationFeed(), now);
+  // Permission and OS reads may outlive a background refresh. Check before changing any plan.
+  const currentRequests = async items => {
+    const available = permission?.granted && !nativeError && !sessionEnded()
+      ? await excludePresentedSummaries(items, feed.delivered, options.userId)
+      : items;
+    if (options.isCurrent && !await options.isCurrent()) return null;
+    return available;
+  };
+  let available = await currentRequests(candidates);
+  if (!available || sessionEnded()) return { status: 'stale' };
+  const zone = getScheduleTimeZone(now, horizonDays);
+  if (zone !== originalZone) {
+    available = await currentRequests(build().candidates);
+    if (!available || sessionEnded() || getScheduleTimeZone(now, horizonDays) !== zone) return { status: 'stale' };
+  }
+  const requests = available.slice(0, limit);
+  const nextFeed = {
+    ...feed,
+    upcoming: requests.map(toFeedItem),
+  };
+  if (!Notifications || nativeError) {
+    await writeNotificationFeed(nextFeed);
+    if (nativeError) throw nativeError;
+    return { scheduled: 0, canceled: 0, status: unsupportedNotificationStatus };
+  }
 
-  await ensureAndroidChannels(options.lang);
+  const pushRevision = ++classPushRevision;
+  let scope;
+  let scheduledStart;
+  try {
+    scope = classPushScope(options.userId);
+    // A new activity token must not let the previous cloud plan end a local edit or a different schedule.
+    if (scope && previous?.userId === options.userId && last?.live
+      && (options.dirty || last.scheduleId !== schedule.id)) {
+      await liveClassModule.configureClassPush(scope, schedule.id, options.lang || "en", options.is24Hour !== false, false);
+    }
+    scheduledStart = await syncLiveClasses(permission?.granted && liveEnabled ? schedules : null, options, scope);
+  } catch (error) {
+    console.warn('Live class scheduling failed', error?.code || error?.name);
+  }
 
   // A scheduled iOS Live Activity includes a mandatory start alert. Keep advance reminders.
-  const scheduledStart = await syncLiveClasses(permission?.granted && liveEnabled ? schedules : null, options)
-    .catch(() => null);
   const desired = permission?.granted ? requests.filter(({ content, fireAt }) => (
     !scheduledStart || content.data.url !== scheduledStart || content.data.startAt !== fireAt
   )) : [];
-  // The provider owns the full queue. A single-schedule caller can still update its own records.
-  const fullQueue = !!options.schedules || !!options.userId;
   const trackedIds = fullQueue ? Object.keys(state.schedules) : [schedule.id];
   const trackedKeys = new Map(trackedIds.flatMap(id => getTrackedRecords(state, id).map(record => [record.id, record.key])));
-  const pendingIds = new Set(
-    (await getPendingScheduleNotifications(fullQueue ? null : schedule.id)).map(notification => notification.identifier)
-  );
+  const pendingIds = new Set(pending.map(notification => notification.identifier));
   const deliveryKey = (request) => (options.userId || "")
     + (Platform.OS === "android" ? getChannelId(request.type) : "") + request.key;
   const isCurrent = (request) => (
@@ -1023,12 +1110,14 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
   const staleIds = [...new Set([...trackedKeys.keys(), ...pendingIds])]
     .filter((id) => !keptIds.has(id));
 
+  if (sessionEnded()) return { status: 'stale' };
   await cancelNotificationIds(staleIds);
 
   const records = new Map();
   let complete = true;
   const addedIds = [];
   for (const request of desired) {
+    if (sessionEnded()) break;
     if (!keptIds.has(request.identifier)) {
       // Keep imminent alarms in the OS queue. Only check for elapsed time before adding a new one.
       if (request.trigger.date.getTime() <= getNowMs(options.now)) continue;
@@ -1050,6 +1139,10 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
     });
   }
 
+  if (sessionEnded()) {
+    await cancelNotificationIds(addedIds);
+    return { status: 'stale' };
+  }
   const enabled = type => !!permission?.granted && isNotificationTypeEnabled(options.notificationPreferences, type);
   const scheduled = keptIds.size + addedIds.length;
   const versions = hybrid.enabled ? Object.fromEntries([
@@ -1070,6 +1163,7 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
     },
   } : undefined;
   try {
+    await writeNotificationFeed(nextFeed);
     for (const id of trackedIds) delete state.schedules[id];
     await writeLocalNotificationState({ schedules: { ...state.schedules, ...Object.fromEntries(records) }, sync });
   } catch (error) {
@@ -1081,11 +1175,10 @@ export const reconcileScheduleNotifications = (schedule, options = {}) => runLoc
     const { syncScheduleSubscription } = require('../utils/deviceService');
     const registration = syncScheduleSubscription(sync.userId, sync.subscription)
       .then(async () => {
-        const scope = classPushScope(sync.userId);
         if (scope) {
           // A slow Firestore acknowledgement can arrive after a switch or sign-out.
           const latest = await readReminderSync();
-          if (!isCurrentAccount(sync.userId) || latest?.userId !== sync.userId || latest.dirty
+          if (pushRevision !== classPushRevision || !isCurrentAccount(sync.userId) || latest?.userId !== sync.userId || latest.dirty
             || JSON.stringify(latest.subscription) !== JSON.stringify(sync.subscription)) return;
           return liveClassModule.configureClassPush(scope, schedule.id, sync.lang || "en",
             sync.is24Hour !== false, sync.subscription.live);

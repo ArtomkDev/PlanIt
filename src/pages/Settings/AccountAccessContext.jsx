@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../config/storeEdition.cjs';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -114,6 +115,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
     const key = 'planit_premium_until:' + uid;
     // Keep the latest verified limit even if an older value is still on disk.
     const saveLease = (until, revision = lease?.revision ?? 0) => {
+      if (!orbitEnabled) return;
       lease = { uid, sessionStart, verifiedAt: Date.now(), until, revision };
       const save = until ? AsyncStorage.setItem(key, JSON.stringify(lease)) : AsyncStorage.removeItem(key);
       save.catch(() => {}); // A cache failure never invalidates the verified response.
@@ -156,7 +158,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
           // A store outage cannot invalidate the independent access verified before the receipt check.
           saveLease(fallback.until, fallback.revision);
         }
-        const cached = verifiedLease(lease ?? (sessionStart ? await AsyncStorage.getItem(key).catch(() => null) : null), uid, sessionStart);
+        const cached = orbitEnabled && verifiedLease(lease ?? (sessionStart ? await AsyncStorage.getItem(key).catch(() => null) : null), uid, sessionStart);
         if (controller !== request) return;
         const now = Date.now();
         setResult({ uid, sessionStart, failed: true, until: cached?.until > now ? cached.until : 0,
@@ -187,7 +189,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
     };
     load();
     // A returning member opens Orbit screens in their own layout while the server confirms access.
-    if (sessionStart) AsyncStorage.getItem(key).then(value => {
+    if (orbitEnabled && sessionStart) AsyncStorage.getItem(key).then(value => {
       const saved = verifiedLease(value, uid, sessionStart);
       if (!controller || lease || !(saved?.until > Date.now())) return;
       setResult(previous => previous ?? { uid, sessionStart, until: saved.until, revision: saved.revision, checking: true });
@@ -226,7 +228,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
 
   const now = Date.now();
   const account = current?.account;
-  const isPremium = current?.until > now;
+  const isPremium = orbitEnabled && current?.until > now;
   const pendingKey = 'planit_purchase_pending:' + uid;
   const checkoutUntil = account?.webCheckoutUntil > now ? account.webCheckoutUntil : 0;
   const localPending = uid && pending?.uid === uid ? pending.until : 0;
@@ -234,7 +236,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
   const settled = confirmed || (!checkoutUntil && !!account?.checkoutOutcome);
   const pendingUntil = settled ? 0 : Math.max(localPending, checkoutUntil);
   const markPurchasePending = useCallback(() => {
-    if (!uid || requests.current?.uid !== uid) return;
+    if (!orbitEnabled || !uid || requests.current?.uid !== uid) return;
     const until = Date.now() + DAY;
     setPending({ uid, until });
     AsyncStorage.setItem(pendingKey, String(until)).catch(() => {});
@@ -242,7 +244,7 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
 
   const checkingPurchase = (account?.webBillingAvailable === true || account?.billingAvailable === true) && !account.premiumSandbox;
   useEffect(() => {
-    if (!uid) return;
+    if (!orbitEnabled || !uid) return;
     let active = true;
     if (settled) {
       setPending({ uid, until: 0 });
@@ -313,13 +315,14 @@ export function AccountAccessProvider({ children, uid, isOnline, change, session
       && account.trialUntil - now <= 2 * DAY ? 'trial_warning' : null;
   const purchasePending = pendingUntil > now;
   const checkingAccess = leaseElapsed || current?.checking === true || (checkingPurchase && !settled && pending?.uid !== uid);
+  const quotaRevision = change?.uid === uid ? change?.quotaRevision ?? 0 : 0;
   const value = useMemo(() => ({
-    adult: age.history[0]?.confirmed === true, age,
+    adult: age.history[0]?.confirmed === true, age, quotaRevision,
     account: current?.account, failed: current?.failed, loading: !!uid && !current,
     offlineUntil: current?.failed && isPremium ? current.until : null,
     offlineExpired: current?.offlineExpired === true,
     checkingAccess,
     purchasePending, markPurchasePending, isPremium, notice, retry, refreshMembership,
-  }), [age, current, uid, isPremium, retry, refreshMembership, checkingAccess, purchasePending, notice, markPurchasePending]);
+  }), [age, quotaRevision, current, uid, isPremium, retry, refreshMembership, checkingAccess, purchasePending, notice, markPurchasePending]);
   return <AccountAccessContext.Provider value={value}>{children}</AccountAccessContext.Provider>;
 }

@@ -5,7 +5,7 @@ import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from "react-nativ
 import { useScheduleData, useScheduleLayout } from "../../../context/ScheduleProvider";
 import LessonCard from "./LessonCard";
 import BreakCard from "./BreakCard";
-import { buildDayTimeline, createDateAtTime } from "../../../utils/scheduleTime";
+import { buildDayTimeline, createDateAtTime, getLessonTimeRange } from "../../../utils/scheduleTime";
 import { getDayCardHeight, getOverlapGroupLayout, getOverlapGroups, getUsualClassMinutes } from "../dayTimelineLayout";
 import { useNowTick } from "../../../hooks/useNowTick";
 import { plannerNow } from "../../../utils/plannerClock";
@@ -89,14 +89,11 @@ export default function DaySchedule({
   const showsGap = (index) => index > firstLessonIndex || isTargetToday;
   const visibleGapIndex = timeline.findIndex((entry, index) => entry.type !== "lesson" && showsGap(index)
     && createDateAtTime(targetDate, entry.end)?.getTime() > nowTime);
-  const lastLessonEnd = timeline.reduce((latest, entry) => {
+  const lastLessonEnd = useMemo(() => timeline.reduce((latest, entry) => {
     if (entry.type !== "lesson") return latest;
-    const start = createDateAtTime(targetDate, entry.lesson.timeInfo.start);
-    const end = createDateAtTime(targetDate, entry.lesson.timeInfo.end);
-    if (!start || !end) return latest;
-    if (end < start) end.setDate(end.getDate() + 1);
-    return Math.max(latest, end.getTime());
-  }, 0);
+    const { start, end } = getLessonTimeRange(targetDate, entry.lesson.timeInfo);
+    return start && end > start ? Math.max(latest, end.getTime()) : latest;
+  }, 0), [timeline, targetDate]);
   const dayCompleted = lastLessonEnd > 0 && nowTime >= lastLessonEnd;
   const collapsedGapIndex = visibleGapIndex >= 0 ? visibleGapIndex : dayCompleted
     ? timeline.findIndex((entry, index) => entry.type !== "lesson" && index > firstLessonIndex)

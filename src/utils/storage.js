@@ -129,21 +129,34 @@ const getStorageKey = (userId) => {
 };
 
 // Reads can repair the journal, so they share the same queue as writes and deletion.
-const runScheduleStorageOperation = (userId, operation) => {
+const runScheduleStorageOperation = (userId, operation, save = null) => {
   const key = getStorageKey(userId);
-  const previous = scheduleStorageOperations.get(key) || Promise.resolve();
-  const next = previous.catch(() => {}).then(() => {
-    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-      return navigator.locks.request(`planit:${key}`, operation);
-    }
+  const previous = scheduleStorageOperations.get(key);
+  // Only the caller's own queued tail can be replaced. Reads and deletion are barriers.
+  if (save?.after && previous?.promise === save.after && previous.queuedSave) {
+    previous.queuedSave.serialized = save.serialized;
+    return previous.promise;
+  }
+  const entry = { queuedSave: save?.after ? save : null };
+  const start = () => {
+    entry.queuedSave = null;
     return operation();
-  });
-  scheduleStorageOperations.set(key, next);
-  const release = () => {
-    if (scheduleStorageOperations.get(key) === next) scheduleStorageOperations.delete(key);
   };
-  next.then(release, release);
-  return next;
+  const ready = save?.after && save.after !== previous?.promise
+    ? Promise.allSettled([previous?.promise, save.after])
+    : (previous?.promise || Promise.resolve()).catch(() => {});
+  entry.promise = ready.then(() => {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+      return navigator.locks.request(`planit:${key}`, start);
+    }
+    return start();
+  });
+  scheduleStorageOperations.set(key, entry);
+  const release = () => {
+    if (scheduleStorageOperations.get(key) === entry) scheduleStorageOperations.delete(key);
+  };
+  entry.promise.then(release, release);
+  return entry.promise;
 };
 
 const getScheduleStorageKeys = (userId) => {
@@ -214,6 +227,9 @@ const isValidScheduleData = (value, expectedScope = null) => {
   if (!isPlainObject(value)) return false;
   if (!isPlainObject(value.global)) return false;
   if (!Array.isArray(value.schedules) || typeof value.schedules.toJSON === 'function') return false;
+  for (const schedule of value.schedules) {
+    if (!isPlainObject(schedule)) return false;
+  }
   const storedScope = value[LOCAL_SCOPE_OWNER_KEY];
   if (storedScope && expectedScope && storedScope !== expectedScope) return false;
   return true;
@@ -228,8 +244,10 @@ const decodeScheduleCandidate = (raw, expectedScope = null) => {
 
 export async function getLocalSchedule(userId = null) {
   return runScheduleStorageOperation(userId, async () => {
-    const keys = getScheduleStorageKeys(userId);
     const scope = getStorageScope(userId);
+    // A failed account cleanup can leave a mirror that must not repair the primary.
+    if (deletedAccountScopes.has(scope)) return null;
+    const keys = getScheduleStorageKeys(userId);
     try {
       // A valid pending value means a previous write was interrupted after the
       // journal was durable but before the primary slot was confirmed.
@@ -297,14 +315,20 @@ export async function getLocalSchedule(userId = null) {
   });
 }
 
-export async function saveLocalSchedule(data, userId = null) {
-  if (!isValidScheduleData(data)) {
-    const error = new Error('Invalid local schedule data.');
-    error.code = 'local-storage/invalid-data';
-    throw error;
+export function saveLocalSchedule(data, userId = null, after = null) {
+  const save = { after };
+  try {
+    if (!isValidScheduleData(data)) {
+      const error = new Error('Invalid local schedule data.');
+      error.code = 'local-storage/invalid-data';
+      throw error;
+    }
+    save.serialized = serializeJson(withLocalScope(data, userId));
+  } catch (error) {
+    return Promise.reject(error);
   }
-  const serialized = serializeJson(withLocalScope(data, userId));
   return runScheduleStorageOperation(userId, async () => {
+    const { serialized } = save;
     const keys = getScheduleStorageKeys(userId);
     try {
       assertScheduleWritesAllowed(userId);
@@ -349,7 +373,7 @@ export async function saveLocalSchedule(data, userId = null) {
       console.error(`Failed to save local schedule for key: ${keys.primary}`, e);
       throw e;
     }
-  });
+  }, save);
 }
 
 export async function saveScheduleRecoverySnapshot(data, userId = null, reason = 'sync') {
@@ -432,9 +456,10 @@ export function deleteRecognitionResult(userId, requestId) {
   return changeRecognitionHistory(userId, entries => entries.filter(entry => entry.requestId !== requestId));
 }
 
-export async function getLocalScheduleCopies(userId = null) {
+export async function getLocalScheduleCopies(userId = null, { preventWrites = false } = {}) {
   return runScheduleStorageOperation(userId, async () => {
     const scope = getStorageScope(userId);
+    if (userId && preventWrites) deletedAccountScopes.add(scope);
     const keys = getScheduleStorageKeys(userId);
     const copies = [];
     const seen = new Set();
@@ -488,10 +513,8 @@ export async function clearLocalSchedule(userId = null, options = {}) {
 
 export async function getDevicePrefs() {
   try {
-    const raw = await AsyncStorage.getItem(DEVICE_SETTINGS_KEY);
-    if (!raw) return {};
-
-    return parseJson(raw, {});
+    const prefs = parseJson(await AsyncStorage.getItem(DEVICE_SETTINGS_KEY));
+    return isPlainObject(prefs) ? prefs : {};
   } catch (e) {
     return {};
   }

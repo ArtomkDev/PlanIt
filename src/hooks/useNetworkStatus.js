@@ -94,6 +94,8 @@ export default function useNetworkStatus() {
     const unsubscribe = NetInfo.addEventListener(apply);
     const subscription = AppState.addEventListener('change', handleAppState);
     return () => {
+      // NetInfo can still deliver its initial async reading after unsubscribe.
+      foreground = false;
       cancelConfirm();
       unsubscribe();
       subscription.remove();

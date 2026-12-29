@@ -569,6 +569,18 @@ test('the configured pause crosses midnight even when each day has different hou
   ]);
 });
 
+test('starting a plan on a skipped midnight does not shift the other six days', () => {
+  const originalZone = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Santiago';
+    const { plannerDates } = load('src/utils/weeklyPlanner.js');
+    const dates = plannerDates('2026-09-06');
+    assert.deepEqual(dates.map(day => day.getHours()), [1, 0, 0, 0, 0, 0, 0]);
+  } finally {
+    process.env.TZ = originalZone;
+  }
+});
+
 test('local availability never drifts past missing minutes or repeats a time during clock changes', () => {
   const plan = (date, start, end, minutes) => buildWeeklyPlan([], [{ key: 'study', minutes, deadline: Infinity }],
     { ...options, start, end, daysOff: [1, 2, 3, 4, 5, 6] }, date);
@@ -1166,6 +1178,34 @@ test('a stale pending receipt cannot replace a more recent synced Free plan', as
   await assert.rejects(service.saveWeeklyPlan('a', [], false), /plan_unavailable/);
   const synced = { usedFreePlan: true, blocks: [], freePlanId: 'newer', freePlanResetAt: at(21, 9) };
   assert.equal(await service.loadWeeklyPlan('a', id, synced, at(14, 9)), synced);
+});
+
+test('schedule comparison uses the same local cycle as the displayed classes', () => {
+  const { reviewScheduleUpdate } = load('src/utils/scheduleUpdate.js');
+  const math = lesson('09:00', '10:00');
+  const current = { id: 's', subjects: [{ id: 'a', name: 'Math' }], repeat: 2, starting_week: '2026-12-14T00:00:00.000Z',
+    schedule: [{ week1: [math] }] };
+  const incoming = { ...current, starting_week: '2026-12-28', schedule: [{ week1: [{ ...math, room: '204' }] }] };
+  assert.equal(reviewScheduleUpdate(current, incoming).next?.schedule[0].week1[0].room, '204');
+  for (const starting_week of ['2026-12-21', '2026-12-13', 'invalid']) {
+    assert.equal(reviewScheduleUpdate(current, { ...incoming, starting_week }).reason, 'incompatible');
+  }
+});
+
+test('schedule comparison reserves exact matches before moving the last class of a subject and week', () => {
+  const { reviewScheduleUpdate } = load('src/utils/scheduleUpdate.js');
+  const first = { ...lesson('08:00', '08:45'), note: 'First' };
+  const last = { ...lesson('10:00', '10:45'), note: 'Last' };
+  const moved = lesson('09:00', '09:45');
+  const current = { id: 's', subjects: [{ id: 'a', name: 'Math' }], repeat: 2, starting_week: '2026-12-14',
+    schedule: [{ week1: [first, last], week2: [last] }] };
+  const incoming = { ...current, schedule: [{ week1: [moved, last], week2: [moved] }] };
+  const { next } = reviewScheduleUpdate(current, incoming);
+  assert.deepEqual(next.schedule[0].week1.map(item => item.note), ['First', 'Last']);
+  assert.equal(next.schedule[0].week2[0].note, 'Last');
+  assert.equal(reviewScheduleUpdate(current, { ...incoming, schedule: [{ week1: [moved] }] }).reason, 'ambiguous');
+  assert.equal(reviewScheduleUpdate({ ...current, schedule: [{ week1: [last, last] }] }, incoming).reason, 'ambiguous');
+  assert.equal(reviewScheduleUpdate(current, { ...incoming, schedule: [incoming.schedule[0], { week1: [moved] }] }).reason, 'ambiguous');
 });
 
 test('a partial series move keeps each weekday editable without reviving a removed class or losing a legacy link', () => {

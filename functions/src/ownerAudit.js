@@ -39,7 +39,7 @@ export function requestAudit(request) {
 // Only validated operation parameters. In particular, never persist a challenge, credential or ticket.
 export function auditIntent(intent) {
   const fields = { action: intent.action };
-  for (const field of ['publicId', 'count', 'days', 'premium', 'free', 'dailyLimitMicros', 'cursor']) {
+  for (const field of ['publicId', 'count', 'days', 'premium', 'free', 'dailyLimitMicros', 'cursor', 'service', 'announcementId']) {
     if (intent[field] !== undefined) fields[field] = intent[field];
   }
   if (intent.requestId) fields.startedBy = intent.requestId;

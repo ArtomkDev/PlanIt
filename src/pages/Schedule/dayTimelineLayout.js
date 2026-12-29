@@ -1,4 +1,4 @@
-import { getDurationMinutes, parseTimeToMinutes } from "../../utils/scheduleTime";
+import { getDurationMinutes, MAX_CONCURRENT_LESSONS, parseTimeToMinutes } from "../../utils/scheduleTime";
 import { buildTimeAxis, getAxisTop, layoutLanes } from "../../utils/timeLayout";
 
 // The day list's measures. A class of the schedule's usual length keeps the usual card, a clearly shorter or longer one
@@ -12,8 +12,6 @@ const LONG_SHARE = 1.25;
 const OVERLAP_CARD_HEIGHT = 100;
 // How much time alone adds beside other classes: enough to see which one starts first and which one ends last.
 const OVERLAP_STEP = 24;
-// More classes at once than this would leave no room for their names, so the list shows them one under another.
-const MAX_LANES = 3;
 
 export const getUsualClassMinutes = (schedule) => {
   const durations = (schedule?.slotDurations || []).map(Number).filter((minutes) => minutes > 0)
@@ -36,7 +34,7 @@ export const getOverlapGroups = (timeline) => {
   const close = () => {
     if (run.length > 1) {
       const lanes = layoutLanes(run);
-      if (lanes[0].lanes <= MAX_LANES) groups.set(from, run.map((range, index) => ({ ...range, ...lanes[index] })));
+      if (lanes[0].lanes <= MAX_CONCURRENT_LESSONS) groups.set(from, run.map((range, index) => ({ ...range, ...lanes[index] })));
     }
     run = [];
   };

@@ -4,6 +4,7 @@ import { getStorage } from 'firebase-admin/storage';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { retirePublicId } from './accountAccess.js';
 import { deleteAccountAvatar } from './accountAvatars.js';
+import { diagnosticsRef } from './accountDiagnostics.js';
 
 const deleteQuery = async (db, query, projectionCollection) => {
   const projected = typeof query.select === 'function' ? query.select() : query;
@@ -33,7 +34,7 @@ export const completeAccountDeletion = onDocumentCreated({
   await deleteQuery(db, db.collectionGroup('liveMembers').where('uid', '==', uid));
   await deleteQuery(db, db.collection('_liveCodes').where('ownerId', '==', uid), 'live_updates');
   if (event.data?.data()?.serverManaged !== true) {
-    // Older clients cannot reach the server-owned photo.
+    await diagnosticsRef(db, uid).delete();
     await deleteAccountAvatar(db, uid);
     await retirePublicId(db, uid);
     return;
@@ -55,6 +56,7 @@ export const completeAccountDeletion = onDocumentCreated({
     deleteQuery(db, db.collection('_internalRestoreCredentials').where('uid', '==', uid)),
     deleteQuery(db, db.collection('_internalRestoreCredentialChallenges').where('uid', '==', uid)),
     db.doc(`_internalPasswordEmailRateLimits/${uid}`).delete(),
+    diagnosticsRef(db, uid).delete(),
     getStorage().bucket().deleteFiles({ prefix: `users/${uid}/attachments/` }),
     deleteAccountAvatar(db, uid),
   ]);

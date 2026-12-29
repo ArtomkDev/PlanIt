@@ -2,14 +2,18 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 
 const ScheduleDateContext = createContext(null);
 
-// Lets the sidebar calendar follow the day the schedule shows and ask the schedule to open another one.
+// The calendar and inbox can request a day before the schedule tab has mounted.
 export function ScheduleDateProvider({ children }) {
   const [visibleDate, setVisibleDate] = useState(null);
   const [request, setRequest] = useState(null);
-  const requestDate = useCallback((date) => {
-    setRequest((previous) => ({ id: (previous?.id || 0) + 1, date }));
+  const requestDate = useCallback((date, scheduleId, fromScheduleId) => {
+    if (scheduleId) setRequest({ date, scheduleId, fromScheduleId });
   }, []);
-  const value = useMemo(() => ({ visibleDate, setVisibleDate, request, requestDate }), [request, requestDate, visibleDate]);
+  const finishRequest = useCallback((handled) => {
+    setRequest(current => current === handled ? null : current);
+  }, []);
+  const value = useMemo(() => ({ visibleDate, setVisibleDate, request, requestDate, finishRequest }),
+    [finishRequest, request, requestDate, visibleDate]);
   return <ScheduleDateContext.Provider value={value}>{children}</ScheduleDateContext.Provider>;
 }
 

@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { AppState, Platform } from 'react-native';
 import { auth } from '../config/firebase';
 import { getBackgroundSchedulesFromServer, getGlobalSettingsFromServer, getWidgetScheduleFromServer } from '../config/firestore';
@@ -8,6 +9,10 @@ import { syncWidgetFromCloud, withBackgroundTimeout } from '../widgets/widgetSyn
 import { cancelScheduleNotifications, readReminderSync, reconcileScheduleNotifications } from './notificationService';
 
 let refreshQueue = Promise.resolve();
+
+function isBackgroundSession(user) {
+  return user?.emailVerified && auth.currentUser === user && AppState.currentState !== 'active';
+}
 
 function needsRefresh(previous, signal) {
   const sub = previous.subscription;
@@ -22,47 +27,47 @@ function needsRefresh(previous, signal) {
 
 async function reminderPlan(user, signal) {
   const previous = await readReminderSync();
-  if (!previous?.subscription?.scheduleId || previous.userId !== user.uid || previous.dirty
+  if (!isBackgroundSession(user) || !previous?.subscription?.scheduleId || previous.userId !== user.uid || previous.dirty
     || !needsRefresh(previous, signal)) return;
   const sub = previous.subscription;
   const id = sub.scheduleId;
   const [local, prefs] = await Promise.all([getLocalSchedule(user.uid), getDevicePrefs()]);
   const draft = local?.schedules?.find(schedule => schedule.id === id);
-  if (!draft || draft.isDeleted || isSyncEntityDirty(local.global)
+  if (!isBackgroundSession(user) || !draft || draft.isDeleted || isSyncEntityDirty(local.global)
     || (prefs.currentScheduleId || local.global?.currentScheduleId) !== id) return;
 
   const settings = await withBackgroundTimeout(getGlobalSettingsFromServer(user.uid));
   if (settings.version < Math.max(sub.settingsVersion, local.global?.version || 0)) return;
+  const weeklyPlan = orbitEnabled ? settings.weeklyPlan : undefined;
   const hybrid = getHybridSettings(settings.notificationPreferences);
-  const drafts = getNotificationSchedules(draft, local.schedules, settings.notificationPreferences, settings.weeklyPlan);
+  const drafts = getNotificationSchedules(draft, local.schedules, settings.notificationPreferences, weeklyPlan);
   if (drafts.some(isSyncEntityDirty)) return;
-  const ids = getNotificationScheduleIds(id, hybrid, settings.weeklyPlan);
+  const ids = getNotificationScheduleIds(id, hybrid, weeklyPlan);
   const isCurrent = async () => {
     const latest = await readReminderSync();
-    return auth.currentUser === user && AppState.currentState !== 'active'
-      && JSON.stringify(latest) === JSON.stringify(previous);
+    return isBackgroundSession(user) && JSON.stringify(latest) === JSON.stringify(previous);
   };
   if (!await isCurrent()) return;
-  return { previous, id, ids, settings, hybrid, drafts, isCurrent };
+  return { previous, id, ids, settings, weeklyPlan, hybrid, drafts, isCurrent };
 }
 
 async function refreshReminders(plan) {
-  const { previous, id, settings, hybrid, drafts, isCurrent, batch } = plan;
+  const { previous, id, settings, weeklyPlan, hybrid, drafts, isCurrent, batch } = plan;
   const sub = previous.subscription;
+  const removeReminders = async scheduleId => {
+    const result = await cancelScheduleNotifications(scheduleId, { isCurrent, removed: true });
+    return result?.status !== 'stale';
+  };
   let schedules;
   try {
     schedules = await batch;
   } catch (error) {
     if (error.code !== 'device/revoked') throw error;
-    await cancelScheduleNotifications(null, { isCurrent, removed: true });
-    return true;
+    return removeReminders(null);
   }
   if (!await isCurrent()) return;
   const active = schedules.find(schedule => schedule.id === id);
-  if (!active && !hybrid.enabled) {
-    await cancelScheduleNotifications(sub.versions ? null : id, { isCurrent, removed: true });
-    return true;
-  }
+  if (!active && !hybrid.enabled) return removeReminders(sub.versions ? null : id);
   const localVersions = new Map(drafts.map(item => [item.id, item.version || 0]));
   const remoteOnlyIds = [];
   for (const schedule of schedules) {
@@ -79,7 +84,7 @@ async function refreshReminders(plan) {
   }
   // Keep the device's subscription ID if its active schedule was deleted remotely.
   const result = await reconcileScheduleNotifications(active || { id }, {
-    schedules, weeklyPlan: settings.weeklyPlan, userId: previous.userId, settingsVersion: settings.version, isCurrent,
+    schedules, weeklyPlan, userId: previous.userId, settingsVersion: settings.version, isCurrent,
     lang: previous.lang, is24Hour: previous.is24Hour, notificationPreferences: settings.notificationPreferences,
     missingVersions: Object.fromEntries(localVersions), remoteOnlyIds,
   });
@@ -91,7 +96,7 @@ async function refresh(signal) {
   if (AppState.currentState === 'active') return;
   await withBackgroundTimeout(auth.authStateReady(), 5000);
   const user = auth.currentUser;
-  if (!user?.emailVerified || (signal && user.uid !== signal.userId)) return;
+  if (!isBackgroundSession(user) || (signal && user.uid !== signal.userId)) return;
 
   // A pinned widget can use the same read even if it follows a non-active schedule.
   const plan = reminderPlan(user, signal).then(value => {

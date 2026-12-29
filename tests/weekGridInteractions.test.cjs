@@ -1194,7 +1194,59 @@ test('a class dragged beside one at a time of its own starts with it', async t =
   assert.deepEqual(added, [[subject, monday, { startTime: '12:00', endTime: '13:30', first: true }]], 'a subject has no length yet and takes that of the class');
 });
 
-test('a copy goes anywhere, beside its own class too, and never trades places', async t => {
+test('the fourth simultaneous class is refused for new classes, copies and moves, while swaps still fit', async t => {
+  const lab = { ...timed, timeInfo: { start: '09:00', end: '10:30' } };
+  const english = { ...art, index: 2, subjectId: 'english' };
+  const rendered = await renderGrid(t, {
+    grid: {
+      ...artGrid, days: [{ ...artGrid.days[0], lessons: [art, english, lab] }, grid.days[1]],
+      rows: [slotRow(1, '08:30', '09:50', { cells: [[art, english], [lesson]], own: [[lab], []] })],
+    },
+    getLessonMoveCheck: () => () => 'blocked',
+    getLessonSwapTargets: () => ({ first: { slotNumber: 1 }, second: { slotNumber: 1 } }),
+    onLessonDrop() {}, onLessonAdd() {}, onLessonSwap() {},
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const source = { date: tuesday, lesson };
+  await act(async () => area().onDragChange(true, source));
+  const side = { index: 0, zone: 'after' };
+  assert.equal(area().getTarget(source, 1, 0, undefined, side), 'full');
+  assert.equal(area().getTarget(source, 1, 0, undefined, { index: 0, zone: 'over' }), 'swap');
+  const added = { lesson: { subjectId: 'music', slotNumber: null }, copy: { lesson: { subjectId: 'music' } } };
+  assert.equal(area().getTarget(added, 1, 0, undefined, side), 'full');
+  assert.deepEqual(area().getTargetHint({ status: 'full' }), {
+    title: 'schedule.scope.time_full_title', message: 'schedule.scope.time_full',
+  });
+
+  const own = { date: monday, lesson: lab };
+  await act(async () => area().onDragChange(true, own));
+  assert.equal(area().getTarget(own, null, 0, 9 * 60 + 5), 'beside', 'moving the class frees its old time');
+  const copy = { ...own, copy: true };
+  assert.equal(area().getTarget(copy, null, 0, 9 * 60 + 5), 'full', 'copying keeps the original');
+  assert.equal(area().getTarget(copy, null, 0, 9 * 60 + 50), 'beside', 'the two slot classes have ended');
+  await act(async () => area().onDrop(copy, 0, 0));
+  const { request } = rendered.tree.root.findByType('TimeRangePopover').props;
+  assert.equal(request.getNote('09:05', '10:35'), 'schedule.scope.time_full');
+});
+
+test('a swap cannot extend a longer class into a time with three classes', async t => {
+  const busy = [1, 2, 3].map(index => ({ ...lesson, index, slotNumber: 2, timeInfo: { start: '09:50', end: '11:10' } }));
+  const rendered = await renderGrid(t, {
+    grid: {
+      ...timedGrid, days: [timedGrid.days[0], { ...grid.days[1], lessons: [lesson, ...busy] }],
+      rows: [grid.rows[0], slotRow(2, '09:50', '11:10', { cells: [[], busy] }), slotRow(3, '12:00', '13:20', { own: [[timed], []] })],
+    },
+    getLessonMoveCheck: () => () => 'blocked',
+    getLessonSwapTargets: () => ({ first: { slotNumber: 3 }, second: { startTime: '08:30', endTime: '10:00' } }),
+    onLessonDrop() {}, onLessonSwap() {},
+  });
+  const area = () => rendered.tree.root.findByType(dragLayer.LessonDragArea).props;
+  const source = { date: tuesday, lesson };
+  await act(async () => area().onDragChange(true, source));
+  assert.equal(area().getTarget(source, 3, 0, undefined, { index: 1, zone: 'over' }), 'full');
+});
+
+test('a copy can stand beside its own class and never trades places', async t => {
   const added = [], moves = [];
   const rendered = await renderGrid(t, {
     grid: artGrid, getLessonMoveCheck: () => () => 'blocked', getLessonSwapTargets: () => ({ first: { slotNumber: 1 }, second: { slotNumber: 1 } }),

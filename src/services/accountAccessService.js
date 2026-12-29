@@ -1,6 +1,8 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { Platform } from 'react-native';
 import { app, auth } from '../config/firebase';
 import { FIREBASE_DEVELOPMENT_PROJECT_ID } from '../config/firebaseProjects.cjs';
+import { recordLog } from '../utils/appLog';
 
 export const platformStore = { ios: 'app_store', android: 'play_store', web: 'paddle' }[Platform.OS];
 const portalActions = ['manageWeb', 'methodsWeb', 'updatePaymentWeb', 'cancelWeb'];
@@ -11,19 +13,21 @@ const subscriptionLinks = {
 };
 
 export function subscriptionManagementUrl(account) {
-  if (account?.subscriptionStore !== platformStore) return;
+  if (!orbitEnabled || account?.subscriptionStore !== platformStore) return;
   // Play's product-specific screen can dead-end when the active store account differs.
   return subscriptionLinks[account?.subscriptionStore];
 }
 
-export const premiumSandboxEnabled = process.env.EXPO_PUBLIC_PREMIUM_SANDBOX === 'true'
+export const premiumSandboxEnabled = orbitEnabled && process.env.EXPO_PUBLIC_PREMIUM_SANDBOX === 'true'
   && app.options.projectId === FIREBASE_DEVELOPMENT_PROJECT_ID;
 
 export function requestAccountAccess(uid, signal, operation) {
+  if (operation?.action === 'reviewAnnouncement') return postAccountRequest(uid, signal, 'reviewAnnouncement', operation);
   return postAccountRequest(uid, signal, operation ? 'manageAccountAccess' : 'getAccountPublicId', operation);
 }
 
 export async function requestPremiumAccess(uid, action, id, refund) {
+  if (!orbitEnabled) throw new Error('store_unavailable');
   if ([...portalActions, 'refundPreview', 'requestRefund', 'prepareWeb', 'checkoutWeb', 'closeWeb'].includes(action) && platformStore !== 'paddle') {
     throw new Error('store_unavailable');
   }
@@ -108,18 +112,23 @@ async function waitForToken(signal, read) {
   }
 }
 
-async function appCheckToken() {
+async function appCheckToken(signal) {
   try {
     const { getRecognitionToken } = require('./recognitionAppCheck');
-    return await getRecognitionToken();
-  } catch {
-    throw new Error('app_check');
+    return await getRecognitionToken(signal);
+  } catch (error) {
+    if (signal.aborted) throw new Error('request_aborted');
+    const failure = new Error('app_check');
+    if (error?.code === 'appCheck/initial-throttle' || error?.code === 'appCheck/throttled') failure.reason = 'throttled';
+    else if (error?.code === 'appCheck/recaptcha-error') failure.reason = 'recaptcha';
+    else if (error?.message === 'verification_timeout') failure.reason = 'timeout';
+    throw failure;
   }
 }
 
 export async function getAccountRequestHeaders(user, signal, { appCheck, forceRefresh = false }) {
   const [token, verification] = await waitForToken(signal, () => Promise.all([
-    user.getIdToken(forceRefresh), appCheck && appCheckToken(),
+    user.getIdToken(forceRefresh), appCheck && appCheckToken(signal),
   ]));
   const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
   if (appCheck && !verification) throw new Error('app_check');
@@ -140,16 +149,27 @@ async function ownerClientInfo(signal) {
   }));
 }
 
+export const isCollaborationAction = action => [
+  'requestEdit', 'grantEdit', 'setEditPermissions', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
+  'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup',
+].includes(action);
+
 export async function postAccountRequest(uid, signal, endpoint, operation) {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) throw new Error('account_changed');
-  const ownerRequest = endpoint === 'manageAccountAccess';
-  const collaboration = endpoint === 'liveSchedules' && [
-    'requestEdit', 'grantEdit', 'denyEdit', 'revokeEdit', 'addClass', 'updateClass', 'deleteClass',
-    'collaboration', 'createBackup', 'restoreBackup', 'deleteBackup',
-  ].includes(operation?.action);
-  const headers = await getAccountRequestHeaders(user, signal, { appCheck: ownerRequest || collaboration });
-  if (ownerRequest) headers['X-PlanIt-Client'] = await ownerClientInfo(signal);
+  const ownerRequest = endpoint === 'manageAccountAccess' || endpoint === 'reviewAnnouncement';
+  if (!orbitEnabled && (endpoint === 'premiumAccess' || ownerRequest)) throw new Error('store_unavailable');
+  const collaboration = endpoint === 'liveSchedules' && isCollaborationAction(operation?.action);
+  let headers;
+  try {
+    headers = await getAccountRequestHeaders(user, signal, { appCheck: ownerRequest || collaboration });
+    if (ownerRequest) headers['X-PlanIt-Client'] = await ownerClientInfo(signal);
+  } catch (error) {
+    if (!signal.aborted && user === auth.currentUser) {
+      recordLog('error', 'Request failed', { endpoint, stage: error?.message === 'app_check' ? 'app_check' : 'headers' });
+    }
+    throw error;
+  }
   if (user !== auth.currentUser) throw new Error('account_changed');
   if (signal.aborted) throw new Error('request_aborted');
   return postOperation(user, signal, endpoint, operation, headers);
@@ -161,15 +181,28 @@ export function previewPublicSchedule(signal, code) {
 
 async function postOperation(user, signal, endpoint, operation, headers) {
   const url = 'https://europe-west1-' + app.options.projectId + '.cloudfunctions.net/' + endpoint;
-  const response = await fetch(url, {
-    method: 'POST', headers, body: JSON.stringify(operation ?? {}), signal,
-  });
-  const data = response.ok ? await response.json() : await response.json().catch(() => null);
-  if (user !== auth.currentUser) throw new Error('account_changed');
-  if (!response.ok) throw Object.assign(new Error(data?.error || 'unavailable'), {
-    status: response.status, limit: data?.limit,
-  });
-  if (signal.aborted) throw new Error('request_aborted');
-  if (!operation && (typeof data.publicId !== 'string' || !data.publicId)) throw new Error('public_id_unavailable');
+  let response, data;
+  try {
+    response = await fetch(url, {
+      method: 'POST', headers, body: JSON.stringify(operation ?? {}), signal,
+    });
+    data = response.ok ? await response.json() : await response.json().catch(() => null);
+    if (user !== auth.currentUser) throw new Error('account_changed');
+    if (!response.ok) throw Object.assign(new Error(data?.error || 'unavailable'), {
+      status: response.status, limit: data?.limit,
+    });
+    if (signal.aborted) throw new Error('request_aborted');
+    if (!operation && (typeof data.publicId !== 'string' || !data.publicId)) throw new Error('public_id_unavailable');
+  } catch (error) {
+    if (!signal.aborted && user === auth.currentUser) {
+      const stage = !response ? 'network' : response.ok ? 'response' : 'http';
+      recordLog('error', 'Request failed', { endpoint, stage, status: response?.status ?? null });
+    }
+    throw error;
+  }
+  if (!orbitEnabled && endpoint === 'getAccountPublicId') {
+    const { publicId, restrictedUntil, accessRevision } = data;
+    return { publicId, restrictedUntil, accessRevision, hasExternalRenewal: !!data.subscriptionStore };
+  }
   return data;
 }

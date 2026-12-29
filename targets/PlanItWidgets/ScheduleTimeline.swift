@@ -40,11 +40,13 @@ struct WidgetSchedule: Decodable {
     let scheduleId, name, locale, anchor: String
     let labels: Labels
     let days: [[Lesson]]
+    let dateLessons: [String: [Lesson]]?
     let gradients: [LessonGradient]?
     let alternatives: [WidgetSchedule]?
     let cloudScope: String?
     let cloudVersion: Int?
     var is24Hour: Bool?
+    var autoSelectDay: Bool?
 
     var choices: [WidgetSchedule] { [self] + (alternatives ?? []) }
 
@@ -111,20 +113,22 @@ struct ScheduledClass {
     var gradient: WidgetSchedule.LessonGradient?
 
     var is24Hour = true
+    var calendar: Calendar = .current
     var isBreak = false
     var freeTimeStart: Date?
 
     var rowID: RowID { RowID(start: start, index: lesson.index, isBreak: isBreak) }
 
-    private func timeLabel(_ minutes: Int) -> String {
-        let hour = minutes / 60
-        if is24Hour { return String(format: "%02d:%02d", hour, minutes % 60) }
-        return String(format: "%d:%02d", hour % 12 == 0 ? 12 : hour % 12, minutes % 60)
+    private func timeLabel(_ date: Date) -> String {
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        if is24Hour { return String(format: "%02d:%02d", hour, minute) }
+        return String(format: "%d:%02d", hour % 12 == 0 ? 12 : hour % 12, minute)
             + (hour < 12 ? " AM" : " PM")
     }
 
-    var startLabel: String { timeLabel(lesson.start) }
-    var endLabel: String { timeLabel(lesson.end) }
+    var startLabel: String { timeLabel(start) }
+    var endLabel: String { timeLabel(end) }
     var timeRange: String { startLabel + "–" + endLabel }
 
     func isCurrent(at date: Date) -> Bool { start <= date && date < end }
@@ -177,7 +181,7 @@ struct AgendaDay {
                                           subject: title, location: "", color: next.lesson.color)
         var rows = classes
         rows.insert(ScheduledClass(lesson: pause, start: since, end: next.start, url: next.url,
-                                   gradient: next.gradient, is24Hour: next.is24Hour, isBreak: true), at: index)
+                                   gradient: next.gradient, is24Hour: next.is24Hour, calendar: next.calendar, isBreak: true), at: index)
         return rows
     }
 
@@ -196,6 +200,7 @@ final class ScheduleTimeline {
     let schedule: WidgetSchedule
     let calendar: Calendar
     private let anchor: Date
+    private let dateLessons: [Date: [WidgetSchedule.Lesson]]
     private let encodedScheduleID: String
     private var days: [Date: [ScheduledClass]] = [:]
 
@@ -203,11 +208,20 @@ final class ScheduleTimeline {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = Locale(identifier: schedule.locale)
-        let parts = schedule.anchor.split(separator: "-").compactMap { Int($0) }
-        guard !schedule.days.isEmpty, parts.count == 3,
-              let id = try? JSONEncoder().encode(schedule.scheduleId),
-              let anchor = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-        else { return nil }
+        func localDay(_ key: String) -> Date? {
+            let parts = key.split(separator: "-").compactMap { Int($0) }
+            guard parts.count == 3,
+                  let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+            else { return nil }
+            return calendar.startOfDay(for: date)
+        }
+        guard !schedule.days.isEmpty, let anchor = localDay(schedule.anchor),
+              let id = try? JSONEncoder().encode(schedule.scheduleId) else { return nil }
+        var overrides: [Date: [WidgetSchedule.Lesson]] = [:]
+        for (key, lessons) in schedule.dateLessons ?? [:] {
+            if let day = localDay(key) { overrides[day] = lessons }
+        }
+        dateLessons = overrides
         self.schedule = schedule
         self.calendar = calendar
         self.anchor = anchor
@@ -224,11 +238,15 @@ final class ScheduleTimeline {
         return "planit://widget/lesson?lessonViewIntent=" + value
     }
 
-    private func classes(on day: Date) -> [ScheduledClass] {
-        if let cached = days[day] { return cached }
+    private func recurringLessons(on day: Date) -> [WidgetSchedule.Lesson] {
         guard let offset = calendar.dateComponents([.day], from: anchor, to: day).day else { return [] }
         let count = schedule.days.count
-        let lessons = schedule.days[(offset % count + count) % count]
+        return schedule.days[(offset % count + count) % count]
+    }
+
+    private func classes(on day: Date) -> [ScheduledClass] {
+        if let cached = days[day] { return cached }
+        let lessons = dateLessons[day] ?? recurringLessons(on: day)
         guard !lessons.isEmpty else {
             days[day] = []
             return []
@@ -254,11 +272,42 @@ final class ScheduleTimeline {
             return ScheduledClass(lesson: lesson, start: start, end: end,
                                   url: prefix.flatMap { URL(string: $0 + String(lesson.index) + "%7D") },
                                   gradient: gradient,
-                                  is24Hour: schedule.is24Hour ?? true,
+                                  is24Hour: schedule.is24Hour ?? true, calendar: calendar,
                                   freeTimeStart: lesson.freeFrom.flatMap { time($0) })
         }
         days[day] = classes
         return classes
+    }
+
+    private func shiftedDay(_ offset: Int, from start: Date) -> Date? {
+        guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+        // A day that started at 01:00 must not shift the next day's lookup past midnight.
+        return calendar.startOfDay(for: date)
+    }
+
+    private func nextClassDay(after today: Date) -> Date? {
+        var next = dateLessons.compactMap { day, lessons in
+            day > today && !lessons.isEmpty ? day : nil
+        }.sorted().first { !classes(on: $0).isEmpty }
+        for offset in 1...schedule.days.count {
+            guard var day = shiftedDay(offset, from: today) else { continue }
+            if let next, day >= next { break }
+            guard !recurringLessons(on: day).isEmpty else { continue }
+            // Allow one retry per replacement and one for a class lost to a clock change.
+            for _ in 0...(dateLessons.count + 1) {
+                if dateLessons[day] == nil {
+                    if !classes(on: day).isEmpty {
+                        next = day
+                        break
+                    }
+                    guard let interval = calendar.dateInterval(of: .day, for: day), interval.duration < 86400 else { break }
+                }
+                guard let later = shiftedDay(schedule.days.count, from: day), later > day else { break }
+                if let next, later >= next { break }
+                day = later
+            }
+        }
+        return next
     }
 
     func agenda(at date: Date, showing selected: Date? = nil) -> AgendaDay {
@@ -272,17 +321,15 @@ final class ScheduleTimeline {
         }
 
         let todaysClasses = classes(on: today)
-        // Include overnight classes and the same weekday in the next cycle.
-        for offset in -1...schedule.days.count {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+        // A class that started yesterday may still be running after midnight.
+        for offset in -1...0 {
+            guard let day = shiftedDay(offset, from: today) else { continue }
             let items = classes(on: day)
             let remaining = items.filter { $0.end > date }
             guard let first = remaining.first else { continue }
             let phase: AgendaDay.Phase
             if first.isCurrent(at: date) {
                 phase = .current
-            } else if day > today {
-                phase = todaysClasses.isEmpty ? .overview : .finished
             } else if let end = items.lazy.map(\.end).filter({ $0 <= date }).max() {
                 phase = .intermission(since: end)
             } else if let start = first.freeTimeStart, start <= date {
@@ -291,6 +338,14 @@ final class ScheduleTimeline {
                 phase = .upcoming
             }
             return AgendaDay(day: day, phase: phase, classes: remaining, total: items.count)
+        }
+        let phase: AgendaDay.Phase = todaysClasses.isEmpty ? .overview : .finished
+        if schedule.autoSelectDay == false {
+            return AgendaDay(day: today, phase: phase, classes: todaysClasses, total: todaysClasses.count)
+        }
+        if let day = nextClassDay(after: today) {
+            let items = classes(on: day)
+            return AgendaDay(day: day, phase: phase, classes: items, total: items.count)
         }
         return AgendaDay(day: today, phase: .overview, classes: [], total: 0)
     }
@@ -317,7 +372,7 @@ final class ScheduleTimeline {
             changes.insert(resetAt)
         }
         for offset in -1...2 {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+            guard let day = shiftedDay(offset, from: today) else { continue }
             if day > date { changes.insert(day) }
             if offset == 2 { break }
             if offset > 0, changes.count >= limit, changes.allSatisfy({ $0 <= day }) { break }

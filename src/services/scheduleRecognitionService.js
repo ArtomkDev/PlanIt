@@ -1,4 +1,7 @@
-import { MAX_FILES, MAX_BYTES, RECOGNITION_CONSENT } from '../../functions/src/scheduleRecognition/contract.cjs';
+import { orbitEnabled } from '../config/storeEdition.cjs';
+import { editionQuota } from './aiQuota';
+import { runAiRequest } from './aiDiagnostics';
+import { MAX_FILES, MAX_BYTES, RECOGNITION_CONSENT, RECOGNITION_LIMITS } from '../../functions/src/scheduleRecognition/contract.cjs';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -136,7 +139,9 @@ function getInstallation() {
   return pendingInstallation;
 }
 
-async function submit(payload, guest, signal) {
+async function submit(payload, guest, signal, trace) {
+  trace.stage = 'verification';
+  trace.status = undefined;
   const user = auth.currentUser;
   if (!guest && !user) throw new Error('verification');
   const headers = { 'Content-Type': 'application/json' };
@@ -144,22 +149,28 @@ async function submit(payload, guest, signal) {
   try {
     const { getRecognitionToken } = require('./recognitionAppCheck');
     const [device, verification, token] = await Promise.all([
-      getInstallation(), getRecognitionToken(), !guest && user.getIdToken(),
+      getInstallation(), getRecognitionToken(signal), !guest && user.getIdToken(),
     ]);
     installation = device;
     headers['X-Firebase-AppCheck'] = verification;
     if (!guest) headers.Authorization = 'Bearer ' + token;
-  } catch {
+  } catch (error) {
+    if (error?.message === 'verification_timeout') trace.stage = 'app_check_timeout';
+    else if (error?.code?.startsWith?.('appCheck/')) trace.stage = 'app_check';
     throw new Error('verification');
   }
   if (signal.aborted || (!guest && user !== auth.currentUser)) throw new Error('verification');
+  trace.stage = 'network';
   const response = await fetch('https://europe-west1-' + app.options.projectId + '.cloudfunctions.net/recognizeSchedule', {
     method: 'POST', signal, headers, body: JSON.stringify({ installation, ...payload }),
   });
+  trace.status = response.status;
+  trace.stage = response.ok ? 'response' : 'http';
   if (!guest && user !== auth.currentUser) throw new Error('verification');
   if (response.status === 413) throw new Error('size');
   const data = await response.json();
   if (signal.aborted || (!guest && user !== auth.currentUser)) throw new Error('verification');
+  if (data.quota) data.quota = editionQuota(data.quota, RECOGNITION_LIMITS.free);
   if (!response.ok) {
     const code = response.status === 429 ? 'limit' : data.error;
     throw Object.assign(new Error(code), { quota: data.quota });
@@ -167,14 +178,22 @@ async function submit(payload, guest, signal) {
   return data;
 }
 
-export async function getRecognitionQuota(guest, signal, uid) {
+export function getRecognitionQuota(guest, signal, uid) {
+  return runAiRequest('recognition', 'quota', signal, trace => readQuota(guest, signal, uid, trace));
+}
+
+async function readQuota(guest, signal, uid, trace) {
   if (!guest && auth.currentUser?.uid !== uid) throw new Error('verification');
-  const { quota } = await submit({ action: 'quota' }, guest, signal);
+  const { quota } = await submit({ action: 'quota' }, guest, signal, trace);
   if (!quota) throw new Error('unavailable');
   return quota;
 }
 
-export async function recognizeSchedule(sources, { guest, adult, consent, signal, cache, retry = false, cacheOnly = false }) {
+export function recognizeSchedule(sources, options) {
+  return runAiRequest('recognition', 'scan', options.signal, trace => scan(sources, options, trace));
+}
+
+async function scan(sources, { guest, adult, consent, signal, cache, retry = false, cacheOnly = false }, trace) {
   if (!adult || (!consent && !cacheOnly)) throw new Error('consent');
   if (!sources.length || sources.length > MAX_PHOTOS) throw new Error('size');
   const actor = guest ? 'guest' : auth.currentUser?.uid;
@@ -192,8 +211,18 @@ export async function recognizeSchedule(sources, { guest, adult, consent, signal
   if (signal.aborted || (!guest && actor !== auth.currentUser?.uid)) throw new Error('verification');
   if (!retry && fingerprint && cache.has(fingerprint)) return { ...cache.get(fingerprint), reused: true };
   if (cacheOnly) throw new Error('cache_miss');
+  if (!orbitEnabled && !guest) {
+    const quota = await readQuota(false, signal, actor, trace);
+    trace.stage = 'quota';
+    if (quota.used >= quota.limit || quota.device?.used >= quota.device?.limit) {
+      throw Object.assign(new Error('limit'), { quota });
+    }
+  }
   const requestId = Crypto.randomUUID();
-  const { draft, quota } = await submit({ action: 'recognize', consent: RECOGNITION_CONSENT, adult, requestId, files }, guest, signal);
+  const { draft, quota } = await submit({ action: 'recognize', consent: RECOGNITION_CONSENT, adult, requestId, files }, guest, signal, trace);
+  if (!Array.isArray(draft?.slots) || !Array.isArray(draft?.lessons)) {
+    throw Object.assign(new Error('unavailable'), { quota });
+  }
   if (!signal.aborted && fingerprint) {
     cache.set(fingerprint, { draft, requestId });
     if (cache.size > 3) cache.delete(cache.keys().next().value);
@@ -201,4 +230,5 @@ export async function recognizeSchedule(sources, { guest, adult, consent, signal
   return { draft, requestId, quota };
 }
 
-export const reportRecognition = (requestId, guest, signal) => submit({ action: 'report', requestId }, guest, signal);
+export const reportRecognition = (requestId, guest, signal) => runAiRequest('recognition', 'report', signal, trace =>
+  submit({ action: 'report', requestId }, guest, signal, trace));

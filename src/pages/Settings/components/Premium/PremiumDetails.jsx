@@ -104,12 +104,14 @@ export function PremiumDemo({ lang, colors }) {
   </SettingsGroup>;
 }
 
-export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation, onLimits }) {
+export function PremiumUsage({ uid, library, lang, isPremium, quotaRevision, colors, navigation, onLimits }) {
   const focused = useIsFocused();
   const { isOnline } = useScheduleSync();
-  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused, uid, guest: false, isPremium, isOnline });
+  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled && focused, uid, guest: false, isPremium, isOnline, quotaRevision });
   const clock = useTimeFormat();
-  const { quota, error: quotaError } = useAiQuota(assistantQuota, { owner: uid, isPremium, enabled: taskAssistantEnabled && focused, isOnline });
+  const { quota, error: quotaError } = useAiQuota(assistantQuota, {
+    owner: uid, isPremium, enabled: taskAssistantEnabled && focused, isOnline, quotaRevision,
+  });
   const copy = key => t('premium.' + key, lang);
   useEffect(() => {
     if (!taskAssistantEnabled || !focused) return;
@@ -121,9 +123,12 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
   const storage = formatFileSize(used, lang, true) + ' / ' + formatFileSize(limit, lang);
   const quotaMeter = (label, usage, warning, initialHint) => {
     if (!usage) return <Meter loading label={label} colors={colors} />;
-    const { used, limit, resetAt } = usage;
+    const { used, limit, resetAt, bonusUntil } = usage;
+    if (limit === null) return <SettingsRow themeColors={colors} showCaret={false}
+      label={label} desc={t('recognition.unlimited_usage', lang, usage)} />;
     return <Meter label={label} colors={colors} used={used} limit={limit} value={used + ' / ' + limit}
-      hint={resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(resetAt, getLocale(lang)) }) : initialHint}
+      hint={bonusUntil ? t('recognition.bonus_until', lang, { time: clock.dateTime(bonusUntil, getLocale(lang)) })
+        : resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(resetAt, getLocale(lang)) }) : initialHint}
       warning={used >= limit && warning} />;
   };
   const recognitionUsage = () => {
@@ -141,11 +146,12 @@ export function PremiumUsage({ uid, library, lang, isPremium, colors, navigation
     <Meter label={copy('cloud')} colors={colors} value={storage} used={used} limit={limit}
       warning={used >= limit ? copy('storage_full') : used >= limit * 0.8 && copy('storage_warning')} />
     {taskAssistantEnabled && (!isOnline || quotaError) ? <SettingsRow label={t('task_assistant.title', lang)}
-      desc={t(!isOnline ? 'connectivity.offline' : quotaError === 'app_check' ? 'task_assistant.app_check' : 'premium.quota_error', lang)}
+      desc={t(!isOnline ? 'connectivity.offline' : ['app_check', 'paused'].includes(quotaError)
+        ? 'task_assistant.' + quotaError : 'premium.quota_error', lang)}
       themeColors={colors} onPress={() => navigation.getParent().navigate('AssistantTab')} />
       : taskAssistantEnabled && quotaMeter(t('task_assistant.title', lang), quota,
         copy(isPremium || (quota?.limits && quota.limits.premium <= quota.limits.free) ? 'quota_exhausted' : 'quota_upgrade'),
-        quota && t('task_assistant.daily', lang, { count: quota.limit }))}
+        quota?.limit && t('task_assistant.daily', lang, { count: quota.limit }))}
     {cloudRecognitionEnabled && recognitionUsage()}
   </SettingsGroup>;
 }

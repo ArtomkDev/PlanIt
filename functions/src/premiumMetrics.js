@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { premiumSandboxEnabled, publicIdPattern } from './accountAccess.js';
+import { publishedAvatarPreviews } from './accountAvatars.js';
 import { DEFAULT_DAILY_MICROS } from './scheduleRecognition/usage.js';
 import contract from './taskAssistantContract.cjs';
 
@@ -11,8 +12,9 @@ const memberFields = {
   lifetime: 'manualPremiumUntil', dev: 'devSubscriptionUntil',
 };
 export const memberSources = Object.keys(memberFields);
+const activeSources = () => memberSources.filter(source => source !== 'dev' || premiumSandboxEnabled());
 
-function memberTerms(account, sources, now) {
+export function memberTerms(account, now, sources = activeSources()) {
   const { entitlements, accessHistory = [] } = account;
   const terms = [];
   for (const source of sources) {
@@ -31,10 +33,17 @@ function memberTerms(account, sources, now) {
 }
 
 // Page through single-field indexes. An account appears under its first active source only.
-export async function premiumMembers(db, cursor, now = Date.now()) {
-  const sources = memberSources.filter(source => source !== 'dev' || premiumSandboxEnabled());
+export async function premiumMembers(db, cursor, now = Date.now(), bucket) {
+  const sources = activeSources();
   const accounts = db.collection('_internalAccounts');
-  const items = [];
+  const members = [];
+  const finish = async next => {
+    const previews = await publishedAvatarPreviews(db, members.map(member => member.uid), bucket);
+    const items = members.map(({ publicId, terms }, i) => ({
+      publicId, terms, ...(previews[i] && { avatarPreview: previews[i] }),
+    }));
+    return { items, next, checkedAt: now };
+  };
   let scanned = 0;
   const start = cursor ? sources.indexOf(cursor.source) : 0;
   if (start < 0) throw new Error('member_cursor_expired');
@@ -56,21 +65,21 @@ export async function premiumMembers(db, cursor, now = Date.now()) {
       for (const [index, doc] of page.docs.entries()) {
         const account = doc.data();
         if (deleted[index].exists || !publicIdPattern.test(account.publicId)) continue;
-        const terms = memberTerms(account, sources, now);
+        const terms = memberTerms(account, now, sources);
         // Bound reads even when most of this index overlaps an earlier one.
         scanned++;
         if (terms[0]?.source !== source && scanned <= 3 * MEMBERS_PER_PAGE) continue;
         const { publicId } = account;
-        if (items.length === MEMBERS_PER_PAGE || scanned > 3 * MEMBERS_PER_PAGE) {
-          return { items, next: { source, publicId }, checkedAt: now };
+        if (members.length === MEMBERS_PER_PAGE || scanned > 3 * MEMBERS_PER_PAGE) {
+          return finish({ source, publicId });
         }
-        items.push({ publicId, terms });
+        members.push({ uid: doc.id, publicId, terms });
       }
       if (page.size < size) break;
       query = query.startAfter(page.docs.at(-1));
     }
   }
-  return { items, next: null, checkedAt: now };
+  return finish(null);
 }
 
 const dateKey = now => new Date(now).toISOString().slice(0, 10);

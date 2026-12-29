@@ -61,7 +61,7 @@ function classChannels(before, after) {
     const right = next[i] || {};
     if (changed(left, right, ['id', 'name'])) return channels;
     if (changed(left, right, ['reminder'])) add('lessons');
-    if (changed(left, right, ['color', 'typeColor', 'colorGradient', 'gradient', 'icon'])) add('widget', 'live');
+    if (changed(left, right, ['color', 'typeColor', 'colorGradient', 'gradient', 'icon', 'picture', 'pattern'])) add('widget', 'live');
     if (changed(left, right, ['room', 'building', 'cabinet'])) add('widget', 'lessons', 'live');
     if (changed(left, right, ['teacher', 'teachers', 'type'])) add('widget');
   }

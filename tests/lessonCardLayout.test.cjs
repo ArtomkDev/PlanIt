@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -341,6 +342,19 @@ test('the countdown fills up with the part of the class that has passed', async 
   tickNow = new Date(2026, 11, 25, 8, 0).getTime();
   const later = await mountCard(t, { targetDate });
   assert.equal(later.tree.root.findAllByProps({ testID: 'lesson-elapsed' }).length, 0);
+});
+
+test('the card uses elapsed minutes across a gap and does not start twice when the clock goes back', async t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  t.after(() => { tickNow = null; });
+  tickNow = Date.parse('2026-03-29T04:00:00+03:00');
+  const card = await mountCard(t, { targetDate: new Date(2026, 2, 29),
+    lesson: { ...lesson, timeInfo: { start: '02:45', end: '04:15' } } });
+  assert.equal(flatten(card.tree.root.findByProps({ testID: 'lesson-elapsed' }).props.style).width, '50%');
+  tickNow = Date.parse('2026-10-25T03:25:00+02:00');
+  const over = await mountCard(t, { targetDate: new Date(2026, 9, 25),
+    lesson: { ...lesson, timeInfo: { start: '03:15', end: '03:45' } } });
+  assert.equal(over.tree.root.findAllByProps({ testID: 'lesson-elapsed' }).length, 0);
 });
 
 test('the countdown of a week card takes only its own width, so the class type stays readable', async t => {

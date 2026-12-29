@@ -1,4 +1,5 @@
 import { t } from "../utils/i18n";
+import { getOccurrenceDisplayTimes } from "../utils/scheduleTime";
 import { formatDurationLabel, formatLessonLocation } from "../utils/scheduleDisplay";
 import { createWidgetLessonUrl } from "../widgets/widgetLinking";
 
@@ -9,7 +10,8 @@ const safeIdentifierPart = (value) => (
 );
 
 // The cloud occurrence uses the phone’s calendar date, but the identifier needs the UTC instant.
-export function lessonReminderContent(scheduleId, occurrence, reminder, clock, lang, startAt = occurrence.startAt) {
+export function lessonReminderContent(scheduleId, occurrence, reminder, clock, lang, startAt = occurrence.startAt, deviceClock) {
+  const times = getOccurrenceDisplayTimes(occurrence, deviceClock);
   const subject = occurrence.subject?.name || t("common.class", lang);
   const title = reminder.minutesBefore > 0
     ? t("schedule.reminders.notification_title", lang, {
@@ -23,7 +25,7 @@ export function lessonReminderContent(scheduleId, occurrence, reminder, clock, l
     lang,
   );
   const body = [
-    clock.range(occurrence.timeInfo.start, occurrence.timeInfo.end, "–"),
+    clock.range(times.start, times.end, "–"),
     location,
   ].filter(Boolean).join(" · ");
   const identifier = [
@@ -46,8 +48,8 @@ export function lessonReminderContent(scheduleId, occurrence, reminder, clock, l
       weekKey: occurrence.weekKey,
       startAt: startAt.toISOString(),
       subject,
-      start: occurrence.timeInfo.start,
-      end: occurrence.timeInfo.end || null,
+      start: times.start,
+      end: times.end || null,
       location,
       url: createWidgetLessonUrl({
         targetDateStr: occurrence.startAt.toISOString(),

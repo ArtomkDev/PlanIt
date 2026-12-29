@@ -13,25 +13,87 @@ export const hasValidRecognitionWeeks = (row, repeat) => row.weeks.length > 0
   && row.weeks.every(week => Number.isInteger(week) && week >= 1 && week <= repeat);
 const inGroup = (row, group) => !row.group || row.group === group;
 
-function inferSlotStarts(lessons) {
+function inferRecognitionSlots(lessons) {
+  const byStart = new Map();
   const days = new Map();
-  for (const { start, end, day } of lessons) {
-    if (!start || end) return [];
-    if (!days.has(start)) days.set(start, new Set());
-    if (day) days.get(start).add(day);
+  for (const { start, end, day, weeks, group } of lessons) {
+    if (!day || parseTimeToMinutes(start) === null || (end && timeIssue({ start, end }))) continue;
+    if (!byStart.has(start)) byStart.set(start, { ends: new Set(), weekdays: new Set() });
+    const period = byStart.get(start);
+    period.weekdays.add(day);
+    if (end) period.ends.add(end);
+    for (const week of weeks) {
+      const key = day + '-' + week + '-' + (group || '');
+      if (!days.has(key)) days.set(key, new Set());
+      days.get(key).add(start);
+    }
   }
-  // A single shared start can occur by chance in a schedule with individual times.
-  const repeated = [...days.values()].filter(weekdays => weekdays.size > 1);
-  return repeated.length >= 2 && days.size <= MAX_LESSON_SLOTS ? [...days.keys()].sort() : [];
+  // Combine starts seen together, or repeated across weekdays. An isolated appointment
+  // shouldn't shorten the possible class length on another day.
+  const sequences = [...days.values()].filter(starts => starts.size > 1);
+  const repeated = [...byStart.keys()].filter(start => byStart.get(start).weekdays.size > 1);
+  if (repeated.length > 1) sequences.push(new Set(repeated));
+  const starts = new Set(sequences.flatMap(sequence => [...sequence]));
+  if (starts.size > MAX_LESSON_SLOTS) return [];
+  const slots = [];
+  for (const start of [...starts].sort()) {
+    const { ends } = byStart.get(start);
+    if (ends.size > 1) continue;
+    const previous = slots.at(-1);
+    if (previous?.end) {
+      const gap = parseTimeToMinutes(start) - parseTimeToMinutes(previous.end);
+      if (gap < 0 || gap > 600) continue;
+    } else if (previous && !sequences.some(sequence => sequence.has(previous.start) && sequence.has(start))) {
+      continue;
+    }
+    slots.push({ number: slots.length + 1, start, end: [...ends][0] || null });
+  }
+  return slots.length > 1 ? slots : [];
+}
+
+function sharedRecognitionSlots(lessons, groups) {
+  if (groups.length < 2) return inferRecognitionSlots(lessons);
+  const forGroup = group => inferRecognitionSlots(lessons.filter(row => inGroup(row, group)));
+  const slots = forGroup(groups[0]);
+  if (!slots.length) return [];
+  for (const group of groups.slice(1)) {
+    const other = forGroup(group);
+    if (other.length !== slots.length || other.some((slot, index) =>
+      slot.start !== slots[index].start || slot.end !== slots[index].end)) return [];
+  }
+  return slots;
+}
+
+function numberedSlots(result, count) {
+  return Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    const printed = result.slots.find(item => item.number === number);
+    const rows = result.lessons.filter(row => row.slot === number);
+    const starts = new Set(rows.map(row => row.start).filter(Boolean));
+    const start = printed?.start ?? (starts.size === 1 ? [...starts][0] : null);
+    const ends = new Set(result.lessons.filter(row => row.slot === number
+      ? !row.start || row.start === start : !row.slot && start && row.start === start).map(row => row.end).filter(Boolean));
+    const end = printed?.end ?? (ends.size === 1 ? [...ends][0] : null);
+    return { number, start, end };
+  });
+}
+
+function matchRecognitionSlot(row, slots) {
+  const slot = row.slot ? slots[row.slot - 1] : row.start && slots.find(item => item.start === row.start);
+  if (!slot || (row.start && row.start !== slot.start) || (row.end && row.end !== slot.end)) return row;
+  return { ...row, slot: slot.number, start: null, end: null };
 }
 
 export function createRecognitionDraft(result, defaultName) {
   const count = Math.max(0, ...result.slots.map(item => item.number), ...result.lessons.map(item => item.slot || 0));
   if (count > MAX_LESSON_SLOTS) throw new Error('invalid');
-  const starts = count ? [] : inferSlotStarts(result.lessons);
   const groups = recognitionGroups(result);
   const anchor = parseScheduleCycleStart(result.firstMonday);
   const repeat = result.repeat ?? Math.max(1, ...result.lessons.flatMap(row => row.weeks));
+  const lessons = result.lessons.map(row => ({
+    ...row, weeks: repeat === 1 && !row.weeks.length ? [1] : [...new Set(row.weeks)], key: generateId(),
+  }));
+  const slots = count ? numberedSlots(result, count) : sharedRecognitionSlots(lessons, groups);
   return {
     name: result.name?.trim() || defaultName, repeat,
     starting_week: anchor?.getDay() === 1 ? formatLocalDateKey(anchor) : null,
@@ -42,13 +104,7 @@ export function createRecognitionDraft(result, defaultName) {
     partial: result.status === 'partial', confirmCycle: repeat > 1 && !result.repeat,
     styleSeed: Math.floor(Math.random() * 0x100000000),
     group: groups.length === 1 ? groups[0] : null,
-    slots: Array.from({ length: count || starts.length }, (_, index) =>
-      result.slots.find(item => item.number === index + 1) || { number: index + 1, start: starts[index] || null, end: null }),
-    lessons: result.lessons.map(row => ({
-      ...row,
-      ...(starts.length > 0 && { slot: starts.indexOf(row.start) + 1, start: null, end: null }),
-      weeks: repeat === 1 && !row.weeks.length ? [1] : [...new Set(row.weeks)], key: generateId(),
-    })),
+    slots, lessons: lessons.map(row => matchRecognitionSlot(row, slots)),
   };
 }
 
@@ -199,7 +255,15 @@ export function inspectRecognition(draft) {
     entries.push({ row, range });
   }
   const needsDuration = draft.slots.some(lacksEnd) || rows.some(lacksEnd);
-  return { issues, entries, rows, slots, needsDuration };
+  const classCount = rows.reduce((sum, row) => sum + Math.max(1, row.weeks.length), 0);
+  const countMismatch = !!draft.printedClassCount && draft.printedClassCount !== classCount
+    && !issues.has('repeat') && rows.every(row => hasValidRecognitionWeeks(row, repeat));
+  return { issues, entries, rows, slots, needsDuration, classCount, countMismatch };
+}
+
+export function canPreviewRecognition(draft) {
+  const { issues, countMismatch } = inspectRecognition(draft);
+  return !issues.size && !countMismatch && !draft.unmatchedLinks && !missingRecognitionCells(draft).length;
 }
 
 export function groupRecognizedSubjects(rows, slots, issues) {
@@ -227,15 +291,19 @@ export function groupRecognizedSubjects(rows, slots, issues) {
   return [...subjects.values()];
 }
 
+export function recognitionSlotTiming(periods) {
+  const slotDurations = periods.map(item => item.endMinutes - item.startMinutes);
+  const breaks = periods.slice(1).map((item, index) => item.startMinutes - periods[index].endMinutes);
+  return { start_time: periods[0].start, duration: slotDurations[0], breaks, slotDurations };
+}
+
 export function buildRecognizedSchedule(draft) {
   const { issues, entries, slots, rows } = inspectRecognition(draft);
   if (issues.size) throw new Error('incomplete');
   entries.sort((a, b) => a.range.startMinutes - b.range.startMinutes);
   const periods = slots.length ? slots : [entries[0].range];
-  const slotDurations = periods.map(item => item.endMinutes - item.startMinutes);
-  const breaks = periods.slice(1).map((item, index) => item.startMinutes - periods[index].endMinutes);
-  const start = periods[0].start;
-  if (buildScheduleSlots(start, slotDurations[0], breaks, slotDurations).length !== periods.length) {
+  const timing = recognitionSlotTiming(periods);
+  if (buildScheduleSlots(timing.start_time, timing.duration, timing.breaks, timing.slotDurations).length !== periods.length) {
     throw new Error('slot_time');
   }
   const styles = recognizedSubjectStyles(draft, rows);
@@ -274,7 +342,7 @@ export function buildRecognizedSchedule(draft) {
   }
   const imported = sanitizeImportedSchedule({
     name: draft.name, repeat, starting_week: draft.starting_week || mondayForCycleWeek(1),
-    start_time: start, duration: slotDurations[0], breaks, slotDurations,
+    ...timing,
     schedule, gradients, links: [...links.values()], subjects: [...subjects.values()], teachers: [...teachers.values()],
   });
   // Import cleanup may truncate an oversized day. Never accept a partial copy silently.

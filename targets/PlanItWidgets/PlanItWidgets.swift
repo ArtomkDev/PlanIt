@@ -12,6 +12,31 @@ struct PlanItWidgets: WidgetBundle {
     }
 }
 
+struct WidgetSurface: View {
+    @Environment(\.colorScheme) private var scheme
+    let style: String?
+
+    private var colors: [Color] {
+        switch style {
+        case "ocean":
+            return scheme == .dark
+                ? [Color(red: 0.03, green: 0.23, blue: 0.30), Color(red: 0.02, green: 0.08, blue: 0.18)]
+                : [Color(red: 0.75, green: 0.95, blue: 0.97), Color(red: 0.93, green: 0.97, blue: 1)]
+        case "plum":
+            return scheme == .dark
+                ? [Color(red: 0.32, green: 0.14, blue: 0.27), Color(red: 0.14, green: 0.10, blue: 0.19)]
+                : [Color(red: 1, green: 0.85, blue: 0.93), Color(red: 0.97, green: 0.94, blue: 1)]
+        default:
+            // iOS lightens dark widgets with the same gradient as dark icons, so only pure black matches them.
+            return [scheme == .dark ? .black : .white]
+        }
+    }
+
+    var body: some View {
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
 struct AgendaWidget: Widget {
     private let kind = "PlanItAgenda"
 
@@ -305,7 +330,7 @@ private struct AgendaView: View {
                 .font(.headline).tracking(-0.3)
                 .lineLimit(3).minimumScaleFactor(0.76)
                 .padding(.leading, live ? 0 : 11)
-                .overlay(alignment: .leading) { if !live { stripe(item) } }
+                .overlay(alignment: .leading) { if !live { rowMarker(item) } }
                 .layoutPriority(2)
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
@@ -404,7 +429,7 @@ private struct AgendaView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(.leading, live ? 0 : 13)
-            .overlay(alignment: .leading) { if !live { stripe(item, compact: singleLine) } }
+            .overlay(alignment: .leading) { if !live { rowMarker(item, compact: singleLine) } }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
                 if singleLine {
@@ -427,11 +452,21 @@ private struct AgendaView: View {
         }
     }
 
-    private func stripe(_ item: ScheduledClass, compact: Bool = false) -> some View {
-        LinearGradient(gradient: item.stripeGradient, startPoint: .top, endPoint: .bottom)
-            .frame(width: 4, height: compact ? 18 : min(twoLineStripeHeight, 44))
-            .clipShape(Capsule())
-            .widgetAccentable().accessibilityHidden(true)
+    private func rowMarker(_ item: ScheduledClass, compact: Bool = false) -> some View {
+        Group {
+            if item.isBreak {
+                VStack(spacing: 5) {
+                    Circle().frame(width: 6, height: 6)
+                    Circle().frame(width: 6, height: 6)
+                }
+                .foregroundStyle(.secondary)
+            } else {
+                LinearGradient(gradient: item.stripeGradient, startPoint: .top, endPoint: .bottom)
+                    .frame(width: 4, height: compact ? 18 : min(twoLineStripeHeight, 44))
+                    .clipShape(Capsule())
+            }
+        }
+        .widgetAccentable().accessibilityHidden(true)
     }
 
     @ViewBuilder

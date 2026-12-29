@@ -42,18 +42,21 @@ const createNowTickStore = (initialTime) => {
   const listeners = new Map();
 
   const getDesiredIntervalMs = () => {
-    for (const precision of listeners.values()) {
+    let desired = 0;
+    for (const { day, precision } of listeners.values()) {
+      if (day !== activeDay) continue;
       if (precision < MINUTE_MS) return 1000;
+      desired = MINUTE_MS;
     }
-    return MINUTE_MS;
+    return desired;
   };
 
   const clearTimers = () => {
-    if (alignTimeoutId) {
+    if (alignTimeoutId !== null) {
       clearTimeout(alignTimeoutId);
       alignTimeoutId = null;
     }
-    if (intervalId) {
+    if (intervalId !== null) {
       clearInterval(intervalId);
       intervalId = null;
     }
@@ -61,30 +64,31 @@ const createNowTickStore = (initialTime) => {
   };
 
   const notify = () => {
+    const previous = nowMs;
     nowMs = Date.now();
-    listeners.forEach((_, listener) => listener());
+    listeners.forEach(({ day, precision }, listener) => {
+      if (day === activeDay && Math.floor(previous / precision) !== Math.floor(nowMs / precision)) listener();
+    });
   };
 
   const syncTimer = () => {
-    if (!running) {
-      clearTimers();
-      return;
-    }
-    const desired = getDesiredIntervalMs();
-    if (currentIntervalMs === desired && (intervalId || alignTimeoutId)) return;
+    const desired = running ? getDesiredIntervalMs() : 0;
+    if (currentIntervalMs === desired) return;
     clearTimers();
+    if (!desired) return;
     currentIntervalMs = desired;
-    if (desired < MINUTE_MS) {
+    notify();
+    const delayToBoundary = desired - (nowMs % desired);
+    if (delayToBoundary === desired) {
       intervalId = setInterval(notify, desired);
       return;
     }
-    const delayToBoundary = MINUTE_MS - (Date.now() % MINUTE_MS);
     alignTimeoutId = setTimeout(() => {
       alignTimeoutId = null;
-      if (!running || currentIntervalMs !== MINUTE_MS) return;
+      if (!running || currentIntervalMs !== desired) return;
+      intervalId = setInterval(notify, desired);
       notify();
-      intervalId = setInterval(notify, MINUTE_MS);
-    }, Math.max(delayToBoundary, 50));
+    }, delayToBoundary);
   };
 
   return {
@@ -94,25 +98,27 @@ const createNowTickStore = (initialTime) => {
     // days re-renders only the consumers whose timer turns on or off.
     setActiveDay: (day) => {
       if (day === activeDay) return;
+      const previous = activeDay;
       activeDay = day;
-      listeners.forEach((_, listener) => listener());
-    },
-    subscribe: (listener, precisionMs = 1000) => {
-      listeners.set(listener, precisionMs);
       if (running) {
-        const desired = getDesiredIntervalMs();
-        if (desired < currentIntervalMs) nowMs = Date.now();
+        nowMs = Date.now();
         syncTimer();
       }
+      listeners.forEach((entry, listener) => {
+        if (entry.day === previous || entry.day === day) listener();
+      });
+    },
+    subscribe: (listener, day, precision) => {
+      listeners.set(listener, { day, precision });
+      if (day === activeDay) syncTimer();
       return () => {
         listeners.delete(listener);
-        if (running) syncTimer();
+        if (day === activeDay) syncTimer();
       };
     },
     start: () => {
       if (running) return;
       running = true;
-      notify();
       syncTimer();
     },
     stop: () => {
@@ -162,8 +168,8 @@ export function useNowTick(targetDate, enabled = true, precisionMs = 1000) {
 
   const subscribe = useMemo(() => {
     if (!shouldSubscribe) return () => () => {};
-    return (listener) => store.subscribe(listener, precisionMs);
-  }, [shouldSubscribe, store, precisionMs]);
+    return (listener) => store.subscribe(listener, targetDay, precisionMs);
+  }, [shouldSubscribe, store, targetDay, precisionMs]);
 
   // The provider only activates a day that is timer-relevant, so matching it is enough.
   const getSnapshot = useMemo(() => {

@@ -50,6 +50,7 @@ function mountAuth(t, { onGuestLogin = () => {}, sendReset = async () => {}, sig
   const state = { guestEntries: 0, signIns: [], recorded: [], announcements: [], lang, layoutAnimations: 0 };
   const auth = { currentUser: null };
   const Component = load('src/auth/AuthScreen.jsx', {
+    '../utils/appLog': require('../src/utils/appLog.js'),
     'react-native': {
       View: 'View', Text: 'Text', TouchableOpacity: 'Touchable', ScrollView: 'Scroll',
       StyleSheet: { create: value => value, absoluteFill: {}, hairlineWidth: 1 }, Platform: { OS: os, select: options => options[os] ?? options.default },
@@ -351,6 +352,9 @@ test('a failed sign-in is reported in the theme danger colors', async t => {
   assert.equal(flat(alert.props.style).backgroundColor, colors.dangerSoft);
   const message = alert.findByType('Text');
   assert.equal(message.props.children, 'auth.errors.wrong_credentials');
+  const logged = require('../src/utils/appLog.js').getLogEntries().at(-1);
+  assert.equal(logged.level, 'error');
+  assert.equal(logged.message, 'Auth sign-in failed {code: auth/invalid-credential}');
   assert.equal(flat(message.props.style).color, colors.dangerColor);
 });
 

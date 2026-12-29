@@ -248,6 +248,13 @@ export const getSharedScheduleErrorKey = (error) => {
 };
 
 const liveShares = userId => collection(db, 'users', userId, 'liveShares');
+export function watchPublishedScheduleIds(userId, onChange, onError) {
+  return onSnapshot(liveShares(userId), { includeMetadataChanges: true }, snapshot => {
+    if (snapshot.metadata.fromCache) return;
+    onChange(new Set(snapshot.docs.filter(item => isLiveCode(item.data().code)).map(item => item.id)));
+  }, onError);
+}
+
 const liveShareItem = (snapshot, ownerId) => ({
   ...snapshot.data(), id: snapshot.data().code, scheduleId: snapshot.id, ownerId, live: true, isActive: true,
 });

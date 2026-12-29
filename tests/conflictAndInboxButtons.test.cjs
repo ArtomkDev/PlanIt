@@ -23,7 +23,7 @@ function load(relative, mocks = {}) {
     if (name.endsWith('/ui/AppButton')) return 'AppButton';
     if (name.endsWith('/ui/IconButton')) return 'IconButton';
     if (name.endsWith('/ui/AccountAvatar')) return { __esModule: true, default: 'AccountAvatar' };
-    if (!name.startsWith('.')) return original(name);
+    if (!name.startsWith('.') || name.endsWith('.json')) return original(name);
     const target = path.resolve(path.dirname(filename), name);
     const resolved = [target, target + '.js', target + '.jsx'].find(file => fs.existsSync(file) && fs.statSync(file).isFile());
     return load(path.relative(root, resolved), mocks);
@@ -189,13 +189,16 @@ test('deletion choices explicitly identify the copy that will also be deleted', 
 });
 
 async function mountInbox(t, { platform = 'android', compact = false, unread = true, loading = false, markAll = async () => {}, notifications } = {}) {
-  const calls = { markAll: [], read: [], navigate: [], dates: [], closed: 0 };
+  const calls = { markAll: [], read: [], navigate: [], dates: [], links: [], images: [], closed: 0 };
+  let lang = 'uk';
   const items = notifications || [{
     id: 'n1', source: 'account', type: 'account_login', readAt: unread ? null : 1,
     deviceName: 'Laptop', platform: 'Web', ipAddress: '1.2.3.4', createdAt: Date.now(),
   }];
   const Component = load('src/pages/Schedule/components/NotificationInboxPanel.jsx', {
-    'react-native': { ...reactNative, Platform: { OS: platform }, Animated: { SectionList }, Pressable: 'Pressable' },
+    'react-native': { ...reactNative, Platform: { OS: platform }, Animated: { SectionList }, Pressable: 'Pressable',
+      Image: 'Image', Linking: { openURL: async url => { calls.links.push(url); } } },
+    '../services/announcementService': { loadAnnouncementImage: async id => { calls.images.push(id); return '/9j/AAAA'; } },
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' } },
     ...(platform === 'ios' && { '../../../hooks/useScrollEdgeBlur': () => ({ top: 1, bottom: 1 }) }),
     '../../../components/ui/BlymPose': 'BlymPose',
@@ -203,9 +206,10 @@ async function mountInbox(t, { platform = 'android', compact = false, unread = t
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 20, bottom: 0, left: 0, right: 0 }) },
     '@react-navigation/native': { useNavigation: () => ({ navigate: (...args) => calls.navigate.push(args) }) },
     '../../../context/NotificationDrawerContext': { useNotificationDrawer: () => ({ drawerContentInset: 10 }) },
-    '../../../context/ScheduleDateContext': { useScheduleDate: () => ({ requestDate: date => calls.dates.push(date) }) },
+    '../../../context/ScheduleDateContext': { useScheduleDate: () => ({ requestDate: (...args) => calls.dates.push(args) }) },
     '../../../context/ScheduleProvider': {
-      useScheduleData: () => ({ global: { theme: ['light', 'blue'] }, lang: 'uk', schedules: [{ id: 'other' }] }),
+      useScheduleData: () => ({ global: { theme: ['light', 'blue'], currentScheduleId: 'current' }, lang,
+        schedules: [{ id: 'current' }, { id: 'other' }, { id: 's1' }] }),
       useScheduleActions: () => ({ setGlobalDraft: update => { calls.selected = update({}).currentScheduleId; } }),
     },
     '../../../services/notificationService': {
@@ -226,7 +230,6 @@ async function mountInbox(t, { platform = 'android', compact = false, unread = t
     '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../utils/i18n': { t: key => key, getLocale: () => 'uk' },
     '../../../utils/haptics': { triggerHaptic() {} },
-    '../../../utils/taskLessonLinking': { getLocalISODate: date => date.toISOString().slice(0, 10) },
   }).default;
   let tree;
   const render = props => React.createElement(Component, { compact, onClose: () => { calls.closed += 1; }, ...props });
@@ -234,8 +237,67 @@ async function mountInbox(t, { platform = 'android', compact = false, unread = t
   t.after(async () => act(async () => tree.unmount()));
   const title = () => tree.root.findAll(node => node.type === 'Text' && node.props.children === 'settings.menu.notifications.title')[0];
   const topBar = () => title().parent.parent;
-  return { tree, calls, title, topBar, update: props => act(async () => tree.update(render(props))) };
+  const update = props => act(async () => tree.update(render(props)));
+  return { tree, calls, title, topBar, update, setLanguage: next => { lang = next; return update(); } };
 }
+
+test('a published announcement follows the UI language even after reading, without reopening a link or reloading the image', async t => {
+  const item = { source: 'system', id: 'announcement', createdAt: Date.now(), link: 'website', hasImage: true, translations: {
+    uk: { title: 'Оновлення розкладу', body: 'Почнемо вранці.', alt: 'Календар' },
+    en: { title: 'Schedule update', body: 'Starting in the morning.', alt: 'Calendar' },
+  } };
+  const { tree, calls, setLanguage, update } = await mountInbox(t, { compact: true, notifications: [item] });
+  const card = () => tree.root.findByType('Touchable');
+  const tabs = id => act(async () => tree.root.findByType('Tabs').props.onTabPress(id));
+  assert.equal(tree.root.findByType('SectionList').props.sections[0].key, 'system');
+  assert.match(card().props.accessibilityLabel, /Оновлення розкладу/);
+  assert.deepEqual(calls.images, []);
+  await tabs('unread');
+  await act(async () => card().props.onPress());
+  assert.deepEqual(calls.read, [item.id]);
+  assert.deepEqual(calls.images, [item.id]);
+  assert.deepEqual(calls.links, []);
+  assert.equal(tree.root.findByType('Image').props.accessibilityLabel, 'Календар');
+  item.readAt = Date.now();
+  await setLanguage('en');
+  assert.equal(card().props.accessibilityState.expanded, true);
+  assert.match(card().props.accessibilityLabel, /Schedule update\. Starting in the morning/);
+  assert.equal(tree.root.findByType('Image').props.accessibilityLabel, 'Calendar');
+  assert.deepEqual(calls.images, [item.id]);
+  await act(async () => tree.root.findByType('AppButton').props.onPress());
+  assert.deepEqual(calls.links, ['https://planitflow.com/en']);
+  await act(async () => card().props.onPress());
+  await update();
+  assert.equal(tree.root.findAllByType('Touchable').length, 0);
+  await tabs('classes');
+  assert.equal(tree.root.findAllByType('Touchable').length, 0);
+  await tabs('account');
+  assert.equal(tree.root.findAllByType('Touchable').length, 0);
+  await tabs('all');
+  assert.equal(card().props.accessibilityState.expanded, false);
+});
+
+test('announcement actions resolve to fixed platform destinations, with no generic URL fallback', async t => {
+  for (const [platform, link, expected] of [
+    ['ios', 'store', 'https://apps.apple.com/app/id6844766017'],
+    ['android', 'store', 'https://play.google.com/store/apps/details?id=com.artomk.planit'],
+    ['web', 'store', 'https://planitflow.com/uk'],
+    ['web', 'privacy', 'https://planitflow.com/uk/wiki/privacy'],
+    ['ios', 'https://example.org', null],
+  ]) {
+    const copy = { title: 'New', body: 'Coming soon' };
+    const { tree, calls } = await mountInbox(t, { platform, notifications: [
+      { source: 'system', id: 'notice', link, createdAt: Date.now(), translations: { en: copy } },
+    ] });
+    await act(async () => tree.root.findByType('Touchable').props.onPress());
+    assert.deepEqual(calls.links, []);
+    if (!expected) assert.equal(tree.root.findAllByType('AppButton').length, 0);
+    else {
+      await act(async () => tree.root.findByType('AppButton').props.onPress());
+      assert.deepEqual(calls.links, [expected]);
+    }
+  }
+});
 
 test('iOS keeps the inbox controls on glass when the drawer moves and settles', async t => {
   const { tree, update, calls } = await mountInbox(t, { platform: 'ios' });
@@ -364,8 +426,48 @@ test('the inbox groups by day, filters and reverses its order, and a class remin
   await act(async () => tree.root.findAllByType('Touchable').find(node => node.props.accessibilityLabel.startsWith('schedule.reminders.summary_feed_title')).props.onPress());
   assert.equal(calls.selected, 'other');
   assert.match(tree.root.findAllByType('Touchable')[0].props.accessibilityLabel, /College/);
-  assert.equal(calls.dates.length, 1);
-  assert.equal(calls.dates[0].getDate(), 24);
+  assert.deepEqual(calls.dates, [[new Date(2026, 10, 24), 'other', 'current']]);
+});
+
+test('a delivered class reminder keeps the same calendar day as its link after a time zone change', async t => {
+  const { setTestTimeZone } = require('./testTimeZone.cjs');
+  setTestTimeZone(t, 'America/Los_Angeles');
+  const { createWidgetLessonUrl } = load('src/widgets/widgetLinking.js');
+  const lessonRef = { scheduleId: 's1', lessonIndex: 2, date: '2026-09-07' };
+  const url = createWidgetLessonUrl({ targetDateStr: lessonRef.date, lessonIndex: 2 }, 's1');
+  const data = { scheduleId: 's1', lessonIndex: 2, subject: 'Physics', startAt: '2026-09-07T05:30:00.000Z', url };
+  const notifications = [{ id: 'class', source: 'local', type: 'lesson_reminder', createdAt: Date.now(), data }];
+  const { tree, calls } = await mountInbox(t, { notifications });
+  const press = tree.root.findByType('Touchable').props.onPress;
+  await act(async () => press());
+  await act(async () => press());
+  const intents = calls.navigate.map(([, { params }]) => params.lessonViewIntent);
+  assert.deepEqual(intents.map(intent => intent.lessonRef), [lessonRef, lessonRef]);
+  assert.notEqual(intents[0].requestId, intents[1].requestId);
+});
+
+test('the inbox falls back to the recorded start for unrelated links and ignores invalid reminder data', async t => {
+  const { createWidgetLessonUrl } = load('src/widgets/widgetLinking.js');
+  const link = (id, index) => createWidgetLessonUrl({ targetDateStr: '2026-09-06', lessonIndex: index }, id);
+  const fallbackCases = [
+    {}, { url: link('other', 2) }, { url: link('s1', 1) },
+    { url: link('s1', 2).replace('planit://widget', 'https://example.com') },
+    { url: 'planit://widget/lesson?lessonViewIntent=invalid' },
+  ];
+  const invalidCases = [{ startAt: 'bad' }, { lessonIndex: -1 }, { lessonIndex: '2' }];
+  const notifications = [...fallbackCases, ...invalidCases].map((data, index) => ({
+    id: String(index), source: 'local', type: 'lesson_reminder', createdAt: Date.now(),
+    data: { scheduleId: 's1', lessonIndex: 2, startAt: new Date(2026, 8, 7, 8, 30).toISOString(), subject: 'Class ' + index, ...data },
+  }));
+  const { tree, calls } = await mountInbox(t, { notifications });
+  for (const [index, item] of notifications.entries()) {
+    const card = tree.root.findAllByType('Touchable').find(row => row.props.accessibilityLabel.startsWith(item.data.subject));
+    await act(async () => card.props.onPress());
+    const { screen, params } = calls.navigate.at(-1)[1];
+    assert.equal(screen, 'ScheduleTab');
+    assert.deepEqual(params?.lessonViewIntent?.lessonRef, index < fallbackCases.length
+      ? { scheduleId: 's1', lessonIndex: 2, date: '2026-09-07' } : undefined, item.id);
+  }
 });
 
 test('notification settings use the changes bar in wide settings dialogs and auto-save on phones', async t => {

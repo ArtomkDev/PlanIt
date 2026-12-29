@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   View, Text, TouchableOpacity, StyleSheet,
   Keyboard, Platform, useWindowDimensions,
@@ -71,7 +71,7 @@ export default function ImportScheduleModal({
     ? importCopyRef.current.schedule.name
     : getScheduleCopyName({ name: previewData.scheduleName }, schedules, lang, { keepOriginalName: true }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     importingRef.current = false;
     importCopyRef.current = null;
     if (!visible) {
@@ -158,9 +158,10 @@ export default function ImportScheduleModal({
       const fileSize = typeof file.size === "number" ? file.size : Number.NaN;
       if (!Number.isFinite(fileSize) || fileSize < 0) throw new Error("file_invalid");
       if (fileSize > MAX_IMPORT_FILE_BYTES) throw new Error("file_size");
-      const input = JSON.parse(await file.text());
-      const scheduleData = sanitizeImportedSchedule(input);
+      const contents = await file.text();
       if (requestId !== requestIdRef.current) return;
+      const input = JSON.parse(contents);
+      const scheduleData = sanitizeImportedSchedule(input);
       setPreviewData({ scheduleName: scheduleData.name, scheduleData, fromFile: true, isBackup: input.planitBackupVersion === 1 });
       triggerHaptic("success");
     } catch (err) {
@@ -212,9 +213,9 @@ export default function ImportScheduleModal({
         }
         if (requestId !== requestIdRef.current) return;
         await addSchedule(importCopyRef.current.schedule, { persistLocally: true, select: true });
-        onImported?.();
       }
       if (requestId !== requestIdRef.current) return;
+      if (!follow) onImported?.();
       triggerHaptic("success");
       resetAndClose(false);
     } catch (err) {
@@ -229,12 +230,12 @@ export default function ImportScheduleModal({
     }
   };
 
-  const pickingFileRef = useRef(false);
+  const pickingFileRef = useRef(null);
 
   const pickFile = async () => {
-    if (pickingFileRef.current) return;
-    pickingFileRef.current = true;
     const requestId = requestIdRef.current;
+    if (pickingFileRef.current === requestId) return;
+    pickingFileRef.current = requestId;
     let copiedUri = null;
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ['application/json', 'text/plain'], copyToCacheDirectory: true });
@@ -244,6 +245,7 @@ export default function ImportScheduleModal({
       const resolvedSize = typeof file.size === 'number'
         ? file.size
         : (await FileSystem.getInfoAsync(file.uri))?.size;
+      if (requestId !== requestIdRef.current) return;
       await readFile({
         size: resolvedSize,
         text: () => FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.UTF8 }),
@@ -251,10 +253,10 @@ export default function ImportScheduleModal({
     } catch {
       if (requestId === requestIdRef.current) setFileError(t('share.import_file_invalid', lang));
     } finally {
+      if (pickingFileRef.current === requestId) pickingFileRef.current = null;
       if (copiedUri) {
         await Promise.resolve(FileSystem.deleteAsync?.(copiedUri, { idempotent: true })).catch(() => {});
       }
-      pickingFileRef.current = false;
     }
   };
 
@@ -300,7 +302,8 @@ export default function ImportScheduleModal({
     }
     : undefined;
 
-  const title = showRecognition ? t('recognition.sheet_title', lang)
+  const recognized = previewData?.recognized;
+  const title = recognized ? t('recognition.preview_title', lang) : showRecognition ? t('recognition.sheet_title', lang)
     : initialCode ? t('share.open_title', lang) : t('share.import_title', lang);
   const header = (
     <View style={[styles.header, { borderBottomColor: themeColors.borderColor }]}>
@@ -341,12 +344,12 @@ export default function ImportScheduleModal({
               ref={scroll}
               underHeader={!previewData?.recognized}
               style={styles.scrollView}
-              contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+              contentContainerStyle={[styles.content, { paddingBottom: recognized ? 16 : scrollBottomPadding }]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
               {Recognition && <Recognition session={recognitionSession} hidden={!!previewData} scrollToTop={scrollToTop}
-                onPreview={data => { setPreviewData(data); scrollToTop(); }} />}
+                onPreview={data => { Keyboard.dismiss(); setPreviewData(data); scrollToTop(); }} />}
               {!previewData ? !showRecognition && (
                 <>
                   <Text style={[styles.label, { color: themeColors.textColor2 }]}>
@@ -463,7 +466,13 @@ export default function ImportScheduleModal({
                 </>
               ) : (
                 <View style={styles.previewContainer}>
-                  {!!previewData.scheduleData && <View style={[styles.previewCard, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
+                  {recognized && <View style={styles.draftHeading}>
+                    <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{importName}</Text>
+                    <Text style={[styles.draftHint, { color: themeColors.textColor2 }]}>
+                      {t(previewData.exampleOnly ? 'recognition.example_notice' : 'recognition.verify', lang)}
+                    </Text>
+                  </View>}
+                  {!recognized && !!previewData.scheduleData && <View style={[styles.previewCard, { backgroundColor: themeColors.backgroundColor2, borderColor: themeColors.borderColor }]}>
                     <Text style={[styles.previewLabel, { color: themeColors.textColor2 }]}>{t("common.schedule_name", lang)}</Text>
                     <Text style={[styles.previewValue, { color: themeColors.textColor }]}>{previewData.live ? previewData.scheduleName : importName}</Text>
                     
@@ -476,38 +485,44 @@ export default function ImportScheduleModal({
                     share={previewData} includeTasks={includeTasks}
                     onRefresh={() => { setFollowing(true); fetchSchedulePreview(previewData.id, { dismissKeyboard: false }); }}
                     onChange={value => { importCopyRef.current = null; setIncludeTasks(value); }}
-                    onFollow={comment => handleImport(true, comment)} /> : <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>
-                    {t(previewData.recognized
-                      ? (previewData.exampleOnly ? 'recognition.example_notice' : 'recognition.verify')
-                      : (previewData.isBackup ? 'share.format_json_desc' : 'share.preview_hint'), lang)}
+                    onFollow={comment => handleImport(true, comment)} /> : !recognized && <Text style={[styles.previewHint, { color: themeColors.textColor2 }]}>
+                    {t(previewData.isBackup ? 'share.format_json_desc' : 'share.preview_hint', lang)}
                     {previewData.isBackup ? ` · ${t('tasks.count', lang, { count: previewData.scheduleData.tasks.length })}` : ''}
                   </Text>}
-                  {!!previewData.scheduleData && <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} lang={lang} themeColors={themeColors} />}
-                  <View style={previewData.scheduleData && styles.previewActions}>
+                  {!!previewData.scheduleData && <SharedSchedulePreview key={previewData.id || code} schedule={previewData.scheduleData} draft={recognized} lang={lang} themeColors={themeColors} />}
+                  {(!recognized || ScheduleUpdate) && <View style={previewData.scheduleData && styles.previewActions}>
                     {ScheduleUpdate && <ScheduleUpdate current={currentSchedule} incoming={previewData.scheduleData}
                       {...{ themeColors, lang }} disabled={importing} onApply={() => {
                         triggerHaptic("success");
                         resetAndClose(false);
                       }} />}
-                    {errorText(error)}
-                    {previewData.recognized && <AppButton variant="secondary" fullWidth themeColors={themeColors}
-                      label={t('common.edit', lang)} disabled={importing} onPress={() => {
-                        setError(null);
-                        setPreviewData(null);
-                        scrollToTop();
-                      }} />}
-                    {!!previewData.scheduleData && previewData.access !== 'signin' && <AppButton
+                    {!recognized && errorText(error)}
+                    {!recognized && !!previewData.scheduleData && previewData.access !== 'signin' && <AppButton
                       variant={previewData.live ? 'secondary' : 'primary'} size="lg" fullWidth themeColors={themeColors}
                       icon={DownloadSimple}
-                      label={previewData.live ? t('share.save_copy', lang) : previewData.recognized ? t("onboarding.create_schedule", lang) : t("share.add_to_account_btn", lang)}
+                      label={previewData.live ? t('share.save_copy', lang) : t("share.add_to_account_btn", lang)}
                       disabled={importing}
                       loading={importing && !following}
                       onPress={() => handleImport()}
                     />}
-                  </View>
+                  </View>}
                 </View>
               )}
             </SheetScrollView>
+            {recognized && <View style={[styles.draftFooter, { borderTopColor: themeColors.borderColor, paddingBottom: usesDialogs ? 20 : getSafeBottomPadding(insets.bottom) }]}>
+              {errorText(error)}
+              <View style={styles.draftActions}>
+                <AppButton variant="secondary" size="lg" themeColors={themeColors} style={styles.editDraft}
+                  label={t('common.edit', lang)} disabled={importing} onPress={() => {
+                    setError(null);
+                    setPreviewData(null);
+                    scrollToTop();
+                  }} />
+                <AppButton size="lg" themeColors={themeColors} style={styles.createDraft}
+                  label={t("onboarding.create_schedule", lang)} disabled={importing} loading={importing}
+                  onPress={() => handleImport()} />
+              </View>
+            </View>}
     </BottomSheet>
   );
 }
@@ -531,6 +546,12 @@ const styles = StyleSheet.create({
   errorText: { fontSize: 14, textAlign: "center", marginTop: 8, fontWeight: "600" },
   buttonSpacing: { marginTop: 24 },
   previewContainer: { alignItems: "center" },
+  draftHeading: { width: '100%', gap: 4, marginBottom: 16 },
+  draftHint: { fontSize: 14, lineHeight: 20 },
+  draftFooter: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, paddingHorizontal: 16, gap: 8 },
+  draftActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  editDraft: { flexGrow: 1, flexBasis: 108, paddingHorizontal: 6 },
+  createDraft: { flexGrow: 2, flexBasis: 164, paddingHorizontal: 6 },
   previewActions: { width: "100%", marginTop: 20, gap: 12 },
   previewHint: { fontSize: 14, lineHeight: 21, marginVertical: 12 },
   previewCard: { width: "100%", padding: 24, borderRadius: 16, borderWidth: 1, marginBottom: 10 },

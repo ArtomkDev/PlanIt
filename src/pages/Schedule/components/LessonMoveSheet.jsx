@@ -9,7 +9,7 @@ import TabSwitcher from '../../../components/ui/TabSwitcher';
 import SettingsGroup from '../../../components/ui/SettingsKit/SettingsGroup';
 import SettingsRow from '../../../components/ui/SettingsKit/SettingsRow';
 import CalendarSheet from '../../../components/CalendarSheet/CalendarSheet';
-import { buildScheduleSlots, calculateScheduleWeek, extendScheduleSlots, getScheduleDayIndex, normalizeScheduleRepeat } from '../../../utils/scheduleTime';
+import { buildScheduleSlots, calculateScheduleWeek, extendScheduleSlots, getScheduleDayIndex, MAX_CONCURRENT_LESSONS, normalizeScheduleRepeat } from '../../../utils/scheduleTime';
 import { getLessonSeriesContext } from '../../../utils/lessonRecurrence';
 import { planLessonMove } from '../../../utils/scheduleLessonMove';
 import { useTimeFormat } from '../../../context/TimeFormatContext';
@@ -84,13 +84,14 @@ export default function LessonMoveSheet({ draft, schedule, themeColors, lang, on
   const timeError = plan.reason === 'time' && timeMode === 'custom';
   const preview = <SettingsGroup title={t('schedule.scope.preview', lang)} themeColors={themeColors}>
     {plan.entries.map(entry => <Text key={entry.week} style={[styles.previewLine, { color: entry.blocked ? themeColors.dangerColor : themeColors.textColor }]}>
-      {entry.blocked ? `${t('schedule.scope.overlap', lang)} · ` : ''}
+      {entry.blocked ? `${t(entry.timeFull ? 'schedule.scope.time_full_title' : 'schedule.scope.overlap', lang)} · ` : ''}
       {t(cycle ? 'schedule.scope.move_line' : 'schedule.scope.move_line_single', lang, { week: entry.week, day: entry.date.toLocaleDateString(t('locale', lang), { weekday: 'short' }),
         from: clock.range(entry.card.timeInfo.start, entry.card.timeInfo.end, '–'), targetWeek: entry.placement.weekNumber,
         targetDay: entry.targetDate.toLocaleDateString(t('locale', lang), { weekday: 'short' }), to: clock.range(targetTime?.start, targetTime?.end, '–') || '—' })}
     </Text>)}
     {plan.status !== 'available' && !timeError && <Text accessibilityLiveRegion="polite" style={[styles.message, { color: themeColors.textColor2 }]}>
-      {t(plan.canOverlap ? 'schedule.scope.move_overlap_hint' : plan.status === 'source' ? 'schedule.scope.same_place' : 'schedule.scope.move_blocked', lang)}
+      {plan.reason === 'full' ? t('schedule.scope.time_full', lang, { count: MAX_CONCURRENT_LESSONS })
+        : t(plan.canOverlap ? 'schedule.scope.move_overlap_hint' : plan.status === 'source' ? 'schedule.scope.same_place' : 'schedule.scope.move_blocked', lang)}
     </Text>}
   </SettingsGroup>;
   const footerBottomPadding = split ? 16 : getSafeBottomPadding(insets.bottom, 16, 10);

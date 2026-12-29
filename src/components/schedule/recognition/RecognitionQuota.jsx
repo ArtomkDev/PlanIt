@@ -21,7 +21,8 @@ export default function RecognitionQuota({ cloud, busy, compact }) {
   return <View style={[styles.container, { backgroundColor: colors.backgroundColor2 }]}>
     <View style={styles.body} accessibilityLiveRegion="polite">
       <Text style={[styles.title, { color: colors.textColor }]}>{copy(guest ? 'guest_quota' : 'account_quota')}</Text>
-      {quota?.restrictedUntil ? <Text style={[styles.detail, { color: colors.dangerColor }]}>
+      {cloud.paused ? <Text style={secondary}>{copy('paused')}</Text>
+        : quota?.restrictedUntil ? <Text style={[styles.detail, { color: colors.dangerColor }]}>
         {copy('restricted', { time: dateTime(quota.restrictedUntil) })}
       </Text> : (quota || pending) && <>
         <Text style={[styles.value, { color: exhausted ? colors.dangerColor : colors.accentTextColor }]}>
@@ -30,13 +31,16 @@ export default function RecognitionQuota({ cloud, busy, compact }) {
         {quota?.limit !== null && <Text style={secondary}>
           {pending ? '\u00a0' : quota.resetAt ? copy('quota_reset', { time: dateTime(quota.resetAt) }) : copy('quota_window')}
         </Text>}
+        {!!quota?.bonusUntil && <Text style={secondary}>
+          {copy('bonus_until', { time: dateTime(quota.bonusUntil) })}
+        </Text>}
         {quota?.device && <Text style={secondary}>
           {copy('device_quota', { ...quota.device, time: dateTime(quota.device.resetAt) })}
         </Text>}
         {exhausted && <Text style={secondary}>{copy('quota_exhausted')}</Text>}
         {!compact && quota?.limit !== null && !exhausted && <Text style={secondary}>{copy('quota_attempt')}</Text>}
       </>}
-      {failed && <Text style={secondary}>{copy('quota_failed')}</Text>}
+      {failed && !cloud.paused && <Text style={secondary}>{copy('quota_failed')}</Text>}
     </View>
     {(!compact || failed || loading) && <IconButton icon={ArrowClockwise} themeColors={colors} onPress={refresh} disabled={busy}
       loading={loading} tooltip={refreshLabel} accessibilityLabel={refreshLabel} />}

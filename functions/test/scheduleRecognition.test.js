@@ -55,6 +55,22 @@ function quotaStore() {
   return { data, db, reads };
 }
 
+test('pausing cloud recognition blocks new reservations but keeps reporting and prior usage intact', async () => {
+  const { data, db } = quotaStore();
+  const input = { salt: 'test', ip: '192.0.2.1', body: body(), token: randomUUID() };
+  await (await reserveRecognition(db, input)).release(true);
+  const budget = structuredClone(data.get('budget'));
+  data.get('settings').paused = true;
+  await assert.rejects(getRecognitionQuota(db, input), /paused/);
+  await assert.rejects(reserveRecognition(db, { ...input, token: randomUUID(), body: body() }), /paused/);
+  assert.equal(await reserveRecognition(db, { ...input, body: { ...input.body, action: 'report' } }), null);
+  assert.equal(data.get('budget').count, budget.count);
+  data.get('settings').paused = false;
+  assert.equal((await getRecognitionQuota(db, input)).used, 1);
+  data.get('settings').enabled = false;
+  await assert.rejects(reserveRecognition(db, { ...input, body: { ...input.body, action: 'report' } }), /unavailable/);
+});
+
 test('quota reads are private, read-only and use the same windows as reservations', async () => {
   const { data, db, reads } = quotaStore();
   const input = { body: body(), salt: 'test', ip: '192.0.2.1', token: randomUUID() };
@@ -513,10 +529,11 @@ test('Orbit increases the account and installation caps without resetting usage 
 test('manual Orbit and a custom recognition bonus expire independently', async () => {
   const { db, data } = quotaStore();
   const input = { uid: 'member', salt: 'test', body: body() };
-  const entitlements = { manualPremiumUntil: 'lifetime', recognitionBonusUntil: 100, recognitionBonusCount: 3 };
+  const entitlements = { manualPremiumUntil: 'lifetime', recognitionBonusUntil: 100, recognitionBonusCount: 3,
+    unlimitedAssistant: true, assistantBonusUntil: 200, assistantBonusCount: 10 };
   data.set('_internalAccounts/member', { entitlements });
-  assert.equal((await getRecognitionQuota(db, input, 50)).limit, 23);
-  assert.equal((await getRecognitionQuota(db, input, 100)).limit, 20);
+  assert.deepEqual(await getRecognitionQuota(db, input, 50), { limit: 23, used: 0, resetAt: null, bonusUntil: 100 });
+  assert.deepEqual(await getRecognitionQuota(db, input, 100), { limit: 20, used: 0, resetAt: null });
   entitlements.manualPremiumUntil = 50;
   assert.equal((await getRecognitionQuota(db, input, 50)).limit, 13);
   entitlements.recognitionBonusCount = 999;
@@ -532,7 +549,7 @@ test('a personal bonus raises both caps temporarily, and a cloud restriction ove
   data.set('_internalAccounts/member', { entitlements: access });
   for (let used = 1; used <= 15; used++) {
     const { quota, release } = await send(100);
-    assert.deepEqual(quota, { used, limit: 15, resetAt: 86400100 });
+    assert.deepEqual(quota, { used, limit: 15, resetAt: 86400100, bonusUntil: 200 });
     await release(true, { estimatedMicros: 0 });
   }
   await assert.rejects(send(110), e => e.status === 429 && e.quota.limit === 15);

@@ -372,6 +372,9 @@ const sanitizeLessonRecurrence = (value) => {
   };
 };
 
+// An empty list overrides the subject's defaults. A missing list inherits them.
+const cleanLessonIds = (list, legacy) => cleanIdArray(list || legacy) ?? (Array.isArray(list) ? [] : undefined);
+
 const sanitizeLesson = (lesson, options) => {
   if (typeof lesson === "string" || typeof lesson === "number") {
     const subjectId = cleanId(lesson);
@@ -405,12 +408,12 @@ const sanitizeLesson = (lesson, options) => {
 
   if (options.shareTeachers !== false) {
     pushIfDefined(result, "teacher", cleanId(lesson.teacher));
-    pushIfDefined(result, "teachers", cleanIdArray(lesson.teachers || lesson.teacher, 20));
+    pushIfDefined(result, "teachers", cleanLessonIds(lesson.teachers, lesson.teacher));
   }
 
   if (options.shareLinks !== false) {
     pushIfDefined(result, "link", cleanId(lesson.link));
-    pushIfDefined(result, "links", cleanIdArray(lesson.links || lesson.link, 20));
+    pushIfDefined(result, "links", cleanLessonIds(lesson.links, lesson.link));
   }
 
   if (options.shareNotes !== false) {
@@ -461,11 +464,30 @@ const sanitizeBreaks = (breaks) => {
     .map((value) => Math.round(clampNumber(value, 0, 600, 10)));
 };
 
+const getScheduleRefIds = (schedule) => ({
+  subjectIds: new Set(schedule.subjects.map((item) => item.id)),
+  teacherIds: new Set(schedule.teachers.map((item) => item.id)),
+  linkIds: new Set(schedule.links.map((item) => item.id)),
+  gradientIds: new Set(schedule.gradients.map((item) => item.id)),
+});
+
+const compactLessonRefs = (lesson, { subjectIds, teacherIds, linkIds, gradientIds }) => {
+  if (!lesson) return null;
+  if (lesson.subjectId && !subjectIds.has(lesson.subjectId)) {
+    delete lesson.subjectId;
+    lesson.subjectDeleted = true;
+  }
+  if (lesson.teacher && !teacherIds.has(lesson.teacher)) delete lesson.teacher;
+  if (lesson.teachers) lesson.teachers = lesson.teachers.filter((id) => teacherIds.has(id));
+  if (lesson.link && !linkIds.has(lesson.link)) delete lesson.link;
+  if (lesson.links) lesson.links = lesson.links.filter((id) => linkIds.has(id));
+  if (lesson.gradient && !gradientIds.has(lesson.gradient)) delete lesson.gradient;
+  return lesson;
+};
+
 const compactRefs = (schedule) => {
-  const subjectIds = new Set(schedule.subjects.map((item) => item.id));
-  const teacherIds = new Set(schedule.teachers.map((item) => item.id));
-  const linkIds = new Set(schedule.links.map((item) => item.id));
-  const gradientIds = new Set(schedule.gradients.map((item) => item.id));
+  const ids = getScheduleRefIds(schedule);
+  const { subjectIds, teacherIds, linkIds, gradientIds } = ids;
 
   schedule.subjects = schedule.subjects
     .filter((subject) => subjectIds.has(subject.id))
@@ -488,32 +510,10 @@ const compactRefs = (schedule) => {
       return next;
     });
 
-  schedule.schedule = schedule.schedule.map((day) => {
-    const nextDay = {};
-    Object.entries(day).forEach(([weekKey, lessons]) => {
-      nextDay[weekKey] = lessons.map((lesson) => {
-          const next = { ...lesson };
-          if (next.subjectId && !subjectIds.has(next.subjectId)) {
-            delete next.subjectId;
-            next.subjectDeleted = true;
-          } else if (next.subjectId) {
-            delete next.subjectDeleted;
-          }
-          if (next.teacher && !teacherIds.has(next.teacher)) delete next.teacher;
-          if (next.teachers) {
-            next.teachers = next.teachers.filter((id) => teacherIds.has(id));
-            if (next.teachers.length === 0) delete next.teachers;
-          }
-          if (next.link && !linkIds.has(next.link)) delete next.link;
-          if (next.links) {
-            next.links = next.links.filter((id) => linkIds.has(id));
-            if (next.links.length === 0) delete next.links;
-          }
-          if (next.gradient && !gradientIds.has(next.gradient)) delete next.gradient;
-          return next;
-        });
-    });
-    return nextDay;
+  schedule.schedule.forEach((day) => {
+    for (const lessons of Object.values(day)) {
+      for (const lesson of lessons) compactLessonRefs(lesson, ids);
+    }
   });
 
   return schedule;
@@ -627,8 +627,8 @@ export const sanitizeImportedSchedule = (input, now = Date.now()) => {
     lastSynced: 0,
   };
   if (input.planitBackupVersion === 1) {
-    imported.taskAutoLinkMode = getTaskAutoLinkMode(input);
-    const tasks = sanitizeBackupTasks(input.tasks, imported, now, input);
+    addBackupFields(imported, input, now);
+    const tasks = imported.tasks;
     const newIds = tasks.map(() => generateId());
     const byOriginalId = new Map(tasks.map((task, index) => [task.id, newIds[index]]));
     imported.tasks = tasks.map(({ nextTaskId, ...task }, index) => ({
@@ -657,10 +657,13 @@ const sanitizeBackupTasks = (tasks, schedule, now, source) => {
 
   const subjectIds = new Set(schedule.subjects.map(subject => subject.id));
   const linkIds = new Set(schedule.links.map(link => link.id));
+  const oneTimeDates = new Set(schedule.dateLessons?.map(entry => entry.date));
+  const resolveOneTime = oneTimeDates.size ? createLessonRefResolver({ ...schedule, id: source.id }) : null;
   const weekKeys = getScheduleWeekNumbers(source.repeat).map(week => `week${week}`);
   const resolveSourceOccurrence = createLessonRefResolver({
     ...source,
     subjects: [],
+    dateLessons: schedule.dateLessons,
     schedule: source.schedule.map(day => Object.fromEntries(weekKeys.flatMap(weekKey => (
       Array.isArray(day?.[weekKey]) ? [[weekKey, day[weekKey].slice(0, LIMITS.lessonsPerWeek)]] : []
     )))),
@@ -678,8 +681,17 @@ const sanitizeBackupTasks = (tasks, schedule, now, source) => {
     if (rawRef && rawRef.scheduleId === source.id && /^\d{4}-\d{2}-\d{2}$/.test(rawRef.date || '')
       && !Number.isNaN(date.getTime()) && getLocalISODate(date) === rawRef.date) {
       lessonRef = createTaskDateRef(schedule.id, date, subjectId);
-      const occurrence = resolveSourceOccurrence(rawRef);
-      if (occurrence) {
+      const { start, end } = task.lessonRef;
+      if (task.lessonRef.lessonIndex == null && task.lessonRef.seriesId == null && typeof start === 'string' && TIME_RE.test(start)) {
+        lessonRef.start = start;
+        if (typeof end === 'string' && TIME_RE.test(end)) lessonRef.end = end;
+      }
+      // One-time days keep their indices, so even two occurrences of the same series stay distinct.
+      const usePosition = rawRef.lessonIndex != null && oneTimeDates.has(rawRef.date);
+      const occurrence = usePosition ? resolveOneTime(rawRef) : resolveSourceOccurrence(rawRef);
+      if (usePosition) {
+        if (occurrence?.lessonIndex === rawRef.lessonIndex) lessonRef = createLessonRefFromOccurrence(schedule, occurrence);
+      } else if (occurrence) {
         if (!occurrencesByDate.has(rawRef.date)) {
           occurrencesByDate.set(rawRef.date, indexBackupOccurrences(schedule, date));
         }
@@ -707,38 +719,44 @@ const sanitizeBackupTasks = (tasks, schedule, now, source) => {
   });
 };
 
+const addBackupFields = (schedule, source, now) => {
+  schedule.taskAutoLinkMode = getTaskAutoLinkMode(source);
+  pushIfDefined(schedule, "dateLessons", sanitizeDateLessons(source.dateLessons, schedule));
+  schedule.tasks = sanitizeBackupTasks(source.tasks, schedule, now, source);
+};
+
 export const createScheduleBackup = (input, now = Date.now()) => {
   if (!isPlainObject(input) || !cleanId(input.id)) throw new Error('invalid_shared_schedule');
   const source = { ...input, schedule: input.schedule ?? [], subjects: input.subjects ?? [] };
   assertImportShape(source);
-  const schedule = { ...sanitizeScheduleCore(source), id: source.id, taskAutoLinkMode: getTaskAutoLinkMode(source) };
-  return { ...schedule, planitBackupVersion: 1, tasks: sanitizeBackupTasks(source.tasks, schedule, now, source) };
+  const schedule = { ...sanitizeScheduleCore(source), id: source.id, planitBackupVersion: 1 };
+  addBackupFields(schedule, source, now);
+  return schedule;
 };
 
 // One-time days keep empty places, which hold the positions of the other classes that day.
-const sanitizeDateLessons = (entries, schedule, options) => {
+const sanitizeDateLessons = (entries, schedule, options = {}) => {
   if (!Array.isArray(entries)) return undefined;
-  const subjectIds = new Set(schedule.subjects.map((item) => item.id));
-  const teacherIds = new Set(schedule.teachers.map((item) => item.id));
+  if (!entries.length) return [];
+  const ids = getScheduleRefIds(schedule);
   return entries.slice(-MAX_ONE_TIME_DAYS).flatMap((entry) => {
-    if (!isPlainObject(entry) || !Array.isArray(entry.lessons) || cleanIsoDate(entry.date) !== entry.date) return [];
-    const lessons = entry.lessons.slice(0, LIMITS.lessonsPerWeek).map((lesson) => {
-      const next = lesson ? sanitizeLesson(lesson, options) : null;
-      if (!next) return null;
-      if (next.subjectId && !subjectIds.has(next.subjectId)) {
-        delete next.subjectId;
-        next.subjectDeleted = true;
-      }
-      if (next.teachers) next.teachers = next.teachers.filter((teacherId) => teacherIds.has(teacherId));
-      if (next.teacher && !teacherIds.has(next.teacher)) delete next.teacher;
-      return next;
-    });
+    if (!isPlainObject(entry) || !Array.isArray(entry.lessons)
+      || typeof entry.date !== "string" || cleanIsoDate(entry.date) !== entry.date) return [];
+    const lessons = entry.lessons.slice(0, LIMITS.lessonsPerWeek)
+      .map((lesson) => lesson ? compactLessonRefs(sanitizeLesson(lesson, options), ids) : null);
     return [{ date: entry.date, lessons }];
   });
 };
 
 // The Functions bundle uses the same calendar, slot and task calculations as the live view.
-export { buildLessonTimes, calculateScheduleWeek, getScheduleDayIndex, materializeScheduleLessons } from "./scheduleTime";
+export {
+  buildLessonTimes, buildScheduleSlots, calculateScheduleWeek, findScheduleTimingConflict,
+  getScheduleDayIndex, isLessonTimeFull, materializeScheduleLessons, normalizeScheduleTiming,
+} from "./scheduleTime";
+export {
+  applyLessonEdit, buildLessonRanges, getLessonSeriesContext, getLessonSeriesId, rangesOverlap,
+} from "./lessonRecurrence";
+export { deleteScheduleLesson } from "./scheduleDeletion";
 export { createLessonRefResolver };
 
 // The live endpoint returns only this projection. Never send the source document to a follower.

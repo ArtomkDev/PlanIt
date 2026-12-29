@@ -68,8 +68,8 @@ export default function OrbitIconSheet({ icon, ...props }) {
   const { user } = useScheduleData();
   const { isOnline } = useScheduleSync();
   const uid = user?.emailVerified ? user.uid : null;
-  const { isPremium } = useAccountAccess();
-  const { quota } = useAiQuota(assistantQuota, { owner: uid, enabled: taskAssistantEnabled, isPremium, isOnline });
+  const { isPremium, quotaRevision } = useAccountAccess();
+  const { quota } = useAiQuota(assistantQuota, { owner: uid, enabled: taskAssistantEnabled, isPremium, isOnline, quotaRevision });
 
   if (!icon) return null;
   const limits = !uid || quota ? quota?.limits ?? COMMAND_LIMITS : null;

@@ -15,6 +15,7 @@ import * as LinkingExpo from 'expo-linking';
 import { auth } from "./config/firebase";
 import { trackScreenView } from "./utils/analytics/analytics";
 import { setCrashlyticsUser, initGlobalErrorHandling } from "./utils/analytics/crashlytics";
+import { setDiagnosticAccount } from "./utils/appLog";
 import { ScheduleProvider, useScheduleData } from "./context/ScheduleProvider";
 import { AttachmentImagePreviewProvider } from "./context/AttachmentImagePreviewContext";
 import { registerDevice, listenForDeviceRemoval } from "./utils/deviceService";
@@ -187,6 +188,7 @@ export default function RootApp() {
     let sessionGeneration = 0;
     let activeVerifiedUser = null;
     let signedInUid = null;
+    let switchingAccount = false;
     let startupResolved = false;
     const pendingCleanup = resumePendingAccountDeletions().catch(console.error);
     const pendingRedirect = resolveWebAuthRedirectOnce().catch(() => null);
@@ -202,16 +204,25 @@ export default function RootApp() {
       deviceListenerUnsubscribe();
       deviceListenerUnsubscribe = () => {};
       const leftAccount = signedInUid !== null && (!firebaseUser?.emailVerified || signedInUid !== firebaseUser.uid);
-      const signedOut = !firebaseUser && leftAccount;
+      const endedSession = !firebaseUser?.emailVerified && (leftAccount || switchingAccount);
+      if (leftAccount || !firebaseUser?.emailVerified) setCrashlyticsUser('');
+      if (leftAccount || endedSession) {
+        // Keep push registered during a direct switch unless the new sign-in is interrupted.
+        switchingAccount = !!firebaseUser?.emailVerified;
+        clearAllLocalNotifications({ unregisterPush: endedSession }).catch(console.error);
+      }
       if (leftAccount) {
         signedInUid = null;
-        clearAllLocalNotifications({ unregisterPush: !firebaseUser?.emailVerified }).catch(console.error);
+        setDiagnosticAccount(null);
+        // Token and storage checks for the next account can stall while offline.
+        setAuthResolved(false);
+        setUser(null);
+        setAccessChange(null);
+        setPendingShareSchedule(null);
+        clearRestoreCredential().catch(console.error);
         clearWidgetScheduleData().catch(console.error);
       }
-      if (signedOut) {
-        clearSharedScheduleImport().catch(console.error);
-        clearRestoreCredential().catch(console.error);
-      }
+      if (endedSession) clearSharedScheduleImport().catch(console.error);
       await pendingCleanup;
       await pendingRedirect;
       if (!isCurrentSession()) return;
@@ -224,11 +235,12 @@ export default function RootApp() {
 
       const attachDeviceListener = async () => {
         if (!isCurrentSession()) return;
-        const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut, (revision, restrictedUntil) => {
+        const unsubscribe = await listenForDeviceRemoval(firebaseUser.uid, handleSignOut, (revision, restrictedUntil, quotaRevision) => {
           if (!isCurrentSession()) return;
           const uid = firebaseUser.uid;
           setAccessChange(previous => previous?.uid === uid && previous.revision === revision
-            && previous.restrictedUntil === restrictedUntil ? previous : { uid, revision, restrictedUntil });
+            && previous.restrictedUntil === restrictedUntil && previous.quotaRevision === quotaRevision
+            ? previous : { uid, revision, restrictedUntil, quotaRevision });
         });
         if (!isCurrentSession()) return unsubscribe();
         deviceListenerUnsubscribe = unsubscribe;
@@ -239,13 +251,16 @@ export default function RootApp() {
           // reload() reports the verified email before the ID token carries the claim that
           // Firestore rules check, so a stale token would fail the first schedule load.
           const tokenResult = await firebaseUser.getIdTokenResult().catch(() => null);
+          if (!isCurrentSession()) return;
           if (tokenResult && tokenResult.claims.email_verified !== true) {
             await firebaseUser.getIdToken(true).catch(console.error);
+            if (!isCurrentSession()) return;
           }
-          if (!isCurrentSession()) return;
           await claimEntryLegalAcceptance(firebaseUser.uid).catch(console.error);
           if (!isCurrentSession()) return;
           signedInUid = firebaseUser.uid;
+          setDiagnosticAccount(signedInUid);
+          switchingAccount = false;
           startupResolved = true;
           const shouldCreateLoginNotification = consumeManualLogin();
           setUser(firebaseUser);
@@ -297,15 +312,14 @@ export default function RootApp() {
         }
       } else {
         setUser(null);
-        setCrashlyticsUser('');
-        
-        if (signedOut) {
-          setGuest(false);
-        } else if (!startupResolved) {
+        if (startupResolved) {
+          if (endedSession) setGuest(false);
+          setAuthResolved(true);
+        } else {
           // Only startup restores a session: leaving guest mode signs out again, and restoring the
           // guest then would undo the exit. A successful restore signs in, which emits the restored
           // user to this listener.
-          if (await restoreSignIn().catch((error) => { console.error(error); return false; })) return;
+          if (await restoreSignIn(isCurrentSession).catch((error) => { console.error(error); return false; })) return;
           if (!isCurrentSession()) return;
           try {
             const localSchedule = await getLocalSchedule(null);
@@ -338,6 +352,7 @@ export default function RootApp() {
     return () => {
       active = false;
       sessionGeneration += 1;
+      setDiagnosticAccount(null);
       authUnsubscribe();
       deviceListenerUnsubscribe();
     };

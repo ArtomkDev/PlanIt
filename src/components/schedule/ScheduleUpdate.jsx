@@ -19,9 +19,10 @@ export default function ScheduleUpdate({ current, incoming, lang, themeColors, d
     ? reviewScheduleUpdate(current, incoming) : null, [review, current, incoming, isPremium]);
   if (!isPremium) return null;
   const copy = (key, params) => t('share.update_' + key, lang, params);
+  const weekdays = [];
   const stamp = row => {
-    const day = new Date(2026, 0, 5 + row.dayIndex).toLocaleDateString(getLocale(lang), { weekday: 'short' });
-    return [current.repeat > 1 && copy('week', { week: row.week }), day, row.start + '–' + row.end,
+    weekdays[row.dayIndex] ??= new Date(2026, 0, 5 + row.dayIndex).toLocaleDateString(getLocale(lang), { weekday: 'short' });
+    return [current.repeat > 1 && copy('week', { week: row.week }), weekdays[row.dayIndex], row.start + '–' + row.end,
       row.lesson.room, row.lesson.building, row.lesson.type].filter(Boolean).join(' · ');
   };
   const apply = () => {

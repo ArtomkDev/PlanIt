@@ -41,6 +41,7 @@ import useAppTheme from "../../../hooks/useAppTheme";
 import { TYPE } from "../../../config/uiTokens";
 import { showScheduleRecognition } from "../../../config/scheduleRecognition";
 import { t } from "../../../utils/i18n";
+import { canEditLiveSchedule } from "../../../../functions/src/livePermissions.cjs";
 import { generateId } from "../../../utils/idGenerator";
 import { createScheduleCopy } from "../../../utils/scheduleCopy";
 import { assignScheduleId } from "../../../utils/scheduleIdentity";
@@ -80,6 +81,7 @@ const ScheduleSwitcher = () => {
     guest,
     global,
     schedules,
+    publishedScheduleIds,
     deletedSchedules = [],
     lang
   } = data;
@@ -414,6 +416,7 @@ const ScheduleSwitcher = () => {
   };
 
   const isAccountTab = guest || preview || activeTab === 'account';
+  const publishedIds = isAccountTab && !guest && !preview ? publishedScheduleIds : undefined;
   const displaySchedules = (isAccountTab ? schedules : guestSchedulesList)
     .filter(schedule => !schedule.isDeleted && (isAccountTab || !schedule.liveCode));
   const busy = processingIds.size > 0;
@@ -536,7 +539,7 @@ const ScheduleSwitcher = () => {
               const expanded = expandedId === schedule.id;
               const editor = schedule.editAccess === 'editor';
               const processing = processingIds.has(schedule.id);
-              const { name, label: displayName } = getScheduleListLabels(schedule, lang);
+              const { name, label: displayName, published } = getScheduleListLabels(schedule, lang, publishedIds);
               const color = resolveScheduleColor(schedule, themeColors.accentColor);
               const subjectCount = (schedule.subjects || []).filter(subject => !subject.isDeleted).length;
               const Selection = isAccountTab ? SelectionButton : View;
@@ -566,12 +569,13 @@ const ScheduleSwitcher = () => {
                       <ScheduleIcon icon={schedule.icon} name={name} size={46} color={color} backgroundColor={scheduleColorWithAlpha(color, 0.13)} />
                       <View style={styles.scheduleText}>
                         <Text style={[styles.scheduleName, { color: themeColors.textColor }]}>{name}</Text>
-                        {schedule.liveCode ? <View style={styles.liveMeta}>
-                          <LiveScheduleBadge lang={lang} themeColors={themeColors} />
+                        <View style={styles.liveMeta}>
+                          {(schedule.liveCode || published) && <LiveScheduleBadge lang={lang} themeColors={themeColors} published={published} />}
                           <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>
-                            {t(editor ? 'share.collaboration.editor' : 'share.read_only', lang)}
+                            {schedule.liveCode ? t(editor ? 'share.collaboration.editor' : 'share.read_only', lang)
+                              : label('subject_count', { count: subjectCount })}
                           </Text>
-                        </View> : <Text style={[styles.metadata, { color: themeColors.textColor2 }]}>{label('subject_count', { count: subjectCount })}</Text>}
+                        </View>
                         <View style={styles.currentLabel}>
                           {selected && <Check size={14} color={themeColors.accentColor} weight="bold" />}
                           <Text style={[styles.currentText, { color: selected ? themeColors.accentTextColor : themeColors.textColor2 }]}>{selected ? label('current_schedule') : isAccountTab ? label('select_schedule') : label('on_device')}</Text>
@@ -606,7 +610,7 @@ const ScheduleSwitcher = () => {
                       />
                       {schedule.liveCode ? <>
                         <SettingsRow icon={PencilSimple} themeColors={themeColors} disabled={busy}
-                          label={t(editor ? 'share.collaboration.history' : 'share.collaboration.access', lang)}
+                          label={t(canEditLiveSchedule(schedule, 'history') ? 'share.collaboration.history' : 'share.collaboration.access', lang)}
                           desc={schedule.editAccess === 'requested' ? t('share.collaboration.pending', lang) : undefined}
                           onPress={() => runAction(() => handleEdit(schedule.id, false))} />
                         {schedule.allowTasks && <SettingsRow icon={DownloadSimple} themeColors={themeColors}

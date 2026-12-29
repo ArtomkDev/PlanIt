@@ -253,26 +253,28 @@ export default function SharedScheduleScreen({ route, navigation, fallbackRoute,
     finally { if (scopeRef.current === continuingScope) { busyRef.current = false; setSaving(null); } }
   };
 
-  const closeAccess = async () => {
-    if (busyRef.current) return;
+  const dismiss = async (close) => {
+    const current = () => scopeRef.current === scope && navigation.isFocused();
+    if (busyRef.current || !current()) return;
+    busyRef.current = true;
     try {
       const pending = await readSharedScheduleImport();
+      if (!current()) return;
       if (pending?.code === normalizedCode) await clearSharedScheduleImport(pending.copyId);
-      setAccessVisible(false);
+      if (current()) close();
+    } catch {
+      if (current()) setSaveError('common.action_failed');
+    } finally {
+      if (scopeRef.current === scope) busyRef.current = false;
     }
-    catch { setSaveError('common.action_failed'); }
   };
 
-  const closePreview = async () => {
-    if (busyRef.current) return;
-    try {
-      const pending = await readSharedScheduleImport();
-      if (pending?.code === normalizedCode) await clearSharedScheduleImport(pending.copyId);
-      if (Platform.OS === 'web') navigation.push(fallbackRoute);
-      else if (navigation.canGoBack()) navigation.goBack();
-      else navigation.replace(fallbackRoute);
-    } catch { setSaveError('common.action_failed'); }
-  };
+  const closeAccess = () => dismiss(() => setAccessVisible(false));
+  const closePreview = () => dismiss(() => {
+    if (Platform.OS === 'web') navigation.push(fallbackRoute);
+    else if (navigation.canGoBack()) navigation.goBack();
+    else navigation.replace(fallbackRoute);
+  });
 
   const openLegalDocument = async (documentType) => {
     setLegalLinkError(false);

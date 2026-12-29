@@ -68,10 +68,12 @@ export function getScheduleDisplayName(schedule, lang, fallback) {
   return schedule?.liveCode ? t('share.live_label', lang, { name }) : name;
 }
 
-export function getScheduleListLabels(schedule, lang) {
-  const label = getScheduleDisplayName(schedule, lang);
-  const name = schedule.liveCode && schedule.version ? getScheduleName(schedule, lang) : label;
-  return { name, label };
+export function getScheduleListLabels(schedule, lang, publishedScheduleIds, fallback) {
+  const buttonTitle = getScheduleDisplayName(schedule, lang, fallback);
+  const name = schedule?.liveCode && schedule.version ? getScheduleName(schedule, lang, fallback) : buttonTitle;
+  const published = !schedule?.liveCode && !!publishedScheduleIds?.has(schedule?.id);
+  const label = published ? t('share.sharing_live_label', lang, { name }) : buttonTitle;
+  return { name, label, buttonTitle, published };
 }
 
 export function getScheduleCopyName(schedule, existingSchedules, lang, { keepOriginalName = false } = {}) {

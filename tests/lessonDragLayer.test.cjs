@@ -297,9 +297,10 @@ test('while the week reshapes no cell takes the card, and after it only a delibe
   assert.deepEqual(area.drops.map(([, rowIndex, column]) => [rowIndex, column]), [[0, 1]]);
 });
 
-test('a blocked cell is marked as such and a release there puts the card back', async (t) => {
+for (const status of ['blocked', 'full']) {
+test(`a ${status} cell is marked as such and a release there puts the card back`, async (t) => {
   const runtime = createRuntime();
-  const area = await mountArea(t, runtime, { statuses: { '1:1': 'blocked' } });
+  const area = await mountArea(t, runtime, { statuses: { '1:1': status } });
   await area.start();
   await area.move(150, 110);
   assert.equal(area.tree.root.findAll((node) => node.props.testID === 'lesson-drop-target-mark')[0].findAllByType('Prohibit').length, 1,
@@ -312,6 +313,21 @@ test('a blocked cell is marked as such and a release there puts the card back', 
   await act(async () => runtime.finishAnimations());
   assert.deepEqual(area.drops, []);
   assert.equal(area.card(), undefined);
+});
+}
+
+test('the limit hint fits below a full slot at the top of the grid', async t => {
+  const area = await mountArea(t, createRuntime(), {
+    statuses: { '0:1': 'full' },
+    getTargetHint: target => target.status === 'full' ? { title: 'Full', message: 'Choose another time.' } : null,
+  });
+  await area.start();
+  await area.move(150, 20);
+  const hint = area.find('lesson-drop-hint');
+  await act(async () => hint.props.onLayout({ nativeEvent: { layout: { height: 88 } } }));
+  const bottom = area.style(hint.parent).transform[0].translateY - hint.props.style[0].bottom;
+  assert.ok(bottom - 88 >= 58 + 100);
+  assert.ok(bottom <= 600);
 });
 
 test('a slot past the end of the day refuses the card like a blocked cell and explains why right above it', async (t) => {

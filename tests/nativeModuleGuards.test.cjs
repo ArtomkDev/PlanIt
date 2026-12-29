@@ -5,8 +5,8 @@ const path = require('node:path');
 const test = require('node:test');
 const babel = require('@babel/core');
 
-function loadFirebaseModule(service, api, build, storage) {
-  const filename = path.resolve(__dirname, '../src/utils/analytics/' + service + '.native.js');
+function loadFirebaseModule(service, api, build, storage, platform = 'native') {
+  const filename = path.resolve(__dirname, '../src/utils/analytics/' + service + '.' + platform + '.js');
   const transformed = babel.transformFileSync(filename).code;
   const mod = new Module(filename, module);
   mod.filename = filename;
@@ -137,6 +137,43 @@ test('failed grants roll back and a failed withdrawal allows only a retry', asyn
   rejectDisable = false;
   await retry.preference.setEnabled(false);
   assert.equal(retry.preference.getStatus(), 'off');
+});
+
+test('global errors and rejections stay in diagnostics even without a Crashlytics client', t => {
+  const { getLogEntries } = require('../src/utils/appLog.js');
+  const start = getLogEntries().length;
+  for (const key of ['ErrorUtils', 'HermesInternal', '__DEV__', 'window']) {
+    const original = Object.getOwnPropertyDescriptor(global, key);
+    t.after(() => {
+      if (original) Object.defineProperty(global, key, original);
+      else delete global[key];
+    });
+  }
+  const previous = t.mock.fn();
+  let handle, tracker;
+  global.__DEV__ = false;
+  global.ErrorUtils = { getGlobalHandler: () => previous, setGlobalHandler: handler => { handle = handler; } };
+  global.HermesInternal = { hasPromise: () => true, enablePromiseRejectionTracker: options => { tracker = options; } };
+  const native = loadCrashlytics(undefined, null);
+  native.initGlobalErrorHandling();
+  const error = Object.assign(new Error('native'), { code: 'failed' });
+  handle(error, false);
+  assert.deepEqual(previous.mock.calls[0].arguments, [error, false]);
+  tracker.onUnhandled(1, new Error('native async'));
+
+  const listeners = {};
+  global.window = { addEventListener(name, handler) { assert.ok(!listeners[name]); listeners[name] = handler; } };
+  const web = loadFirebaseModule('crashlytics', null, null, null, 'web');
+  web.initGlobalErrorHandling();
+  web.initGlobalErrorHandling();
+  listeners.error({ message: 'web' });
+  listeners.unhandledrejection({ reason: new Error('web async') });
+  assert.deepEqual(getLogEntries().slice(start).map(({ level, message }) => [level, message]), [
+    ['error', 'unhandled_js_error Error: native {code: failed}'],
+    ['error', 'unhandled_rejection Error: native async'],
+    ['error', 'unhandled_js_error web'],
+    ['error', 'unhandled_rejection Error: web async'],
+  ]);
 });
 
 test('Crashlytics startup skips invalid metadata and isolates native failures', async t => {
@@ -282,7 +319,7 @@ const loadNotificationService = ({ isExpoGo = true } = {}) => {
     ['firebase/firestore', {}],
     ['../config/firebase', { db: {}, auth: { currentUser: { uid: 'current', emailVerified: true } } }],
     ['../utils/i18n', { t: (key) => key }],
-    ['../utils/scheduleTime', { buildLessonOccurrences: () => [] }],
+    ['../utils/scheduleTime', { ...require('../src/utils/scheduleTime.js'), buildLessonOccurrences: () => [] }],
     ['../utils/reminderSettings', {
       normalizeScheduleReminder: () => ({ enabled: false }),
       normalizeSubjectReminder: () => null,

@@ -1,5 +1,5 @@
 import { getLocale, t } from "./i18n";
-import { calculateScheduleWeek, createDateAtTime, normalizeScheduleRepeat, parseTimeToMinutes } from "./scheduleTime";
+import { calculateScheduleWeek, createDateAtTime, normalizeScheduleRepeat, parseTimeToMinutes, scheduleDayAtOffset } from "./scheduleTime";
 import { formatOccurrenceDayLabel, normalizeLessonRef } from "./taskLessonLinking";
 
 export const TODAY_MARKER_KEY = "today-marker";
@@ -116,7 +116,7 @@ export const getTaskDeadline = (task) => {
   if (!day) return Infinity;
   const start = createDateAtTime(day, task.lessonRef.start);
   // Date-only tasks can still be done until the end of that day.
-  return start ? start.getTime() : day.setDate(day.getDate() + 1);
+  return start ? start.getTime() : scheduleDayAtOffset(day, 1).getTime();
 };
 
 const urgency = (task) => {

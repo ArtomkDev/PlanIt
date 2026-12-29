@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 import sharp from 'sharp';
 import { z } from 'zod';
+import { passesModeration } from './contentModeration.js';
 
 const DAY = 86400000;
 const AVATAR_SIZE = 512;
@@ -58,9 +59,18 @@ export const avatarStatus = state => ({
   avatarBlocked: state.blocked === true, avatarReports: state.reportCount ?? 0,
 });
 
-export async function readAccountPhoto(db, uid) {
-  const photoURL = (await profileRef(db, uid).get()).data()?.photoURL;
+function publishedPhoto(profile) {
+  const photoURL = profile.data()?.photoURL;
   return typeof photoURL === 'string' && photoURL ? photoURL : undefined;
+}
+
+export async function readAccountPhoto(db, uid) {
+  return publishedPhoto(await profileRef(db, uid).get());
+}
+
+export async function readAccountPhotos(db, uids) {
+  const profiles = await db.getAll(...uids.map(uid => profileRef(db, uid)), { fieldMask: ['photoURL'] });
+  return new Map(profiles.map(profile => [profile.id, publishedPhoto(profile)]));
 }
 
 export function avatarOwner(url, bucket) {
@@ -92,23 +102,6 @@ const encode = async (input, fit = 'cover') => {
     throw new AvatarError('invalid_image', 400);
   }
 };
-
-async function moderate(image, apiKey, fetchImpl) {
-  const region = process.env.PLANIT_RECOGNITION_REGION || 'global';
-  if (!['eu', 'global'].includes(region)) throw new AvatarError('unavailable', 503);
-  const base = region === 'eu' ? 'https://eu.api.openai.com/v1/' : 'https://api.openai.com/v1/';
-  const response = await fetchImpl(base + 'moderations', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'omni-moderation-latest',
-      input: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image.toString('base64') } }],
-    }),
-  });
-  if (!response.ok) throw new AvatarError('unavailable', 503);
-  const { results } = await response.json();
-  if (results?.length !== 1 || results[0]?.flagged !== false) throw new AvatarError('rejected', 422);
-}
 
 const isGooglePhoto = url => url.protocol === 'https:' && url.hostname.endsWith('.googleusercontent.com');
 
@@ -157,7 +150,9 @@ async function changeAvatar(db, bucket, uid, body, { apiKey, getUser, fetchImpl 
   const source = body.action === 'google' ? await readGooglePhoto(uid, getUser, fetchImpl) : Buffer.from(body.image, 'base64');
   if (body.action === 'upload' && source.length > MAX_UPLOAD_BYTES) throw new AvatarError('invalid_image', 400);
   const image = await encode(source);
-  await moderate(image, apiKey, fetchImpl);
+  if (!await passesModeration({ image: image.toString('base64'), apiKey, fetchImpl })) {
+    throw new AvatarError('rejected', 422);
+  }
 
   const path = `avatars/${uid}/${randomUUID()}.jpg`;
   const url = downloadUrl(bucket.name, path, randomUUID());
@@ -284,6 +279,20 @@ export async function avatarPreview(path, bucket = getStorage().bucket()) {
   const [image] = await bucket.file(path).download();
   const preview = await sharp(image).resize(PREVIEW_SIZE, PREVIEW_SIZE).jpeg({ quality: 70 }).toBuffer();
   return 'data:image/jpeg;base64,' + preview.toString('base64');
+}
+
+// Member lists can show published photos without exposing download tokens or account paths.
+export async function publishedAvatarPreviews(db, uids, bucket) {
+  if (!uids.length) return [];
+  const photos = await readAccountPhotos(db, uids);
+  return Promise.all(uids.map(async uid => {
+    const url = photos.get(uid);
+    if (!url) return '';
+    const storage = bucket ?? getStorage().bucket();
+    const owner = avatarOwner(url, storage.name);
+    if (owner?.uid !== uid) return '';
+    return avatarPreview(owner.path, storage).catch(() => '');
+  }));
 }
 
 export async function reportedAvatars(db, bucket = getStorage().bucket()) {

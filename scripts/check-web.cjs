@@ -211,7 +211,7 @@ async function checkExport(origin) {
       const response = await get(route, 302);
       assert.equal(new URL(response.headers.get('location'), origin).href, new URL('/settings/orbit', origin).href);
     }
-    const appRoutes = ['/', '/index.html', '/auth', '/password-reset', '/password-reset/', '/settings/about', '/settings/admin',
+    const appRoutes = ['/', '/index.html', '/auth', '/password-reset', '/password-reset/', '/assistant', '/settings/about', '/settings/admin',
       '/settings/orbit', '/settings/orbit/planner', '/settings/orbit/assistant', '/share/DEPLOYTEST123'];
     const responses = await Promise.all(appRoutes.map(async route => [route, await get(route)]));
     const expectedCsp = policy.split(';').map(value => value.trim());

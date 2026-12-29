@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../config/storeEdition.cjs';
 import { StatusBar } from 'expo-status-bar';
 import { requireOptionalNativeModule } from 'expo';
 import * as SystemUI from 'expo-system-ui';
@@ -104,7 +105,7 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
     ? require('../pages/Settings/components/Premium/AssistantNotice').default : null;
   const FocusUpdates = globalSettings?.focus?.run
     ? require('../pages/Tasks/components/FocusUpdates').default : null;
-  const WeeklyPlanUpdates = globalSettings?.weeklyPlan?.options?.auto === true
+  const WeeklyPlanUpdates = orbitEnabled && globalSettings?.weeklyPlan?.options?.auto === true
     ? require('../pages/Settings/components/Premium/WeeklyPlanUpdates').default : null;
   const hasSchedules = schedules && schedules.length > 0;
   const hasUsableSchedule = hasSchedules && !!schedule;
@@ -273,7 +274,7 @@ export default function MainLayout({ guest, onStartupReady, onExitGuest, pending
     <GuestSignInContext.Provider value={requestGuestSignIn}>
     <OwnerSessionProvider user={user} lang={lang}>
     <KeyBindingsProvider overrides={globalSettings?.keyBindings}>
-      {user?.uid && !isLoading && <PremiumNotice key={`premium-${user.uid}`} uid={user.uid} lang={lang}
+      {orbitEnabled && user?.uid && !isLoading && <PremiumNotice key={`premium-${user.uid}`} uid={user.uid} lang={lang}
         canWelcome={isOnline && !onStartupReady && !showOverlay && !isBlocking && !conflictQueue.length
           && !hasPresentedSheets && !isImagePreviewOpen && !importModalVisible && !showWidgetConfig
           && !notificationsPopoverVisible && !pendingShareSchedule} />}

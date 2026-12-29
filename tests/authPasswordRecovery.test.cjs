@@ -29,6 +29,7 @@ const createRecoveryHandler = (request) => {
     isLoading: false,
     validateEmail: () => true,
     triggerHaptic: () => {},
+    logAuthFailure: (operation, error) => { state.failure = [operation, error.code]; },
     t: (key) => key,
     setPendingAction: (value) => { state.loading = value; },
     setFormError: (value) => { state.error = value; },
@@ -59,6 +60,7 @@ test('a failed password recovery retry cannot retain a previous success message'
   });
   await handler();
   assert.equal(state.error, 'auth.errors.reset_failed');
+  assert.deepEqual(state.failure, ['password-reset', 'account-email/email-failed']);
   assert.equal(state.success, '');
   assert.equal(state.loading, null);
 });

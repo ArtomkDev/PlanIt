@@ -73,10 +73,17 @@ export function canUpgradeTrial(rights, now) {
     && !premiumSandboxEnabled();
 }
 
-export function recognitionBonus(entitlements, now) {
-  if (!(entitlements.recognitionBonusUntil > now)) return 0;
-  const count = entitlements.recognitionBonusCount ?? 5;
-  return Number.isInteger(count) && count >= 1 && count <= 10 ? count : 0;
+const unlimitedField = { recognition: 'unlimitedRecognition', assistant: 'unlimitedAssistant' };
+
+export function aiAllowance(entitlements, service, now) {
+  const until = entitlements?.[service + 'BonusUntil'];
+  // Older recognition grants stored only an expiry and always added five attempts.
+  const count = entitlements?.[service + 'BonusCount'] ?? (service === 'recognition' ? 5 : 0);
+  const active = Number.isSafeInteger(until) && until > now && Number.isInteger(count) && count >= 1 && count <= 10;
+  return {
+    unlimited: entitlements?.[unlimitedField[service]] === true,
+    bonusCount: active ? count : 0, bonusUntil: active ? until : 0,
+  };
 }
 
 export function getOrCreateAccountAccess(db, uid, generate = generatePublicId) {
@@ -200,13 +207,16 @@ export async function resolveAccount(db, tx, publicId) {
   if (!uid) throw new Error('unknown_public_id');
   const ref = accountRef(db, uid);
   const [profile, deletion] = await Promise.all([tx.get(ref), tx.get(db.doc('deleted_accounts/' + uid))]);
-  if (profile.data()?.publicId !== publicId || deletion.exists) throw new Error('inactive_account');
-  const { entitlements = {}, accessHistory = [] } = profile.data();
-  return { uid, ref, entitlements, accessHistory };
+  const account = profile.data();
+  if (account?.publicId !== publicId || deletion.exists) throw new Error('inactive_account');
+  const {
+    entitlements = {}, accessHistory = [], subscriptionStartedAt, trialStartedAt, manualStartedAt, devStartedAt,
+  } = account;
+  return { uid, ref, entitlements, accessHistory, subscriptionStartedAt, trialStartedAt, manualStartedAt, devStartedAt };
 }
 
-export function setUnlimited(tx, account, unlimited) {
-  tx.update(account.ref, { 'entitlements.unlimitedRecognition': unlimited });
+export function setUnlimited(tx, account, unlimited, service = 'recognition') {
+  tx.update(account.ref, { ['entitlements.' + unlimitedField[service]]: unlimited });
 }
 
 // Only trusted administration code can resolve an ID or change access.

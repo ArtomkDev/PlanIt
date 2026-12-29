@@ -48,10 +48,11 @@ export default function RecognitionFragment({ sources, value, onChange, cloud })
     active.current = controller;
     setBusy(true);
     setError(null);
-    const timer = setTimeout(() => controller.abort(), 125000);
+    const timer = setTimeout(() => controller.abort(new Error('timeout')), 125000);
     try {
       await operation(controller.signal);
     } catch (reason) {
+      if (reason.message === 'paused') return;
       const known = ['limit', 'cache_miss', 'rejected', 'verification', 'size', 'invalid', 'not_schedule', 'unreadable'];
       setError(known.includes(reason.message) ? reason.message : 'unavailable');
     } finally {

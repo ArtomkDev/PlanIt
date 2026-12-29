@@ -1,4 +1,4 @@
-import { buildLessonOccurrences, createDateAtTime, formatLocalDateKey, normalizeScheduleDate, parseTimeToMinutes } from './scheduleTime';
+import { buildLessonOccurrences, createDateAtTime, formatLocalDateKey, normalizeScheduleDate, scheduleDayAtOffset } from './scheduleTime';
 import { createTaskLessonRefresher } from './taskLessonLinking';
 import { getTaskDeadline } from './taskViewFilter';
 
@@ -96,8 +96,7 @@ export function getPlanBlocksWithStatus(schedules, blocks, entries, now = Date.n
     const day = date.getTime();
     if (!classesByDay.has(day)) {
       // Include classes that run past midnight and blocks shifted to a different time zone.
-      date.setDate(date.getDate() - 1);
-      classesByDay.set(day, getScheduleClasses(schedules, date, 3));
+      classesByDay.set(day, getScheduleClasses(schedules, scheduleDayAtOffset(date, -1), 3));
     }
     const conflict = classesByDay.get(day).some(({ startAt, endAt }) => startAt < end && endAt > start);
     if (conflict) return { ...block, status: 'class_conflict' };
@@ -108,25 +107,7 @@ export function getPlanBlocksWithStatus(schedules, blocks, entries, now = Date.n
 
 export function plannerDates(weekStart) {
   const first = normalizeScheduleDate(weekStart);
-  return Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(first);
-    day.setDate(day.getDate() + index);
-    return day;
-  });
-}
-
-// A nonexistent local time should stop at the spring transition, not drift an hour later.
-function availabilityTime(date, time) {
-  const value = createDateAtTime(date, time);
-  if (!value) return null;
-  const requested = parseTimeToMinutes(time);
-  if (value.getHours() * 60 + value.getMinutes() > requested) {
-    const offset = value.getTimezoneOffset();
-    while (value > date && new Date(value.getTime() - MINUTE).getTimezoneOffset() === offset) {
-      value.setTime(value.getTime() - MINUTE);
-    }
-  }
-  return value;
+  return Array.from({ length: 7 }, (_, index) => scheduleDayAtOffset(first, index));
 }
 
 // The time picker can only select the first occurrence of a repeated wall-clock minute.
@@ -146,8 +127,7 @@ function repeatedHour(from, to) {
 
 function getFreeDays(schedules, options, now, reserved) {
   const { weekStart, hours, busy = [], daysOff, breakMinutes } = options;
-  const yesterday = normalizeScheduleDate(weekStart ?? now);
-  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterday = scheduleDayAtOffset(normalizeScheduleDate(weekStart ?? now), -1);
   const pause = breakMinutes * MINUTE;
   const unavailable = [
     ...getScheduleClasses(schedules, yesterday, 8),
@@ -158,16 +138,15 @@ function getFreeDays(schedules, options, now, reserved) {
 
   const days = [];
   for (let offset = 1; offset <= 7; offset += 1) {
-    const date = new Date(yesterday);
-    date.setDate(date.getDate() + offset);
+    const date = scheduleDayAtOffset(yesterday, offset);
     if (daysOff.includes(date.getDay())) continue;
     const { start, end } = hours?.[date.getDay()] ?? options;
-    const from = availabilityTime(date, start);
-    const to = availabilityTime(date, end);
+    const from = createDateAtTime(date, start);
+    const to = createDateAtTime(date, end);
     if (!from || !to || from >= to || to <= now) continue;
 
     const personal = busy.filter(item => item.day === date.getDay()).map(item => ({
-      startAt: availabilityTime(date, item.start), endAt: availabilityTime(date, item.end),
+      startAt: createDateAtTime(date, item.start), endAt: createDateAtTime(date, item.end),
     }));
     const intervals = [...unavailable, ...personal, ...repeatedHour(from, to)]
       .filter(item => item.endAt > item.startAt).sort((a, b) => a.startAt - b.startAt);
@@ -253,7 +232,7 @@ function fitsBlock(days, block, dailyLimit) {
 function currentPlanningWindow(options, now) {
   if (!options.weekStart) return options;
   const lastDay = plannerDates(options.weekStart).reverse().find(day => !options.daysOff.includes(day.getDay()));
-  if (!lastDay || availabilityTime(lastDay, options.hours?.[lastDay.getDay()]?.end ?? options.end) > now) return options;
+  if (!lastDay || createDateAtTime(lastDay, options.hours?.[lastDay.getDay()]?.end ?? options.end) > now) return options;
 
   // After the last study day, missed work should already appear next week, even before the weekend ends.
   const first = normalizeScheduleDate(now);
@@ -492,8 +471,8 @@ export function forecastDrafts(schedules, plan, schedule, drafts, now = Date.now
 
 export function nextWeekSuggestion(schedules, plan, selected, now = Date.now()) {
   if (!plan?.options || !Array.isArray(plan.blocks)) return null;
-  const monday = normalizeScheduleDate(now);
-  monday.setDate(monday.getDate() + 7 - (monday.getDay() + 6) % 7);
+  const today = normalizeScheduleDate(now);
+  const monday = scheduleDayAtOffset(today, 7 - (today.getDay() + 6) % 7);
   const options = { ...plan.options, weekStart: formatLocalDateKey(monday), catchUp: false };
   const work = getPlannerTasks(schedules).filter(entry => selected.has(entry.schedule.id)
     && entry.deadline > monday && (entry.task.estimatedMinutes || plan.durations?.[entry.key]))

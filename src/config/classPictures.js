@@ -1,3 +1,4 @@
+import { orbitEnabled } from './storeEdition.cjs';
 import { cleanPattern, patternContrast } from './classPatterns.js';
 
 function pack(id, colorsByPicture, premium = false) {
@@ -94,10 +95,10 @@ const patternArtwork = new WeakMap();
 // Subject artwork takes precedence over its fallback colour or gradient.
 export function getClassArtwork(subject, premium) {
   const value = subject?.pattern;
-  if (!value || typeof value !== 'object') return getClassPicture(subject?.picture, premium);
+  if (!value || typeof value !== 'object') return getClassPicture(subject?.picture, orbitEnabled && premium);
   if (patternArtwork.has(value)) return patternArtwork.get(value);
   const pattern = cleanPattern(value);
-  if (!pattern) return getClassPicture(subject.picture, premium);
+  if (!pattern) return getClassPicture(subject.picture, orbitEnabled && premium);
   const artwork = { pattern, colors: pattern.base.colors, ...patternContrast(pattern) };
   patternArtwork.set(value, artwork);
   return artwork;

@@ -4,6 +4,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
 const { randomUUID } = require('node:crypto');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const { getAttachmentStorageLimit } = require('../functions/src/attachmentLimits.cjs');
 const babel = require('@babel/core');
 const { IDBFactory, IDBObjectStore } = require('fake-indexeddb');
@@ -253,6 +254,45 @@ test('native attachment cache operations stay inside the file directory with inv
   assert.ok(env.files.has(second.localUri));
 });
 
+test('deleting a native file by cache key removes its own directory and preserves the fallback directory', async () => {
+  for (const platform of ['android', 'ios']) {
+    const env = environment(platform);
+    const service = env.attachments();
+    const [selected, other] = await service.storeAttachmentDrafts([
+      nativeDraft(env, 'first'), { ...nativeDraft(env, 'other'), cacheKey: 'attachment' },
+    ]);
+    await service.deleteLocalAttachmentCache('..');
+    await service.deleteLocalAttachmentCache(selected.cacheKey);
+    assert.equal((await service.getAttachmentCacheState(selected)).status, 'missing');
+    assert.equal((await service.getAttachmentCacheState(other)).uri, other.localUri);
+    assert.deepEqual(env.removed, [selected.localUri.slice(0, selected.localUri.lastIndexOf('/') + 1)]);
+  }
+});
+
+test('legacy HTTPS sources require an offline copy even when stored in localUri or uri', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  for (const platform of ['android', 'ios', 'web']) {
+    const env = environment(platform);
+    const service = env.attachments();
+    t.after(() => service.releaseAttachmentObjectUrls());
+    service.setAttachmentNetworkAvailable(false);
+    const source = nativeDraft(env);
+    for (const field of ['localUri', 'uri']) {
+      const file = { id: field, name: 'document.pdf', size: source.size, [field]: 'https://example.invalid/document.pdf' };
+      assert.equal((await service.getAttachmentCacheState(file)).status, 'remote');
+      await assert.rejects(service.ensureLocalAttachment(file), { attachmentCode: 'offline_missing' });
+      const saved = await service.cacheAttachmentFromLocalUri(file, source.localUri, {
+        required: true, sourceBlob: new Blob([env.files.get(source.localUri)]),
+      });
+      const prepared = await service.ensureLocalAttachment(file);
+      assert.equal(prepared.openUri, saved.localUri);
+      assert.equal(prepared.cacheState, 'local');
+    }
+  }
+});
+
 for (const platform of ['android', 'web']) {
   test(platform + ': a cache entry for one cloud file is unavailable to a different cloud file', async t => {
     if (platform === 'web') {
@@ -280,9 +320,12 @@ for (const platform of ['android', 'web']) {
       status: 'remote', uri: null, stale: false,
     });
     service.setAttachmentNetworkAvailable(false);
+    const urls = platform === 'web' && t.mock.method(URL, 'createObjectURL');
     const read = service.ensureLocalAttachment(file);
     auth.currentUser = { uid: 'another', emailVerified: true };
+    service.releaseAttachmentObjectUrls();
     await assert.rejects(read, { attachmentCode: 'auth_required' });
+    if (urls) assert.equal(urls.mock.callCount(), 0, 'a late read must not reopen the previous account’s file');
     for (const user of [auth.currentUser, null, { uid: 'account', emailVerified: false }]) {
       auth.currentUser = user;
       assert.equal((await service.getAttachmentCacheState(file, { includeUri: true })).uri, null);
@@ -351,6 +394,141 @@ test('a failed cloud deletion preserves the offline file, and a successful retry
   denied = false;
   await service.deleteStoredAttachment(cloud);
   assert.equal(env.files.has(local.localUri), false);
+});
+
+for (const platform of ['android', 'ios', 'web']) {
+  test(platform + ': deleting a file or clearing an account prevents a late download from restoring it', async t => {
+    if (platform === 'web') {
+      const original = global.indexedDB;
+      global.indexedDB = new IDBFactory();
+      t.after(() => { global.indexedDB = original; });
+    }
+    const env = environment(platform);
+    env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+    const file = { id: 'file', name: 'file.pdf', size: 3, storagePath: 'users/account/attachments/file/rev/file.pdf' };
+    const bytes = Uint8Array.of(1, 2, 3).buffer;
+    let download;
+    env.mocks['firebase/storage'] = { ref: (_, path) => path, getBytes: () => download() };
+    const service = env.attachments();
+    t.after(() => service.releaseAttachmentObjectUrls());
+
+    for (const remove of [
+      () => service.deleteLocalAttachmentCache(file),
+      () => service.clearAllLocalAttachmentCaches({ ownerId: 'account' }),
+    ]) {
+      const started = Promise.withResolvers();
+      const gate = Promise.withResolvers();
+      download = () => { started.resolve(); return gate.promise; };
+      const pending = service.ensureLocalAttachment(file);
+      const shared = service.ensureLocalAttachment(file);
+      await started.promise;
+      await remove();
+      gate.resolve(bytes);
+      await Promise.all([pending, shared].map(read => assert.rejects(read, { attachmentCode: 'download_failed' })));
+      assert.equal((await service.getAttachmentCacheState(file)).status, 'remote');
+      assert.equal(env.files.size, 0);
+    }
+
+    download = async () => bytes;
+    assert.equal((await service.ensureLocalAttachment(file)).cacheState, 'local');
+  });
+}
+
+test('a native write finishing after deletion cannot replace a newer download', async () => {
+  const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  let downloads = 0;
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path, getBytes: async () => Uint8Array.of(1, 2, ++downloads).buffer,
+  };
+  env.mocks['expo-file-system'].File.prototype.write = async function (bytes) {
+    if (bytes[2] === 1) { started.resolve(); await gate.promise; }
+    env.files.set(this.uri, Buffer.from(bytes));
+  };
+  const service = env.attachments();
+  const file = { id: 'file', name: 'file.pdf', size: 3, storagePath: 'users/account/attachments/file/rev/file.pdf' };
+  const first = service.ensureLocalAttachment(file);
+  await started.promise;
+  await service.deleteLocalAttachmentCache(file);
+  const second = service.ensureLocalAttachment(file);
+  await new Promise(resolve => setImmediate(resolve));
+  gate.resolve();
+  await assert.rejects(first, { attachmentCode: 'download_failed' });
+  const current = await second;
+  assert.equal((await service.getAttachmentCacheState(file)).uri, current.localUri);
+  assert.deepEqual([...env.files.values()], [Buffer.from([1, 2, 2])]);
+});
+
+test('account cleanup keeps pending downloads from other accounts and explicitly preserved files', async () => {
+  const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  const file = { id: 'file', name: 'file.pdf', size: 3, storagePath: 'users/account/attachments/file/rev/file.pdf' };
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  env.mocks['firebase/storage'] = { ref: (_, path) => path, getBytes: () => { started.resolve(); return gate.promise; } };
+  const service = env.attachments();
+  const pending = service.ensureLocalAttachment(file);
+  await started.promise;
+  await service.clearAllLocalAttachmentCaches({ ownerId: 'other' });
+  await service.clearAllLocalAttachmentCaches({ ownerId: 'account', preserve: [file] });
+  gate.resolve(Uint8Array.of(1, 2, 3).buffer);
+  const result = await pending;
+  assert.equal((await service.getAttachmentCacheState(file)).uri, result.localUri);
+  assert.deepEqual([...env.files.values()], [Buffer.from([1, 2, 3])]);
+});
+
+test('a native manifest commit overlapping sign-out preserves the owner’s copy unless cleanup removes it', async () => {
+  for (const clear of [false, true]) {
+    const env = environment();
+    const { auth } = env.mocks['../config/firebase'];
+    const owner = { uid: 'account', emailVerified: true };
+    auth.currentUser = owner;
+    const file = { id: 'file', name: 'file.pdf', size: 3, storagePath: 'users/account/attachments/file/rev/file.pdf' };
+    env.mocks['firebase/storage'] = { ref: (_, path) => path, getBytes: async () => Uint8Array.of(1, 2, 3).buffer };
+    const service = env.attachments();
+    if (!clear) await service.ensureLocalAttachment(file);
+    const storage = env.mocks['@react-native-async-storage/async-storage'];
+    const started = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    const setItem = storage.setItem;
+    storage.setItem = async (...args) => {
+      started.resolve();
+      await gate.promise;
+      return setItem(...args);
+    };
+    const pending = service.ensureLocalAttachment(file, { forceDownload: true });
+    await started.promise;
+    auth.currentUser = null;
+    const cleanup = clear && service.clearAllLocalAttachmentCaches({ ownerId: owner.uid });
+    await new Promise(resolve => setImmediate(resolve));
+    gate.resolve();
+    await Promise.all([cleanup, assert.rejects(pending, { attachmentCode: clear ? 'download_failed' : 'auth_required' })]);
+    auth.currentUser = owner;
+    assert.equal((await service.getAttachmentCacheState(file)).status, clear ? 'remote' : 'local');
+    assert.equal(env.files.size, clear ? 0 : 1);
+  }
+});
+
+test('deleting during a cache lookup also stops a queued forced refresh before it reaches storage', async () => {
+  const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  let downloads = 0;
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path, getBytes: async () => { downloads++; return Uint8Array.of(1, 2, 3).buffer; },
+  };
+  const service = env.attachments();
+  const file = { id: 'file', name: 'file.pdf', size: 3, storagePath: 'users/account/attachments/file/rev/file.pdf' };
+  const pending = service.ensureLocalAttachment(file);
+  const forced = service.ensureLocalAttachment(file, { forceDownload: true });
+  await Promise.all([
+    service.deleteLocalAttachmentCache(file),
+    assert.rejects(pending, { attachmentCode: 'download_failed' }),
+    assert.rejects(forced, { attachmentCode: 'download_failed' }),
+  ]);
+  assert.equal(downloads, 0);
+  assert.equal(env.files.size, 0);
 });
 
 test('local-only conversion queues cloud cleanup only after local bytes and their index are durable', async () => {
@@ -486,6 +664,35 @@ test('a rejected native upload closes its blob and does not retry the whole file
   assert.equal(closed, 1);
 });
 
+test('native Base64 uploads validate the decoded length before sending a fallback read', async t => {
+  const original = global.XMLHttpRequest;
+  global.XMLHttpRequest = class {
+    open() {}
+    send() { queueMicrotask(() => this.onerror()); }
+  };
+  t.after(() => { if (original === undefined) delete global.XMLHttpRequest; else global.XMLHttpRequest = original; });
+  for (const platform of ['android', 'ios']) {
+    const env = environment(platform);
+    const draft = nativeDraft(env);
+    const uploads = [];
+    let encoded = Buffer.from('x').toString('base64');
+    env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+    env.mocks['expo-file-system/legacy'] = { ...env.fs, readAsStringAsync: async () => encoded };
+    env.mocks['firebase/storage'] = {
+      ref: (_, location) => location,
+      uploadString: async (_, data, format) => uploads.push(Buffer.from(data, format)),
+    };
+    const service = env.attachments();
+    const upload = () => service.uploadAttachmentDraft(draft, { userId: 'account', skipAuthRefresh: true });
+    await assert.rejects(upload(), { attachmentCode: 'file_read_failed' });
+    assert.equal(uploads.length, 0);
+    encoded = env.files.get(draft.localUri).toString('base64');
+    if (platform === 'ios') encoded += '\n';
+    await upload();
+    assert.deepEqual(uploads, [env.files.get(draft.localUri)]);
+  }
+});
+
 for (const platform of ['android', 'web']) {
   for (const [scenario, size, rejectWebp, expectedEncodes] of [
     ['target reached', 300 * 1024, false, 1],
@@ -614,6 +821,66 @@ test('upload auth refreshes an unverified cached claim but rejects a session cha
     assert.deepEqual(requests, [undefined, true]);
   }
 });
+
+for (const platform of ['web', 'android', 'ios']) {
+  test(platform + ': an upload cannot publish a local copy after the account changes', async t => {
+    const env = environment(platform);
+    const { auth } = env.mocks['../config/firebase'];
+    const owner = { uid: 'account', emailVerified: true, getIdTokenResult: async () => ({ claims: { email_verified: true } }) };
+    const switchAccount = () => { auth.currentUser = { uid: 'another', emailVerified: true }; };
+    const transfer = Promise.withResolvers();
+    let duringCache = false;
+    const urls = t.mock.method(URL, 'createObjectURL');
+    if (platform === 'web') {
+      const original = global.indexedDB;
+      global.indexedDB = new IDBFactory();
+      t.after(() => { global.indexedDB = original; });
+      const put = IDBObjectStore.prototype.put;
+      t.mock.method(IDBObjectStore.prototype, 'put', function (...args) {
+        if (duringCache) switchAccount();
+        return put.apply(this, args);
+      });
+    } else {
+      const original = global.XMLHttpRequest;
+      global.XMLHttpRequest = class {
+        open() {}
+        send() { this.response = { close() {} }; queueMicrotask(() => this.onload()); }
+      };
+      t.after(() => { if (original === undefined) delete global.XMLHttpRequest; else global.XMLHttpRequest = original; });
+      env.mocks['expo-file-system/legacy'] = { ...env.fs, copyAsync: async options => {
+        await env.fs.copyAsync(options);
+        if (duringCache) switchAccount();
+      } };
+    }
+    env.mocks['firebase/storage'] = {
+      ref: (_, location) => location,
+      uploadBytesResumable: () => ({ on: (_event, _progress, _fail, done) => {
+        if (duringCache) done();
+        else transfer.resolve(done);
+      } }),
+    };
+    const service = env.attachments();
+    t.after(() => service.releaseAttachmentObjectUrls());
+    const draft = platform === 'web'
+      ? { id: 'file', name: 'file.pdf', size: 3, file: new Blob(['pdf']) }
+      : nativeDraft(env);
+    const initialFiles = [...env.files];
+    const upload = () => service.uploadAttachmentDraft(draft, { userId: owner.uid });
+    auth.currentUser = owner;
+    const pending = upload();
+    const finish = await transfer.promise;
+    switchAccount();
+    service.releaseAttachmentObjectUrls();
+    await service.clearAllLocalAttachmentCaches({ ownerId: owner.uid });
+    finish();
+    await assert.rejects(pending, { attachmentCode: 'auth_required' });
+    duringCache = true;
+    auth.currentUser = owner;
+    await assert.rejects(upload(), { attachmentCode: 'auth_required' });
+    assert.equal(urls.mock.calls.length, 0);
+    assert.deepEqual([...env.files], initialFiles);
+  });
+}
 
 test('reuploading the same attachment creates an immutable path for each cloud revision', async t => {
   const env = environment();
@@ -922,26 +1189,127 @@ test('Android keeps GIF frames in the photo picker and reads the original file a
   assert.equal(record.mimeType, 'image/gif');
 });
 
-test('Android binary export handles a full-size ZIP offline without Base64', async () => {
+function androidDownloadEnvironment(size) {
   const env = environment();
   const uri = 'file:///cache/archive.zip';
-  const bytes = Buffer.alloc(20 * 1024 * 1024, 0x4a);
+  const bytes = Buffer.alloc(size, 0x4a);
+  for (let index = 0; index < bytes.length; index += 4093) bytes[index] = index % 251;
   env.files.set(uri, bytes);
+  const reads = [];
+  const closed = [];
+  const created = [];
+  const native = env.mocks['expo-file-system'];
+  native.FileMode = { ReadOnly: 'r', WriteOnly: 'w' };
+  native.File.prototype.open = function (mode) {
+    if (mode === 'w' && env.failure === 'unsupported') throw new Error('No write handle');
+    const data = mode === 'r' ? env.files.get(this.uri) : Buffer.alloc(bytes.length);
+    if (mode === 'w') env.files.set(this.uri, data);
+    let offset = 0;
+    return {
+      size: data.length,
+      readBytes: async length => {
+        reads.push(length);
+        if (env.failure === 'empty' && offset) return Buffer.alloc(0);
+        if (env.failure === 'short' && length === 3) length = 2;
+        const chunk = data.subarray(offset, offset + length);
+        offset += chunk.length;
+        return chunk;
+      },
+      writeBytes: async chunk => {
+        if (env.failure === 'write' && offset) throw new Error('storage full');
+        offset += chunk.copy(data, offset);
+      },
+      close: () => {
+        closed.push(mode);
+        if (env.failure === 'close-' + mode) throw new Error('close failed');
+      },
+    };
+  };
   env.mocks['expo-file-system/legacy'] = {
     ...env.fs,
     StorageAccessFramework: {
       requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'content://downloads/' }),
-      createFileAsync: async (dir, name) => dir + name,
+      createFileAsync: async (dir, name) => {
+        const output = dir + (created.length ? created.length + '-' : '') + name;
+        created.push(output);
+        return output;
+      },
+      deleteAsync: env.fs.deleteAsync,
     },
   };
   const service = env.attachments();
   service.setAttachmentNetworkAvailable(false);
-  const [saved] = await service.storeAttachmentDrafts([{
-    id: 'archive', name: 'archive.zip', size: bytes.length, localUri: uri, mimeType: 'application/zip',
-  }]);
+  const draft = { id: 'archive', name: 'archive.zip', size, localUri: uri, mimeType: 'application/zip' };
+  return { env, bytes, reads, closed, created, service, draft };
+}
+
+test('Android binary export streams a full-size ZIP offline and removes a failed partial copy', async () => {
+  const { env, bytes, reads, closed, created, service, draft } = androidDownloadEnvironment(20 * 1024 * 1024);
+  const [saved] = await service.storeAttachmentDrafts([draft]);
   const exported = await service.openAttachment(saved, { download: true });
   assert.equal(exported.downloadUri, 'content://downloads/archive.zip');
   assert.equal(Buffer.compare(env.files.get(exported.downloadUri), bytes), 0);
+  assert.equal(reads.reduce((sum, size) => sum + size, 0), bytes.length);
+  assert.ok(Math.max(...reads) <= 1024 * 1024);
+  assert.deepEqual(closed.sort(), ['r', 'w']);
+
+  env.failure = 'write';
+  closed.length = 0;
+  await assert.rejects(service.openAttachment(saved, { download: true }), { attachmentCode: 'download_failed' });
+  assert.deepEqual(closed.sort(), ['r', 'w']);
+  assert.equal(created.length, 2);
+  assert.equal(env.files.has(created[1]), false);
+  assert.equal(Buffer.compare(env.files.get(exported.downloadUri), bytes), 0);
+  assert.equal(Buffer.compare(env.files.get(saved.localUri), bytes), 0);
+});
+
+test('Android export handles the chunk boundary, short reads and providers without write handles', async () => {
+  const chunk = 1024 * 1024;
+  for (const [size, failure, expectedReads, expectedClosed] of [
+    [chunk, null, [], []],
+    [chunk + 1, null, [chunk, 1], ['r', 'w']],
+    [chunk + 3, 'short', [chunk, 3, 1], ['r', 'w']],
+    [chunk + 1, 'unsupported', [], ['r']],
+  ]) {
+    const { env, bytes, reads, closed, service, draft } = androidDownloadEnvironment(size);
+    env.failure = failure;
+    const result = await service.openAttachment(draft, { download: true });
+    assert.equal(Buffer.compare(env.files.get(result.downloadUri), bytes), 0);
+    assert.deepEqual(reads, expectedReads);
+    assert.deepEqual(closed.sort(), expectedClosed);
+  }
+});
+
+test('Android export closes both handles and discards the new document on early EOF or close failure', async () => {
+  for (const failure of ['empty', 'close-r', 'close-w']) {
+    const { env, bytes, closed, created, service, draft } = androidDownloadEnvironment(1024 * 1024 + 1);
+    env.failure = failure;
+    await assert.rejects(service.openAttachment(draft, { download: true }), { attachmentCode: 'download_failed' });
+    assert.deepEqual(closed.sort(), ['r', 'w']);
+    assert.equal(created.length, 1);
+    assert.deepEqual(env.removed, created);
+    assert.equal(env.files.has(created[0]), false);
+    assert.equal(Buffer.compare(env.files.get(draft.localUri), bytes), 0);
+  }
+});
+
+test('Android refuses a truncated legacy SAF export and removes the new document', async () => {
+  const env = environment();
+  const draft = nativeDraft(env);
+  const removed = [];
+  env.mocks['expo-file-system'].File.prototype.bytes = async () => { throw new Error('Legacy provider'); };
+  env.fs.readAsStringAsync = async uri => env.files.get(uri).subarray(0, 1).toString('base64');
+  env.fs.StorageAccessFramework = {
+    requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'content://downloads/' }),
+    createFileAsync: async (directory, name) => directory + name,
+    deleteAsync: async uri => removed.push(uri),
+    writeAsStringAsync: env.fs.writeAsStringAsync,
+  };
+  env.mocks['expo-file-system/legacy'] = { ...env.fs };
+  const service = env.attachments();
+  await assert.rejects(service.openAttachment(draft, { download: true }), { attachmentCode: 'download_failed' });
+  assert.deepEqual(removed, ['content://downloads/' + draft.name]);
+  assert.equal(env.files.size, 1);
 });
 
 test('web picker releases temporary URLs for accepted and rejected files while preserving offline data', async t => {
@@ -1086,6 +1454,78 @@ test('account cleanup revokes cached web URLs whose IndexedDB records were remov
   await service.clearAllLocalAttachmentCaches({ ownerId: 'owner' });
   assert.deepEqual(revokeUrl.mock.calls.map(call => call.arguments[0]), [cached[0].localUri]);
   service.releaseAttachmentObjectUrls();
+});
+
+test('without IndexedDB, web downloads reuse memory until refreshed and release URLs on file or account removal', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = undefined;
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  const { auth } = env.mocks['../config/firebase'];
+  const owner = { uid: 'owner', emailVerified: true };
+  const other = { uid: 'other', emailVerified: true };
+  auth.currentUser = owner;
+  const file = id => ({ id, name: 'file.pdf', size: 3, cloudRevision: 5,
+    storagePath: 'users/' + id + '/attachments/file/rev/file.pdf' });
+  let downloads = 0, fail = false;
+  env.mocks['firebase/storage'] = {
+    ref: (_, path) => path,
+    getBytes: async () => {
+      if (fail) throw new Error('Network error');
+      return Uint8Array.of(1, 2, ++downloads).buffer;
+    },
+  };
+  const service = env.attachments();
+  t.after(() => service.releaseAttachmentObjectUrls());
+  const attachment = file(owner.uid);
+  const first = await service.ensureLocalAttachment(attachment);
+  assert.equal(first.cacheState, 'memory');
+  const again = await service.ensureLocalAttachment(attachment);
+  assert.equal(again.openUri, first.openUri);
+  assert.equal(downloads, 1);
+  const refresh = () => service.ensureLocalAttachment(attachment, { forceDownload: true });
+  fail = true;
+  await assert.rejects(refresh(), { attachmentCode: 'download_failed' });
+  assert.deepEqual(await (await fetch(first.openUri)).bytes(), Uint8Array.of(1, 2, 1));
+  fail = false;
+  const [refreshed, concurrent] = await Promise.all([refresh(), refresh()]);
+  assert.equal(concurrent.openUri, refreshed.openUri);
+  assert.deepEqual(await (await fetch(refreshed.openUri)).bytes(), Uint8Array.of(1, 2, 2));
+  await assert.rejects(fetch(first.openUri));
+  await service.deleteLocalAttachmentCache(attachment);
+  await assert.rejects(fetch(refreshed.openUri));
+
+  const restored = await service.ensureLocalAttachment(attachment);
+  auth.currentUser = other;
+  await assert.rejects(service.ensureLocalAttachment(attachment), { attachmentCode: 'auth_required' });
+  const unrelated = await service.ensureLocalAttachment(file(other.uid));
+  await service.clearAllLocalAttachmentCaches({ ownerId: owner.uid });
+  await assert.rejects(fetch(restored.openUri));
+  assert.deepEqual(await (await fetch(unrelated.openUri)).bytes(), Uint8Array.of(1, 2, 4));
+});
+
+test('a pending web download cannot create a file URL after sign-out during the cache write', async t => {
+  const original = global.indexedDB;
+  global.indexedDB = new IDBFactory();
+  t.after(() => { global.indexedDB = original; });
+  const env = environment('web');
+  const { auth } = env.mocks['../config/firebase'];
+  auth.currentUser = { uid: 'owner', emailVerified: true };
+  env.mocks['firebase/storage'] = { ref: (_, path) => path, getBytes: async () => Uint8Array.of(1, 2, 3).buffer };
+  const service = env.attachments();
+  const put = IDBObjectStore.prototype.put;
+  t.mock.method(IDBObjectStore.prototype, 'put', function (...args) {
+    const request = put.apply(this, args);
+    request.addEventListener('success', () => {
+      auth.currentUser = null;
+      service.releaseAttachmentObjectUrls();
+    });
+    return request;
+  });
+  const urls = t.mock.method(URL, 'createObjectURL');
+  const file = { id: 'notes', name: 'file.pdf', size: 3, storagePath: 'users/owner/attachments/notes/rev/file.pdf' };
+  await assert.rejects(service.ensureLocalAttachment(file), { attachmentCode: 'auth_required' });
+  assert.equal(urls.mock.callCount(), 0);
 });
 
 test('web PDF preview reserves its tab before async work; Word downloads without opening a tab', async t => {
@@ -1241,6 +1681,48 @@ test('account cleanup checks backup ownership and preserves current and archived
   assert.equal(env.files.has(otherAccount.localUri), true);
   assert.equal(env.files.has(guestBackup.localUri), true);
   assert.equal((await service.getAttachmentCacheState(service.normalizeAttachmentLibrary([guest])[0])).status, 'local');
+});
+
+test('a failed attachment cleanup blocks late schedule saves and preserves file ownership for the retry', async t => {
+  const env = environment();
+  let blockedFile;
+  env.mocks['expo-file-system/legacy'] = {
+    ...env.fs,
+    deleteAsync: async uri => {
+      if (blockedFile?.startsWith(uri)) throw new Error('Disk unavailable');
+      return env.fs.deleteAsync(uri);
+    },
+  };
+  const service = env.attachments();
+  const storage = load('src/utils/storage.js', env.mocks);
+  const [account, guest] = await service.storeAttachmentDrafts([nativeDraft(env, 'account'), nativeDraft(env, 'guest')]);
+  const draft = file => ({ global: { fileLibrary: [file] }, schedules: [] });
+  await storage.saveLocalSchedule(draft(account), 'deleted');
+  await storage.saveLocalSchedule(draft(guest));
+  const cleanup = load('src/services/localAccountDataService.js', {
+    ...env.mocks,
+    '../utils/storage': storage,
+    './attachmentService': service,
+    './legalAcceptanceService': { clearLegalAcceptance: async () => {} },
+    './notificationService': { clearAllLocalNotifications: async () => {} },
+    '../widgets/widgetService': { clearWidgetScheduleData: async () => {} },
+  });
+  blockedFile = account.localUri;
+  t.mock.method(console, 'error', () => {});
+  await assert.rejects(cleanup.finishLocalAccountDeletion('deleted'), { code: 'account-deletion/local-cleanup-failed' });
+  assert.equal(env.settings.get('planit_pending_account_cleanup:deleted'), '1');
+  assert.equal(env.files.has(account.localUri), true);
+  await assert.rejects(storage.saveLocalSchedule(draft(guest), 'deleted'), { code: 'local-storage/account-deleted' });
+  assert.equal(await storage.getLocalSchedule('deleted'), null);
+  assert.deepEqual(await storage.getLocalScheduleCopies('deleted'), [draft(account)]);
+
+  blockedFile = null;
+  await cleanup.resumePendingAccountDeletions();
+  assert.equal(env.settings.has('planit_pending_account_cleanup:deleted'), false);
+  assert.equal(env.files.has(account.localUri), false);
+  assert.equal(env.files.has(guest.localUri), true);
+  assert.deepEqual(await storage.getLocalScheduleCopies('deleted'), []);
+  await assert.rejects(storage.saveLocalSchedule(draft(account), 'deleted'), { code: 'local-storage/account-deleted' });
 });
 
 test('pending local account cleanup continues to the next account after a storage error', async () => {
@@ -1407,6 +1889,107 @@ test('calendar export places every class on its real dates across the cycle, one
   assert.match(await downloads[0].blob.text(), /^BEGIN:VCALENDAR\r\n[\s\S]+END:VCALENDAR\r\n$/);
   await assert.rejects(service.exportSchedule(input, 'ics', 'uk', { calendarFrom: '2026-10-22', calendarTo: '2026-10-23' }), /no_calendar_classes/);
   await assert.rejects(service.exportSchedule({ ...input, starting_week: null }, 'ics', 'uk', options), /week_calendar_missing_anchor/);
+});
+
+test('calendar files share the same valid intervals through a skipped hour on every platform', async t => {
+  setTestTimeZone(t, 'America/New_York');
+  const lesson = (startTime, endTime) => ({ subjectId: 's', timeMode: 'custom', startTime, endTime });
+  const input = { ...schedule(), id: 'calendar', repeat: 1, dateLessons: [
+    { date: '2026-03-08', lessons: [
+      lesson('02:00', '02:45'), lesson('02:30', '03:15'), lesson('08:00', '08:00'), lesson('23:10', '02:30'),
+    ] },
+  ] };
+  const options = { calendarFrom: '2026-03-08', calendarTo: '2026-03-08' };
+  const web = webExportEnvironment(t);
+  await web.service.exportSchedule(input, 'ics', 'en', options);
+  const files = [await web.downloads[0].blob.text()];
+  for (const platform of ['android', 'ios']) {
+    const native = environment(platform);
+    await native.exports().exportSchedule(input, 'ics', 'en', options);
+    files.push(native.shared[0].bytes.toString());
+  }
+  for (const file of files) {
+    assert.deepEqual(file.match(/DT(?:START|END):.+/g), [
+      'DTSTART:20260308T070000Z', 'DTEND:20260308T071500Z',
+      'DTSTART:20260309T031000Z', 'DTEND:20260309T063000Z',
+    ]);
+  }
+});
+
+test('calendar exports keep the same first one-time change as the app and separate parallel classes', () => {
+  const lesson = startTime => ({ subjectId: 's', timeMode: 'custom', startTime, endTime: '14:00' });
+  const input = { ...schedule(), id: 'parallel', repeat: 1, dateLessons: [
+    { date: '2026-12-14', lessons: [] },
+    { date: '2026-12-14', lessons: [lesson('10:00')] },
+    { date: '2026-12-15', lessons: [lesson('12:00'), lesson('13:00'), lesson('12:00')] },
+  ] };
+  const document = exportsUtil.buildScheduleExport(input, 'en');
+  const calendar = exportsUtil.scheduleExportToCalendar(input, document, { calendarFrom: '2026-12-14', calendarTo: '2026-12-15' });
+  assert.deepEqual(calendar.match(/UID:.+/g), [
+    'UID:planit-parallel-2026-12-15-1200@planit.app',
+    'UID:planit-parallel-2026-12-15-1200-1@planit.app',
+    'UID:planit-parallel-2026-12-15-1300@planit.app',
+  ]);
+});
+
+test('moving one of three parallel classes preserves the other calendar IDs across date filters and repeat exports', () => {
+  const { planOneTimeClass, setOneTimeDay } = load('src/utils/oneTimeClasses.js');
+  const ids = ['a', 'b', 'c', 'd'];
+  const names = ['Math, 1; 2\n📚', 'Biology', 'Chemistry', 'Drama'];
+  const slot = id => ({ subjectId: id, timeMode: 'slot', slotNumber: 1, recurrence: { id } });
+  const input = { id: 'parallel', repeat: 1, start_time: '08:30', duration: 45,
+    subjects: ids.map((id, index) => ({ id, name: names[index] })),
+    schedule: [{ week1: ids.slice(0, 3).map(slot) }],
+  };
+  const now = new Date(2026, 11, 14);
+  const source = '2026-12-14', target = '2026-12-21';
+  const events = (item, calendarFrom = source, calendarTo = target) => {
+    const document = exportsUtil.buildScheduleExport(item, 'en');
+    const file = exportsUtil.scheduleExportToCalendar(item, document, { calendarFrom, calendarTo }).replaceAll('\r\n ', '');
+    return [...file.matchAll(/BEGIN:VEVENT\r\n([\s\S]*?)END:VEVENT/g)].map(([, event]) => [
+      event.match(/UID:(.+)/)[1], event.match(/SUMMARY:(.+)/)[1],
+    ]);
+  };
+  const original = events(input);
+  const moved = planOneTimeClass(input, {
+    operation: 'moveClass', fromDate: source, date: target, lessonIndex: 0, start: '10:00', end: '10:45',
+  }, now);
+  const later = ['planit-parallel-2026-12-21-1000@planit.app', 'Math\\, 1\\; 2\\n📚'];
+  assert.deepEqual(events(moved), [...original.slice(1), later]);
+  assert.deepEqual(events(moved, target, target), [...original.slice(3), later]);
+  const extra = setOneTimeDay(moved, source, [...moved.dateLessons[0].lessons, slot('d')], now);
+  const firstDay = events(extra, source, source);
+  assert.deepEqual(firstDay, [...original.slice(1, 3), ['planit-parallel-2026-12-14-0830-3@planit.app', 'Drama']]);
+  const refreshed = events(structuredClone(extra));
+  assert.deepEqual(refreshed, [...firstDay, ...original.slice(3), later]);
+  assert.equal(new Set(refreshed.map(([uid]) => uid)).size, refreshed.length);
+});
+
+test('a parallel class entirely inside a skipped hour does not reserve an exported UID', t => {
+  setTestTimeZone(t, 'America/New_York');
+  const date = '2026-03-08';
+  const lessons = ['02:45', '03:15'].map(endTime => ({ subjectId: 's', timeMode: 'custom', startTime: '02:30', endTime }));
+  const input = { ...schedule(), id: 'clock', repeat: 1, schedule: Array.from({ length: 7 }, () => ({ week1: lessons })),
+    dateLessons: [{ date, lessons: [null, lessons[1]] }] };
+  const calendar = exportsUtil.scheduleExportToCalendar(input, exportsUtil.buildScheduleExport(input, 'en'),
+    { calendarFrom: date, calendarTo: date });
+  assert.deepEqual(calendar.match(/UID:.+/g), ['UID:planit-clock-2026-03-08-0230@planit.app']);
+});
+
+test('calendar folding keeps an emoji intact on either side of the 75-byte limit', () => {
+  const { createCalendarFile } = load('src/utils/calendarFile.js');
+  const start = new Date('2026-09-21T08:30:00Z');
+  const end = new Date('2026-09-21T09:15:00Z');
+  const prefix = 'ї'.repeat(31);
+  const file = createCalendarFile('Schedule', [
+    { uid: 'one', start, end, title: prefix + 'x📚z', description: 'План, 1; 2\r\nПримітка' },
+    { uid: 'two', start: +start, end: +end, title: prefix + 'xx📚z' },
+  ], start);
+  assert.ok(file.includes('SUMMARY:' + prefix + 'x📚\r\n z\r\n'));
+  assert.ok(file.includes('SUMMARY:' + prefix + 'xx\r\n 📚z\r\n'));
+  assert.ok(file.includes('DESCRIPTION:План\\, 1\\; 2\\nПримітка\r\n'));
+  assert.equal(file.match(/DTSTAMP:20260921T083000Z/g).length, 2);
+  assert.ok(file.split('\r\n').every(line => Buffer.byteLength(line) <= 75));
 });
 
 test('browser text export downloads a file when system sharing is denied', async t => {
@@ -2182,6 +2765,190 @@ test('deleting a task clears its own cached files and preserves both library ref
   assert.deepEqual(cleared, [inline]);
 });
 
+for (const platform of ['android', 'ios', 'web']) {
+  test(platform + ': deleting a task keeps offline files referenced by classes, other tasks or the library', async t => {
+    if (platform === 'web') {
+      const original = global.indexedDB;
+      global.indexedDB = new IDBFactory();
+      t.after(() => { global.indexedDB = original; });
+    }
+    const env = environment(platform);
+    const service = env.attachments();
+    t.after(() => service.releaseAttachmentObjectUrls());
+    const drafts = ['dated', 'regular', 'other', 'library', 'trash', 'unique'].map(id => platform === 'web'
+      ? { id, name: id + '.pdf', size: 3, file: new Blob(['pdf']) }
+      : nativeDraft(env, id));
+    const files = (await service.storeAttachmentDrafts(drafts)).map(({ fileId, localUri, ...file }) => file);
+    const [dated, regular, other, library, trash, unique] = files;
+    const task = { id: 'task', attachments: files };
+    const second = {
+      id: 'second',
+      dateLessons: [{ date: '2026-12-27', lessons: [{ attachments: [{ ...dated, id: 'copy' }] }] }],
+      schedule: [{ week1: [{ attachments: [{ ...regular, id: 'regular-copy' }] }] }],
+      tasks: [{ id: 'another-task', attachments: [{ libraryId: other.id }] }],
+    };
+    let data = {
+      global: { fileLibrary: [library] },
+      schedules: [{ id: 'first', tasks: [task] }, second,
+        { id: 'trash', isDeleted: true, subjects: [{ attachments: [{ fileId: trash.id }] }] }],
+    };
+    let cleanup;
+    const { default: useTaskActions } = load('src/hooks/useTaskActions.js', {
+      react: { useCallback: callback => callback },
+      '../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+      '../services/attachmentService': { ...service, deleteLocalAttachmentCaches: (...args) => {
+        cleanup = service.deleteLocalAttachmentCaches(...args);
+        return cleanup;
+      } },
+    });
+    useTaskActions().deleteTask('first', task);
+    await cleanup;
+    assert.deepEqual(data.schedules[0].tasks, []);
+    assert.equal(data.schedules[1], second);
+    service.setAttachmentNetworkAvailable(false);
+    for (const file of [dated, regular, other, library, trash]) {
+      assert.equal((await service.ensureLocalAttachment(file)).cacheState, 'local', file.id);
+    }
+    await assert.rejects(service.ensureLocalAttachment(unique), { attachmentCode: 'local_missing' });
+    await service.deleteLocalAttachmentCaches([dated]);
+    await assert.rejects(service.ensureLocalAttachment(dated), { attachmentCode: 'local_missing' });
+  });
+}
+
+async function verifyLocalLessonDeletion(t, mode) {
+  const env = environment('android');
+  const service = env.attachments();
+  t.after(() => service.releaseAttachmentObjectUrls());
+  const [{ fileId, localUri, ...file }] = await service.storeAttachmentDrafts([nativeDraft(env, 'notes')]);
+  env.files.delete('file:///picker/notes.pdf');
+  const date = mode === 'dated' ? new Date(2026, 10, 2) : undefined;
+  const lesson = { subjectId: 'math', timeMode: 'slot', slotNumber: 1, attachments: [file] };
+  if (mode === 'alias' || mode === 'occurrence') lesson.recurrence = { id: 'series', mode: 'all' };
+  const second = { ...lesson };
+  if (mode === 'alias') second.attachments = [{ ...file, id: 'copy' }];
+  if (mode === 'occurrence') delete second.attachments;
+  const before = { id: 'main', repeat: 2, subjects: [{ id: 'math', name: 'Math' }],
+    start_time: '09:00', duration: 45, slotDurations: [45],
+    schedule: [date ? { week1: [], week2: [] } : { week1: [lesson], week2: [second] }],
+    ...(date && { dateLessons: [{ date: '2026-11-02', lessons: [lesson] }] }) };
+  let current = before, settings = {}, cleanup;
+  const mocks = {
+    'expo-crypto': { randomUUID },
+    react: { useCallback: callback => callback },
+    '../context/ScheduleProvider': {
+      useScheduleData: () => ({ schedule: current, lang: 'en' }),
+      useScheduleActions: () => ({
+        setScheduleDraft: update => {
+          current = update(current);
+          return { schedules: [current], global: settings };
+        },
+        setGlobalDraft: update => { settings = update(settings); },
+      }),
+    },
+    '../context/AppDialogContext': { useAppDialog: () => ({
+      choose: async () => mode === 'occurrence' ? 'occurrence' : 'series', confirm: async () => true,
+    }) },
+    '../services/attachmentService': { ...service, deleteLocalAttachmentCaches: (...args) => {
+      cleanup = service.deleteLocalAttachmentCaches(...args);
+      return cleanup;
+    } },
+    '../utils/haptics': { triggerHaptic() {} },
+  };
+  const recorded = [];
+  const remove = load('src/hooks/useLessonDeletion.js', mocks).default((...args) => recorded.push(args));
+  const { undoLessonMove } = load('src/utils/scheduleLessonMove.js', mocks);
+  assert.equal(await remove({ index: 0, subjectId: 'math', data: lesson }, 0, 1, date), true);
+  await cleanup;
+  assert.equal(recorded.length, 1);
+  const [source, change] = recorded[0];
+  assert.equal(source, before);
+  assert.equal(change.after, current);
+  assert.equal(change.text, i18n.t('schedule.scope.deleted', 'en'));
+  assert.deepEqual(change.requiredFiles[0], { id: file.id, cacheKey: file.cacheKey });
+  if (mode === 'alias') assert.deepEqual(change.requiredFiles[1], { id: 'copy', cacheKey: file.cacheKey });
+  if (date) assert.equal(current.dateLessons[0].lessons[0], null);
+  else if (mode === 'occurrence') {
+    assert.equal(current.schedule[0].week1.length, 0);
+    assert.equal(current.schedule[0].week2.length, 1);
+  } else assert.deepEqual(current.schedule[0], { week1: [], week2: [] });
+  const restored = undoLessonMove(current, { before: source, ...change });
+  service.setAttachmentNetworkAvailable(false);
+  const [restoredFile] = (date ? restored.dateLessons[0].lessons[0] : restored.schedule[0].week1[0]).attachments;
+  assert.equal((await service.ensureLocalAttachment(restoredFile)).cacheState, 'local');
+  if (mode === 'alias') assert.equal((await service.ensureLocalAttachment(restored.schedule[0].week2[0].attachments[0])).cacheState, 'local');
+  assert.equal(settings.fileLibrary.length, 1);
+  assert.equal(settings.fileLibrary[0].cacheKey, restoredFile.cacheKey);
+  assert.equal(settings.fileLibrary[0].localUri, undefined);
+  assert.equal(settings.fileLibrary[0].storageMode, 'local');
+}
+
+test('undoing deletion of a legacy series keeps the original local-only file readable', t => verifyLocalLessonDeletion(t, 'series'));
+test('deleting a series with two IDs for the same local file keeps one copy in the library', t => verifyLocalLessonDeletion(t, 'alias'));
+test('deleting a single week preserves its only local file for undo', t => verifyLocalLessonDeletion(t, 'occurrence'));
+test('deleting a one-time class preserves its only local file for undo', t => verifyLocalLessonDeletion(t, 'dated'));
+
+test('an unresolved reference to one removed alias preserves every copy sharing its cache key', async () => {
+  const env = environment();
+  const service = env.attachments();
+  const [source] = await service.storeAttachmentDrafts([nativeDraft(env)]);
+  const first = { id: 'one', cacheKey: source.cacheKey, name: source.name, storageMode: 'local' };
+  const alias = { ...first, id: 'two' };
+  await service.deleteLocalAttachmentCaches([first, alias], {
+    schedules: [{ tasks: [{ attachments: [{ fileId: alias.id }] }] }],
+  });
+  assert.equal((await service.getAttachmentCacheState(source)).status, 'local');
+});
+
+test('a pending task move or deletion cannot remove the source attachments after the schedule goes to trash', () => {
+  const service = environment().attachments();
+  const task = { id: 'task', text: 'Read', attachments: [{ id: 'original', storageMode: 'local' }] };
+  const original = { schedules: [{ id: 'first', isDeleted: true, tasks: [task] }, { id: 'second', tasks: [] }] };
+  let data = original;
+  let cleared = false;
+  const actions = load('src/hooks/useTaskActions.js', {
+    react: { useCallback: callback => callback },
+    '../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+    '../services/attachmentService': { ...service, deleteLocalAttachmentCaches: async () => { cleared = true; } },
+  }).default();
+  actions.deleteTask('first', task);
+  assert.equal(data, original);
+  assert.equal(cleared, false);
+  const result = actions.saveTask({ scheduleId: 'second', task: { id: task.id, text: 'Edit' }, returnData: true }, 'first');
+  assert.equal(result, false);
+  assert.equal(data, original);
+});
+
+test('saving a task can return the committed attachment references and protects aliases of a cloud path', async () => {
+  const env = environment();
+  env.mocks['../config/firebase'].auth.currentUser = { uid: 'account', emailVerified: true };
+  const service = env.attachments();
+  const draft = nativeDraft(env);
+  const cloud = { id: draft.id, name: draft.name, size: draft.size, storagePath: 'users/account/attachments/document/v1/doc.pdf' };
+  await service.cacheAttachmentFromLocalUri(cloud, draft.localUri, { required: true });
+  const task = { id: 'task', text: 'Read', attachments: [cloud] };
+  const alias = { ...cloud, id: 'alias', cacheKey: 'other-key' };
+  let data = { global: { fileLibrary: [] }, schedules: [
+    { id: 'first', tasks: [task] }, { id: 'second', tasks: [] },
+  ] };
+  const actions = load('src/hooks/useTaskActions.js', {
+    react: { useCallback: callback => callback },
+    '../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+    '../services/attachmentService': service,
+  }).default();
+  data.schedules[1].dateLessons = [{ date: '2026-12-27', lessons: [{ attachments: [alias] }] }];
+  const request = { scheduleId: 'second', task: { id: task.id, text: 'Modified' }, returnData: true };
+  const saved = actions.saveTask(request, 'first');
+  assert.equal(saved.schedules, data.schedules);
+  assert.equal(saved.global, data.global);
+  assert.deepEqual(saved.schedules[0].tasks, []);
+  assert.equal(saved.schedules[1].tasks[0].attachments, undefined);
+  assert.equal(actions.saveTask(request, 'first'), false);
+  await service.deleteLocalAttachmentCaches([cloud], { schedules: saved.schedules, fileLibrary: saved.global.fileLibrary });
+  assert.equal((await service.getAttachmentCacheState(cloud)).status, 'local');
+  await service.deleteLocalAttachmentCaches([cloud], { schedules: [{ tasks: [] }], fileLibrary: [] });
+  assert.equal((await service.getAttachmentCacheState(cloud)).status, 'remote');
+});
+
 test('transferring a schedule copies local bytes so deleting the source cannot erase the destination', async () => {
   const env = environment();
   const service = env.attachments();
@@ -2193,6 +2960,35 @@ test('transferring a schedule copies local bytes so deleting the source cannot e
   await service.deleteLocalAttachmentCache(file);
   const [attachment] = service.resolveAttachmentList(transferred.schedule.subjects[0].attachments, []);
   assert.equal((await service.getAttachmentCacheState(attachment)).status, 'local');
+});
+
+test('a transfer copies one-time class files and reuses a single copy across dates and regular classes', async () => {
+  const env = environment();
+  const service = env.attachments();
+  const files = await service.storeAttachmentDrafts([nativeDraft(env, 'once'), nativeDraft(env, 'shared')]);
+  const [once, shared] = files;
+  const regular = { subjectId: 's', attachments: [service.createAttachmentReference(shared)] };
+  const changed = { subjectId: 's', attachments: files.map(service.createAttachmentReference) };
+  const cancelled = { date: '2026-12-21', lessons: [] };
+  const input = {
+    schedule: [{ week1: [regular] }],
+    dateLessons: [cancelled, { date: '2026-12-28', lessons: [null, changed] }],
+  };
+  assert.equal(service.isCloudAttachmentReferenced({ schedules: [input] }, { fileId: once.id }), true);
+  const transferred = await service.copyScheduleAttachments(input, files);
+  assert.equal(transferred.files.length, 2);
+  const { schedule: grid, dateLessons } = transferred.schedule;
+  assert.equal(dateLessons[0], cancelled);
+  assert.equal(dateLessons[1].lessons[0], null);
+  const copies = dateLessons[1].lessons[1].attachments;
+  assert.notEqual(copies[0].fileId, once.id);
+  assert.equal(copies[1].fileId, grid[0].week1[0].attachments[0].fileId);
+  assert.notEqual(copies[1].fileId, shared.id);
+  assert.equal(changed.attachments[0].fileId, once.id);
+  await service.deleteLocalAttachmentCaches(files);
+  for (const file of service.resolveAttachmentList(copies, [])) {
+    assert.equal((await service.getAttachmentCacheState(file)).status, 'local');
+  }
 });
 
 const theme = { backgroundColor: '#ffffff', backgroundColor2: '#f2f5fa', backgroundColor3: '#e8edf3', borderColor: '#dde4ef', textColor: '#17283c', textColor2: '#576879', textColor3: '#768797', accentColor: '#3674ba', accentTextColor: '#2362a0', textOnAccent: '#ffffff' };
@@ -2668,6 +3464,92 @@ for (const screen of ['library', 'attachments']) {
   }
 }
 
+for (const outcome of ['merged', 'full', 'signed out']) {
+test(`a pending upload commits against the latest library before a rerender: ${outcome}`, async t => {
+  const env = environment();
+  const service = env.attachments();
+  const draft = nativeDraft(env, 'upload');
+  const uploaded = { ...draft, storagePath: 'users/account/attachments/new', storageMode: 'cloud' };
+  const previous = [{ id: 'removed', name: 'old.pdf', storageMode: 'local' }];
+  const concurrent = [{ id: 'concurrent', name: 'new.pdf', storageMode: 'cloud', size: outcome === 'full' ? 500 * 1024 * 1024 : 30 }];
+  let files = previous, finish, picking, attached = [], tree;
+  const removed = [];
+  const Manager = load('src/components/attachments/AttachmentManager.jsx', {
+    ...uiMocks, '../ui/TabSwitcher': 'Tabs', '../../utils/i18n': i18n,
+    '../../context/ScheduleProvider': { useScheduleSync: () => ({ isOnline: true }) },
+    '../../utils/haptics': { triggerHaptic() {} },
+    '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
+    '../../services/attachmentService': { ...service,
+      pickAttachmentFiles: async () => ({ attachments: [draft] }),
+      storeAttachmentDrafts: () => new Promise(resolve => { finish = resolve; }),
+      deleteStoredAttachments: async targets => removed.push(...targets),
+    },
+  }).default;
+  await act(async () => {
+    tree = create(React.createElement(Manager, {
+      userId: 'account', attachments: [], fileLibrary: previous, lang: 'uk', themeColors: theme,
+      onChange: items => { attached = items; },
+      onFileLibraryChange: update => {
+        if (outcome !== 'signed out') files = typeof update === 'function' ? update(files) : update;
+      },
+    }));
+  });
+  t.after(async () => act(async () => tree.unmount()));
+  await act(async () => {
+    picking = tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === i18n.t('attachments.file', 'uk')).props.onPress();
+  });
+  files = concurrent;
+  await act(async () => { finish([uploaded]); await picking; });
+  assert.deepEqual(files.map(file => file.id).sort(), outcome === 'merged' ? ['concurrent', 'upload'] : ['concurrent']);
+  assert.deepEqual(attached.map(file => file.fileId), outcome === 'merged' ? ['upload'] : []);
+  assert.deepEqual(removed, outcome === 'merged' ? [] : [uploaded]);
+});
+}
+
+test('renaming an attachment keeps newer storage metadata and never revives or overwrites a changed library file', async t => {
+  const service = environment().attachments();
+  const original = { id: 'shared', name: 'notes.pdf', storageMode: 'local', cacheKey: 'initial' };
+  const reference = service.createAttachmentReference(original);
+  let files = [original], tree;
+  const Manager = load('src/components/attachments/AttachmentManager.jsx', {
+    ...uiMocks, '../ui/TabSwitcher': 'Tabs', '../../utils/i18n': i18n,
+    '../../context/ScheduleProvider': { useScheduleSync: () => ({ isOnline: true }) },
+    '../../utils/haptics': { triggerHaptic() {} },
+    '../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
+    '../../services/attachmentService': service,
+  }).default;
+  const render = () => React.createElement(Manager, {
+    attachments: [reference], fileLibrary: files, lang: 'en', themeColors: theme,
+    onFileLibraryChange: update => { files = update(files); },
+  });
+  const press = key => act(async () => {
+    tree.root.findAllByType('Button').find(item => item.props.accessibilityLabel === i18n.t('attachments.' + key, 'en')).props.onPress();
+  });
+  const rename = async name => {
+    await press('rename');
+    await act(async () => tree.root.findByType('Input').props.onChangeText(name));
+  };
+  await act(async () => { tree = create(render()); });
+  t.after(async () => act(async () => tree.unmount()));
+  await rename('outline.pdf');
+  files = [{ ...original, storageMode: 'cloud', storagePath: 'new', cacheKey: 'new' }, { id: 'other' }];
+  await press('rename_save');
+  assert.deepEqual(files.map(file => file.id).sort(), ['other', 'shared']);
+  const renamed = files.find(file => file.id === 'shared');
+  assert.equal(renamed.name, 'outline.pdf');
+  assert.equal(renamed.storagePath, 'new');
+  await act(async () => tree.update(render()));
+  await rename('draft.pdf');
+  files = [{ ...renamed, name: 'newer.pdf' }];
+  await act(async () => tree.update(render()));
+  await press('rename_save');
+  assert.equal(files[0].name, 'newer.pdf');
+  assert.equal(tree.root.findByType('Input').props.value, 'draft.pdf');
+  files = [];
+  await press('rename_save');
+  assert.deepEqual(files, []);
+});
+
 test('simultaneous attachment uploads retain separate progress and block opening both pending files', async t => {
   const env = environment();
   const service = env.attachments();
@@ -3093,19 +3975,8 @@ test('cloud duplicate scanning skips missing objects, keeps library order and st
   await assert.rejects(pending, { attachmentCode: 'auth_required' });
 });
 
-test('cleanup protects linked copies and rechecks the current schedules after confirmation', async t => {
-  const env = environment();
-  const fileLibrary = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({
-    id, name: id + '.pdf', storagePath: 'users/account/attachments/' + id, size: 10, createdAt: 100,
-  }));
-  const original = { id: 'one', name: 'College', tasks: [{ attachments: [{ fileId: 'b' }] }] };
-  const deleted = { id: 'two', name: 'Previous term', isDeleted: true,
-    schedule: [{ week1: [{ attachments: [{ id: 'old-link', storagePath: fileLibrary[2].storagePath }] }] }] };
-  let current = { global: { fileLibrary }, schedules: [original, deleted] };
-  const cleared = [];
-  const searching = Promise.withResolvers();
-  let confirm = async () => true;
-  const { default: Library } = load('src/pages/Settings/components/FileLibraryScreen.jsx', {
+function loadLibraryForDeletion({ getDraftData, setData, confirm, service }) {
+  return load('src/pages/Settings/components/FileLibraryScreen.jsx', {
     ...uiMocks,
     '../../../config/attachmentQuota': { getAccountStorageLimit: getAttachmentStorageLimit },
     '../../../layouts/SettingsScreenLayout': 'Layout',
@@ -3116,16 +3987,91 @@ test('cleanup protects linked copies and rechecks the current schedules after co
     '../../../components/ui/TabSwitcher': 'Tabs',
     '../../../context/ScheduleProvider': {
       useScheduleSync: () => ({ isOnline: true }),
-      useScheduleData: () => ({ global: current.global, lang: 'en', user: { uid: 'account' },
-        schedules: current.schedules.filter(item => !item.isDeleted), deletedSchedules: [deleted] }),
-      useScheduleActions: () => ({ setData: updater => { current = updater(current); } }),
+      useScheduleData: () => {
+        const current = getDraftData();
+        return { global: current?.global || {}, lang: 'en', user: { uid: 'account' },
+          schedules: current?.schedules.filter(item => !item.isDeleted), deletedSchedules: current?.schedules.filter(item => item.isDeleted) };
+      },
+      useScheduleActions: () => ({ setData, getDraftData }),
     },
     '../../../context/AttachmentImagePreviewContext': { useAttachmentImagePreview: () => ({}) },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: () => confirm() }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm }) },
     '../../../config/themes': { getColors: () => theme },
     '../../../utils/i18n': i18n,
     '../../../utils/haptics': { triggerHaptic() {} },
-    '../../../services/attachmentService': {
+    '../../../services/attachmentService': service,
+  }).default;
+}
+
+test('deleting a library entry preserves offline aliases and observes references added while saving', async t => {
+  for (const scenario of ['dated', 'library', 'undo', 'late', 'account', 'last']) {
+    const env = environment();
+    const service = env.attachments();
+    const [file] = await service.storeAttachmentDrafts([nativeDraft(env, 'notes')]);
+    const { fileId, localUri, ...standalone } = file;
+    const alias = { ...standalone, id: 'alias' };
+    const schedule = { id: 's', name: 'School', schedule: [{ week1: [] }] };
+    const library = scenario === 'library' ? [file, alias] : [file];
+    let current = { global: { fileLibrary: library }, schedules: [schedule] };
+    if (scenario === 'dated') schedule.dateLessons = [{ date: '2026-12-27', lessons: [{ attachments: [alias] }] }];
+    if (scenario === 'undo') schedule.schedule[0].week1 = [{ attachments: [alias] }];
+    const gate = Promise.withResolvers();
+    let cleanup;
+    const Library = loadLibraryForDeletion({
+      getDraftData: () => current,
+      setData: (update, options) => {
+        assert.equal(options.persistLocally, true);
+        current = update(current);
+        return gate.promise;
+      },
+      confirm: async () => true,
+      service: { ...service, deleteLocalAttachmentCaches: (...args) => {
+        cleanup = service.deleteLocalAttachmentCaches(...args);
+        return cleanup;
+      } },
+    });
+    let tree;
+    await act(async () => { tree = create(React.createElement(Library)); });
+    t.after(async () => act(async () => tree.unmount()));
+    const tabs = tree.root.findAllByType('Tabs').find(node => node.props.tabs.some(tab => tab.id === 'files'));
+    await act(async () => tabs.props.onTabPress('files'));
+    const remove = tree.root.findAllByType('Button').find(node => node.props.accessibilityLabel === i18n.t('attachments.delete', 'en'));
+    await act(async () => remove.props.onPress());
+    assert.equal(current.global.fileLibrary.length, library.length - 1);
+    assert.equal(cleanup, undefined);
+    if (scenario === 'late') current = { ...current, schedules: [{ ...schedule, tasks: [{ attachments: [alias] }] }] };
+    if (scenario === 'account') current = null;
+    await act(async () => {
+      gate.resolve();
+      await new Promise(resolve => setImmediate(resolve));
+      await cleanup;
+    });
+    service.setAttachmentNetworkAvailable(false);
+    if (scenario === 'account') assert.equal(cleanup, undefined);
+    if (scenario === 'last') await assert.rejects(service.ensureLocalAttachment(file), { attachmentCode: 'local_missing' });
+    else assert.equal((await service.ensureLocalAttachment(alias)).cacheState, 'local', scenario);
+  }
+});
+
+test('cleanup protects linked copies and rechecks the current schedules after confirmation', async t => {
+  const env = environment();
+  const fileLibrary = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => ({
+    id, name: id + '.pdf', storagePath: 'users/account/attachments/' + id, size: 10, createdAt: 100,
+  }));
+  const original = { id: 'one', name: 'College', tasks: [{ attachments: [{ fileId: 'b' }] }] };
+  const retained = { date: '2026-12-21', lessons: [{ attachments: [{ fileId: 'g' }] }] };
+  const deleted = { id: 'two', name: 'Previous term', isDeleted: true,
+    dateLessons: [retained, { date: '2026-12-28', lessons: [null, { attachments: [{ fileId: 'c' }, { fileId: 'g' }] }] }],
+    schedule: [{ week1: [{ attachments: [{ id: 'old-link', storagePath: fileLibrary[2].storagePath }] }] }] };
+  let current = { global: { fileLibrary }, schedules: [original, deleted] };
+  const cleared = [];
+  const searching = Promise.withResolvers();
+  let confirm = async () => true;
+  const Library = loadLibraryForDeletion({
+    getDraftData: () => current,
+    setData: updater => { current = updater(current); },
+    confirm: () => confirm(),
+    service: {
       ...env.attachments(),
       findCloudDuplicates: async () => { await searching.promise; return [['a', 'b', 'c'], ['d', 'e']]; },
       deleteLocalAttachmentCaches: async items => cleared.push(...items.map(item => item.id)),
@@ -3166,7 +4112,7 @@ test('cleanup protects linked copies and rechecks the current schedules after co
   confirm = async () => true;
   await act(async () => bulk().props.onPress());
   assert.deepEqual(cleared, ['e']);
-  assert.deepEqual(current.global.fileLibrary.map(file => file.id), ['a', 'b', 'c', 'd', 'f']);
+  assert.deepEqual(current.global.fileLibrary.map(file => file.id), ['a', 'b', 'c', 'd', 'f', 'g']);
   assert.deepEqual(current.global.attachmentDeletionQueue, [{ storagePath: fileLibrary[4].storagePath, fileId: 'e' }]);
   assert.equal(current.schedules[0], linkedAgain);
   assert.equal(current.schedules[1], deleted);
@@ -3190,6 +4136,8 @@ test('cleanup protects linked copies and rechecks the current schedules after co
   await act(async () => bulk().props.onPress());
   assert.deepEqual(cleared, ['e', 'c']);
   assert.equal(current.schedules[1].schedule[0].week1[0].attachments, undefined);
+  assert.equal(current.schedules[1].dateLessons[0], retained);
+  assert.deepEqual(current.schedules[1].dateLessons[1].lessons, [null, { attachments: [{ fileId: 'g' }] }]);
 });
 
 test('Live sharing shows the owner only after they opt in', async t => {
@@ -3262,6 +4210,39 @@ test('Live sharing starts with classes only, reuses a code and asks before stopp
   assert.deepEqual(calls[2], { action: 'collaboration', scheduleId: 'share-ui' });
   assert.ok(row('Для попередніх кодів немає записів'));
   assert.equal(row('Створити резервну копію'), undefined);
+});
+
+test('a delayed confirmation cannot restore or delete a backup after switching schedules', async t => {
+  const archiveCode = 'LIVE' + 'B'.repeat(28);
+  const at = Date.UTC(2026, 10, 8);
+  const calls = [];
+  let confirmation;
+  const confirm = t.mock.fn(() => confirmation.promise);
+  const { Modal } = shareUIEnvironment({ user: { uid: 'owner' }, lang: 'en', dialog: { confirm }, liveService: {
+    getLiveShare: async () => null,
+    changeLiveSchedule: async (uid, operation) => {
+      calls.push(operation);
+      return { archiveCode, archives: [{ code: archiveCode, at }], sourceVersion: 8, events: [],
+        backups: [{ id: 'copy', version: 5, actor: 'owner', at }] };
+    },
+  } });
+  const render = id => React.createElement(Modal, { visible: true, scheduleToShare: { ...schedule(), id }, onClose() {} });
+  let tree;
+  await act(async () => { tree = create(render('share-ui')); });
+  t.after(async () => act(async () => tree.unmount()));
+  for (const action of ['restore', 'delete']) {
+    confirmation = Promise.withResolvers();
+    await act(async () => tree.update(render('share-ui')));
+    await act(async () => tree.root.findByType('TabSwitcher').props.onTabPress('live'));
+    await act(async () => tree.root.findByProps({ label: 'Backups and change log' }).props.onPress());
+    const control = action === 'restore' ? tree.root.findByProps({ label: 'Restore' })
+      : tree.root.findByProps({ tooltip: 'Delete backup' });
+    await act(async () => { void control.props.onPress(); void control.props.onPress(); });
+    await act(async () => tree.update(render('other')));
+    await act(async () => confirmation.resolve(true));
+  }
+  assert.equal(confirm.mock.callCount(), 2);
+  assert.deepEqual(calls, Array(2).fill({ action: 'collaboration', scheduleId: 'share-ui' }));
 });
 
 test('owners can choose, inspect and recover a stopped live share without creating a code', async t => {

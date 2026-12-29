@@ -43,7 +43,7 @@ export default {
             WeeklyPlanner: {
               path: 'orbit/planner',
               alias: ['premium/planner'],
-              stringify: { fromTasks: omitFromUrl, scheduleIds: omitFromUrl },
+              stringify: { fromSchedule: omitFromUrl, fromTasks: omitFromUrl, scheduleIds: omitFromUrl },
             },
             TaskAssistant: {
               path: 'orbit/assistant',

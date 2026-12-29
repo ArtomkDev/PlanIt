@@ -6,6 +6,7 @@ const test = require('node:test');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
+const { loadStorageModule, makeStorage } = require('./localScheduleStorage.cjs');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -208,11 +209,12 @@ async function mountSyncProvider(t, options = {}) {
       ['../config/firebase', { auth: {}, app: {} }],
       ['../config/firestore', {
         getScheduleFromServer: options.readCloud || noop,
+        resetUserSchedules: options.resetCloud || noop,
         saveSchedule: options.saveCloud || noop,
         subscribeToSchedule: options.subscribe || (() => () => {}),
         updateDeviceSyncTimeAndCleanUp: noop,
       }],
-      ['../utils/storage', {
+      ['../utils/storage', options.storage || {
         getLocalSchedule: async (userId) => options.local || data(schedule({ name: userId }), { language: 'en' }),
         getDevicePrefs: options.getDevicePrefs || (async () => ({})),
         saveDevicePrefs: options.saveDevicePrefs || noop,
@@ -239,9 +241,10 @@ async function mountSyncProvider(t, options = {}) {
       ['../utils/analytics/crashlytics', {}],
       ['../navigation/navigationMetrics', navigationMetrics],
       ['../services/liveScheduleService', options.liveService || liveService],
+      ['../services/shareService', { watchPublishedScheduleIds: options.watchPublished || (() => () => {}) }],
       ['../utils/scheduleIdentity', identity],
       ['../utils/idGenerator', { generateId: () => 'guest-live-id' }],
-      ['../utils/scheduleDisplay', {}],
+      ['../utils/scheduleDisplay', scheduleDisplay],
       ['../utils/scheduleCopy', { createScheduleCopy() { throw new Error('not copied in sync tests'); } }],
       ['../utils/i18n', {}],
       ['../utils/scheduleTime', {}],
@@ -256,9 +259,11 @@ async function mountSyncProvider(t, options = {}) {
     user: uid ? { uid, emailVerified: options.verified !== false } : null, guest: options.guest, isOnline: options.online ?? false,
   }, React.createElement(Probe));
   await act(async () => { tree = create(render(options.guest ? null : 'account-a')); });
-  t.after(async () => act(async () => tree.unmount()));
+  const unmount = () => act(async () => { tree?.unmount(); tree = null; });
+  t.after(unmount);
   return {
     state: () => state,
+    unmount,
     writes,
     changeUser: (uid) => act(async () => tree.update(render(uid))),
     background: () => onAppState('background'),
@@ -344,31 +349,104 @@ test('attachment requests follow the confirmed schedule connection across reconn
   assert.deepEqual(network, [false, true]);
 });
 
+async function mountStoredProvider(t, options = {}) {
+  const disk = makeStorage();
+  const storage = loadStorageModule(disk);
+  const userId = options.guest ? null : 'account-a';
+  const initial = data(schedule(), { currentScheduleId: 'schedule-1', language: 'en' });
+  await storage.saveLocalSchedule(initial, userId);
+  const provider = await mountSyncProvider(t, { ...options, storage });
+  const restart = () => loadStorageModule(disk).getLocalSchedule(userId);
+  return { disk, storage, provider, initial, restart };
+}
+
+function pauseNextWrite(disk, key) {
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const set = disk.api.setItem;
+  disk.api.setItem = async (name, value) => {
+    if (name === key) {
+      disk.api.setItem = set;
+      entered.resolve();
+      await resume.promise;
+    }
+    return set(name, value);
+  };
+  return { entered: entered.promise, resume: resume.resolve };
+}
+
 test('queued local saves settle in account order and coalesce adjacent drafts', { timeout: 3000 }, async (t) => {
-  const disk = Promise.withResolvers();
-  const provider = await mountSyncProvider(t, {
-    writeLocal: (snapshot) => snapshot.schedules[0].name === 'First A draft' ? disk.promise : undefined,
-  });
+  const { disk, storage, provider, initial } = await mountStoredProvider(t);
+  await storage.saveLocalSchedule(initial, 'account-b');
+  const writes = [];
+  const set = disk.api.setItem;
+  disk.api.setItem = (key, value) => {
+    if (key.endsWith('.pending')) {
+      const draft = JSON.parse(value);
+      writes.push([draft._localScopeOwner.slice('user:'.length), draft.schedules[0].name]);
+    }
+    return set(key, value);
+  };
+  const paused = pauseNextWrite(disk, 'user_schedule_account-a');
   let first, second, latest, other;
   await act(async () => {
     first = provider.edit('First A draft', true);
     second = provider.edit('Second A draft', true);
     latest = provider.edit('Latest A draft', true);
   });
+  await paused.entered;
   await provider.changeUser('account-b');
   await act(async () => { other = provider.edit('B draft', true); });
-  assert.deepEqual(provider.writes, [['account-a', 'First A draft']]);
+  assert.deepEqual(writes, [['account-a', 'First A draft']]);
 
   await act(async () => {
-    disk.resolve();
+    paused.resume();
     await Promise.all([first, second, latest, other]);
   });
-  assert.deepEqual(provider.writes, [
+  assert.deepEqual(writes, [
     ['account-a', 'First A draft'],
     ['account-a', 'Latest A draft'],
     ['account-b', 'B draft'],
   ]);
 });
+
+test('a guest read and wipe after unmount cannot overtake an already queued draft', async t => {
+  const { disk, storage, provider, restart } = await mountStoredProvider(t, { guest: true });
+  const paused = pauseNextWrite(disk, 'guest_schedule.pending');
+  await act(async () => { provider.edit('First'); });
+  await paused.entered;
+  await act(async () => { provider.edit('Latest'); });
+  await provider.unmount();
+  const reopening = storage.getLocalSchedule();
+  const clearing = storage.clearLocalSchedule(null, { throwOnError: true });
+  paused.resume();
+  const reopened = await reopening;
+  await clearing;
+  assert.equal(await storage.getLocalSchedule(), null);
+  assert.equal(await restart(), null);
+  assert.equal(reopened.schedules[0].name, 'Latest');
+});
+
+for (const guest of [true, false]) {
+  test(`an edit during ${guest ? 'guest' : 'offline account'} logout cannot leave with an older draft`, async t => {
+    const signOut = t.mock.fn();
+    const { disk, provider, restart } = await mountStoredProvider(t, { guest, signOut });
+    const paused = pauseNextWrite(disk, guest ? 'guest_schedule.pending' : 'user_schedule_account-a.pending');
+    await act(async () => { provider.edit('First'); });
+    await paused.entered;
+    let logout;
+    await act(async () => {
+      logout = provider.state().safeLogout();
+      provider.edit('Latest');
+    });
+    paused.resume();
+    assert.equal(await logout, false);
+    assert.equal(signOut.mock.callCount(), 0);
+    await act(async () => { assert.equal(await provider.state().safeLogout(), true); });
+    assert.equal(signOut.mock.callCount(), 1);
+    assert.equal((await restart()).schedules[0].name, 'Latest');
+  });
+}
 
 test('an old cloud acknowledgement cannot replace or unlock a new account draft', async (t) => {
   const oldCommit = Promise.withResolvers();
@@ -512,6 +590,50 @@ test('offline logout proceeds once the draft is durable locally', async (t) => {
     assert.equal(await provider.state().safeLogout(), true);
   });
   assert.deepEqual(events, ['saved locally', 'revoke account-a', 'signed out']);
+});
+
+test('an older cloud acknowledgement cannot authorize logout after going offline and failing to save the new draft', async t => {
+  const disk = makeStorage();
+  const storage = loadStorageModule(disk);
+  await storage.saveLocalSchedule(data(schedule(), { language: 'en' }), 'account-a');
+  const uploading = Promise.withResolvers();
+  const commit = Promise.withResolvers();
+  const options = {
+    online: true,
+    storage,
+    signOut: t.mock.fn(),
+    saveCloud: t.mock.fn(() => { uploading.resolve(); return commit.promise; }),
+  };
+  const provider = await mountSyncProvider(t, options);
+  let saving, logout;
+  await act(async () => {
+    provider.edit('Earlier draft');
+    saving = provider.state().saveNow();
+    await uploading.promise;
+  });
+  options.online = false;
+  await provider.changeUser('account-a');
+  const set = disk.api.setItem;
+  disk.api.setItem = (key, value) => key === 'user_schedule_account-a.pending'
+    ? Promise.reject(new Error('Disk full'))
+    : set(key, value);
+  await act(async () => {
+    provider.edit('Latest draft');
+    logout = provider.state().safeLogout();
+  });
+  await act(async () => {
+    commit.resolve({ schedules: [schedule({ name: 'Earlier draft', version: 4, baseVersion: 4 })] });
+    assert.equal(await saving, true);
+    assert.equal(await logout, false);
+  });
+  assert.equal(options.signOut.mock.callCount(), 0);
+  assert.equal(options.saveCloud.mock.callCount(), 1);
+  assert.equal(provider.state().schedule.name, 'Latest draft');
+  assert.equal(provider.state().isDirty, true);
+  assert.equal((await storage.getLocalSchedule('account-a')).schedules[0].name, 'Earlier draft');
+  disk.api.setItem = set;
+  await act(async () => { assert.equal(await provider.state().safeLogout(), true); });
+  assert.equal((await storage.getLocalSchedule('account-a')).schedules[0].name, 'Latest draft');
 });
 
 test('backgrounding flushes online edits while waiting for the first server snapshot', async (t) => {
@@ -891,6 +1013,32 @@ test('schedule provider owns a screen-independent autosave safety path', () => {
   assert.doesNotMatch(safetyPath, /cloudSyncState !== 'synced'/);
 });
 
+test('diagnostics separates sync errors from normal saves and omits account and schedule data', async t => {
+  const { getLogEntries } = require('../src/utils/appLog.js');
+  const start = getLogEntries().at(-1)?.id ?? 0;
+  let fail;
+  const failure = Object.assign(new Error('Access denied'), { code: 'permission-denied' });
+  const provider = await mountSyncProvider(t, {
+    online: true,
+    subscribe: (_uid, _onData, onError) => { fail = onError; return () => {}; },
+    saveCloud: async () => { throw failure; },
+    readCloud: async () => { throw failure; },
+  });
+  await act(async () => fail(failure));
+  await act(async () => provider.state().reloadAllSchedules());
+  await act(async () => {
+    provider.edit('Private class');
+    assert.equal(await provider.state().saveNow(), false);
+  });
+  const entries = getLogEntries().filter(entry => entry.id > start);
+  for (const event of ['subscription-error', 'refresh-error', 'cloud-save-error']) {
+    assert.ok(entries.some(entry => entry.level === 'error' && entry.message ===
+      `Sync ${event} {code: permission-denied, message: Access denied}`));
+  }
+  assert.ok(entries.some(entry => entry.level === 'info' && entry.message.includes('dirtyScheduleCount: 1')));
+  assert.doesNotMatch(JSON.stringify(entries), /account-a|schedule-1|Private class/);
+});
+
 test('an expected conflict cannot poison the fatal application error state', () => {
   const providerSource = fs.readFileSync(
     path.resolve(__dirname, '../src/context/ScheduleProvider.jsx'),
@@ -1011,6 +1159,264 @@ test('foregrounding performs a server reconciliation without requiring a restart
   assert.match(appStateHandler, /reloadAllSchedules\(\)/);
 });
 
+for (const guest of [true, false]) {
+  test(`failing to stage a ${guest ? 'guest' : 'cloud'} reset leaves the original data and settings intact`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const saveCloud = t.mock.fn();
+    const resetCloud = t.mock.fn();
+    const { disk, storage, provider, initial, restart } = await mountStoredProvider(t, {
+      guest, online: true, saveCloud, resetCloud,
+    });
+    const prefs = await storage.getDevicePrefs();
+    disk.failNextSet.add(guest ? 'guest_schedule.pending' : 'user_schedule_account-a.recovery');
+    await act(async () => { assert.equal(await provider.state().resetApplication(), false); });
+    await act(async () => { t.mock.timers.tick(3000); });
+    assert.equal(provider.state().schedule?.id, 'schedule-1');
+    assert.equal(provider.state().isDirty, false);
+    assert.deepEqual(await restart(), initial);
+    assert.deepEqual(await storage.getDevicePrefs(), prefs);
+    assert.equal(resetCloud.mock.callCount(), 0);
+    assert.equal(saveCloud.mock.callCount(), 0);
+  });
+}
+
+test('a guest reset already durable in the journal survives a failed primary write and restart', async t => {
+  const { disk, provider, restart } = await mountStoredProvider(t, { guest: true });
+  disk.failNextSet.add('guest_schedule');
+  await act(async () => { assert.equal(await provider.state().resetApplication(), true); });
+  assert.equal(provider.state().schedules.length, 0);
+  assert.equal((await restart()).schedules[0].isDeleted, true);
+});
+
+test('a failed local reset write retains unresolved account conflicts', async t => {
+  let deliver;
+  const resetCloud = t.mock.fn();
+  const { disk, provider, initial, restart } = await mountStoredProvider(t, {
+    online: true,
+    resetCloud,
+    subscribe: (_uid, onData) => { deliver = onData; return () => {}; },
+  });
+  await act(async () => {
+    await deliver({ ...initial, schedules: [schedule({ name: 'Cloud' })] }, false);
+  });
+  const conflicts = provider.state().conflictQueue;
+  assert.equal(conflicts.length, 1);
+  disk.failNextSet.add('user_schedule_account-a.pending');
+  await act(async () => { assert.equal(await provider.state().resetApplication(), false); });
+  assert.deepEqual(provider.state().conflictQueue, conflicts);
+  assert.deepEqual(await restart(), initial);
+  assert.equal(resetCloud.mock.callCount(), 0);
+});
+
+test('a cloud reset failure after local persistence preserves the deletion intent and backup', async t => {
+  const { storage, provider, initial, restart } = await mountStoredProvider(t, {
+    resetCloud: async () => { throw new Error('Connection lost'); },
+  });
+  await act(async () => { assert.equal(await provider.state().resetApplication(), false); });
+  assert.equal(provider.state().isDirty, true);
+  assert.equal((await restart()).schedules[0].isDeleted, true);
+  assert.deepEqual((await storage.getScheduleRecoverySnapshots('account-a'))[0].data, initial);
+});
+
+test('reset keeps an unpublished schedule locally until explicitly restored, including after another reset', async t => {
+  const empty = data(null, { language: 'en', currentScheduleId: null });
+  const saveCloud = t.mock.fn();
+  const { provider, restart } = await mountStoredProvider(t, {
+    readCloud: async () => empty,
+    resetCloud: async () => null,
+    saveCloud,
+  });
+  await act(async () => {
+    await provider.state().addSchedule(schedule({ id: 'draft', name: 'Offline draft' }), { persistLocally: true });
+    assert.equal(await provider.state().resetApplication(), true);
+  });
+  assert.deepEqual(provider.state().schedules, []);
+  const [deleted] = provider.state().deletedSchedules;
+  assert.equal(deleted?.name, 'Offline draft');
+  assert.equal(deleted.version, 0);
+  assert.equal(sync.isSyncEntityDirty(deleted), false);
+  assert.deepEqual((await restart()).schedules, [deleted]);
+  await act(async () => {
+    await provider.state().reloadAllSchedules();
+    assert.equal(await provider.state().resetApplication(), true);
+  });
+  assert.deepEqual(provider.state().deletedSchedules, [deleted]);
+  assert.deepEqual((await restart()).schedules, [deleted]);
+  assert.equal(provider.state().isDirty, false);
+  assert.equal(saveCloud.mock.callCount(), 0);
+
+  await act(async () => {
+    await provider.state().restoreSchedule('draft');
+    await provider.state().reloadAllSchedules();
+  });
+  assert.deepEqual(provider.state().conflictQueue, []);
+  assert.equal(provider.state().isDirty, true);
+  const [restored] = (await restart()).schedules;
+  assert.equal(restored.name, deleted.name);
+  assert.equal(restored.lastSynced, 0);
+  assert.equal(restored.isDeleted, false);
+  assert.equal(Object.hasOwn(restored, 'deletedAt'), false);
+});
+
+test('reset prefers server deletions and discards stale live pointers and versioned drafts', async t => {
+  const server = schedule({ id: 'same-id', name: 'Server', isDeleted: true, deletedAt: 75 });
+  const local = data(null, { language: 'en' });
+  local.schedules = [
+    schedule({ id: 'same-id', version: 0, baseVersion: 0, lastSynced: 0 }),
+    schedule({ id: 'pointer', liveCode: 'shared', version: 0, baseVersion: 0, lastSynced: 0 }),
+    schedule({ id: 'previously-synced', lastModified: 200 }),
+  ];
+  const provider = await mountSyncProvider(t, { local, resetCloud: async () => data(server, { language: 'en' }) });
+  await act(async () => { assert.equal(await provider.state().resetApplication(), true); });
+  assert.deepEqual(provider.state().deletedSchedules, [server]);
+  assert.deepEqual(provider.state().schedules, []);
+  assert.equal(provider.state().isDirty, false);
+});
+
+test('restoring an unpublished draft during reset cannot turn it into a missing cloud document', async t => {
+  const cloud = Promise.withResolvers();
+  const server = data(schedule({ id: 'other-device', isDeleted: true }), { language: 'en', currentScheduleId: null });
+  const { provider, restart } = await mountStoredProvider(t, {
+    resetCloud: () => cloud.promise,
+    readCloud: async () => server,
+  });
+  let reset;
+  await act(async () => {
+    await provider.state().addSchedule(schedule({ id: 'draft' }));
+    reset = provider.state().resetApplication();
+  });
+  await act(async () => {
+    await provider.state().restoreSchedule('draft');
+    cloud.resolve(server);
+    assert.equal(await reset, true);
+  });
+  assert.deepEqual(provider.state().deletedSchedules, server.schedules);
+  assert.deepEqual(provider.state().schedules.map(item => item.id), ['draft']);
+  assert.equal((await restart()).schedules.find(item => item.id === 'draft').lastSynced, 0);
+  await act(async () => { await provider.state().reloadAllSchedules(); });
+  assert.deepEqual(provider.state().conflictQueue, []);
+  assert.equal(provider.state().isDirty, true);
+});
+
+test('only unpublished deletions survive a missing server document, until the retention boundary', t => {
+  const deletedAt = Date.now();
+  const draft = schedule({ version: 0, baseVersion: 0, lastSynced: 0, lastModified: deletedAt, deletedAt, isDeleted: true });
+  const merged = sync.resolveSyncConflict(data(draft), data(null));
+  assert.equal(merged.needsPushToCloud, false);
+  const [retained] = merged.mergedData.schedules;
+  assert.deepEqual(retained, { ...draft, lastSynced: draft.lastModified });
+  assert.deepEqual(sync.markScheduleDataDirty(merged.mergedData, data(null)).schedules, [retained]);
+  for (const overrides of [{ version: 1 }, { baseVersion: 1 }, { liveCode: 'shared' }, { schedule: undefined }]) {
+    const removed = sync.resolveSyncConflict(data({ ...retained, ...overrides }), data(null));
+    assert.deepEqual(removed.mergedData.schedules, []);
+  }
+  let now = deletedAt + sync.TOMBSTONE_MIN_RETENTION_MS - 1;
+  t.mock.method(Date, 'now', () => now);
+  assert.deepEqual(sync.resolveSyncConflict(data(retained), data(null)).mergedData.schedules, [retained]);
+  now++;
+  assert.deepEqual(sync.resolveSyncConflict(data(retained), data(null)).mergedData.schedules, []);
+});
+
+test('an unpublished deletion does not force a full read for an echo or hide a real server change', async t => {
+  const local = data(schedule(), { language: 'en', currentScheduleId: 'schedule-1' });
+  const deletedAt = Date.now();
+  local.schedules.push(schedule({
+    id: 'draft', version: 0, baseVersion: 0, lastModified: deletedAt, lastSynced: deletedAt, deletedAt, isDeleted: true,
+  }));
+  let deliver, server;
+  const readCloud = t.mock.fn(async () => server);
+  const sent = [];
+  const provider = await mountSyncProvider(t, {
+    local, online: true, readCloud,
+    subscribe: (_uid, onData) => { deliver = onData; return () => {}; },
+    saveCloud: async (_uid, draft) => {
+      sent.push(draft.schedules.map(item => item.id));
+      const [item] = draft.schedules;
+      const version = item.version + 1;
+      const saved = { ...item, version, baseVersion: version, lastSynced: item.lastModified };
+      const remote = sent.length === 1 ? saved : { ...saved, name: 'Another device', version: 6, baseVersion: 6 };
+      server = { global: local.global, schedules: [remote] };
+      await deliver(server, false);
+      return { schedules: [saved] };
+    },
+  });
+  const save = name => act(async () => {
+    provider.edit(name);
+    assert.equal(await provider.state().saveNow(), true);
+  });
+  await save('First');
+  assert.equal(readCloud.mock.callCount(), 0);
+  await save('Second');
+  assert.equal(readCloud.mock.callCount(), 1);
+  assert.equal(provider.state().schedule.name, 'Another device');
+  assert.deepEqual(sent, [['schedule-1'], ['schedule-1']]);
+  assert.deepEqual(provider.state().deletedSchedules, [local.schedules[1]]);
+});
+
+test('a new edit while a reset is backing up cancels the reset without replacing the draft', async t => {
+  const resetCloud = t.mock.fn();
+  const { disk, provider, restart } = await mountStoredProvider(t, { resetCloud });
+  const paused = pauseNextWrite(disk, 'user_schedule_account-a.recovery');
+  let reset;
+  await act(async () => { reset = provider.state().resetApplication(); });
+  await paused.entered;
+  await act(async () => {
+    provider.edit('Changed');
+    paused.resume();
+    assert.equal(await reset, false);
+  });
+  assert.equal(resetCloud.mock.callCount(), 0);
+  assert.equal(provider.state().schedule?.name, 'Changed');
+  assert.equal((await restart()).schedules[0].name, 'Changed');
+});
+
+test('changing accounts during the recovery backup cannot reset either account', async t => {
+  const resetCloud = t.mock.fn();
+  const { disk, storage, provider, initial, restart } = await mountStoredProvider(t, { resetCloud });
+  const other = data(schedule({ name: 'Second account' }), { language: 'en' });
+  await storage.saveLocalSchedule(other, 'account-b');
+  const paused = pauseNextWrite(disk, 'user_schedule_account-a.recovery');
+  let reset;
+  await act(async () => { reset = provider.state().resetApplication(); });
+  await paused.entered;
+  await provider.changeUser('account-b');
+  paused.resume();
+  assert.equal(await reset, false);
+  assert.equal(resetCloud.mock.callCount(), 0);
+  assert.equal(provider.state().schedule?.name, 'Second account');
+  assert.deepEqual(await restart(), initial);
+  assert.deepEqual(await storage.getLocalSchedule('account-b'), other);
+});
+
+test('backgrounding and unmounting during a guest reset do not resurrect the old schedule', async t => {
+  const { disk, provider, restart } = await mountStoredProvider(t, { guest: true });
+  const paused = pauseNextWrite(disk, 'guest_schedule.pending');
+  let reset;
+  await act(async () => { reset = provider.state().resetApplication(); });
+  await paused.entered;
+  provider.background();
+  await provider.unmount();
+  paused.resume();
+  assert.equal(await reset, false);
+  assert.equal((await restart()).schedules[0].isDeleted, true);
+});
+
+test('an account reset acknowledgement preserves a schedule added while the server was responding', async t => {
+  const cloud = Promise.withResolvers();
+  const { provider, restart } = await mountStoredProvider(t, { resetCloud: () => cloud.promise });
+  let reset;
+  await act(async () => { reset = provider.state().resetApplication(); });
+  assert.equal(provider.state().schedules.length, 0);
+  await act(async () => {
+    provider.state().addSchedule(schedule({ id: 'new', name: 'After reset' }));
+    cloud.resolve(data(schedule({ isDeleted: true }), { language: 'en', currentScheduleId: null }));
+    assert.equal(await reset, true);
+  });
+  assert.equal(provider.state().isDirty, true);
+  assert.equal(provider.state().schedule?.id, 'new');
+  assert.equal((await restart()).schedules.find(item => item.id === 'new').name, 'After reset');
+});
+
 test('the device that initiates a reset cannot interpret its own cloud snapshots as conflicts', () => {
   const providerSource = fs.readFileSync(
     path.resolve(__dirname, '../src/context/ScheduleProvider.jsx'),
@@ -1027,7 +1433,9 @@ test('the device that initiates a reset cannot interpret its own cloud snapshots
   assert.match(resetHandler, /if \(resetInProgressRef\.current\) return false/);
   assert.match(resetHandler, /while \(\(isSavingRef\.current \|\| isCloudSavingRef\.current\)/);
   assert.ok(lockIndex >= 0 && lockIndex < resetCallIndex);
-  assert.match(resetHandler, /await saveLocalScheduleIfChanged\(newData, user\.uid\)/);
+  const localSaveIndex = resetHandler.indexOf('await saveLocalScheduleIfChanged(newData, scopeUserId)');
+  assert.match(resetHandler, /const scopeUserId = user\?\.uid \|\| null/);
+  assert.ok(localSaveIndex > lockIndex && localSaveIndex < resetCallIndex);
   assert.ok(successConflictClearIndex > resetCallIndex);
   assert.match(resetHandler, /isCloudSavingRef\.current = false/);
   assert.match(resetHandler, /setDeferredCloudRefreshSeq/);
@@ -1114,6 +1522,39 @@ test('a recovered copy fits the server name limit and does not retain a syntheti
   assert.equal(sync.isSyncEntityDirty(copy), true);
 });
 
+test('publishing is account-scoped presentation state and never changes the editable schedule', async t => {
+  const subscriptions = [];
+  function watchPublished(uid, receive, fail) {
+    const entry = { uid, receive, fail };
+    subscriptions.push(entry);
+    return () => { entry.closed = true; };
+  }
+  await mountSyncProvider(t, { guest: true, online: true, watchPublished });
+  await mountSyncProvider(t, { verified: false, online: true, watchPublished });
+  const provider = await mountSyncProvider(t, { online: true, watchPublished });
+  assert.deepEqual(subscriptions.map(item => item.uid), ['account-a']);
+  const [first] = subscriptions;
+  const source = provider.state().schedule;
+  await act(async () => first.receive(new Set([source.id])));
+  assert.ok(provider.state().publishedScheduleIds.has(source.id));
+  assert.equal(provider.state().schedule, source);
+  assert.equal(source.liveCode, undefined);
+  assert.equal(provider.state().isDirty, false);
+  await act(async () => first.receive(new Set()));
+  assert.equal(provider.state().publishedScheduleIds, undefined);
+  await act(async () => first.receive(new Set([source.id])));
+  await provider.changeUser('account-b');
+  assert.equal(first.closed, true);
+  assert.equal(provider.state().publishedScheduleIds, undefined);
+  const second = subscriptions.at(-1);
+  assert.equal(second.uid, 'account-b');
+  await act(async () => second.receive(new Set(['new'])));
+  await act(async () => first.receive(new Set([source.id])));
+  assert.deepEqual([...provider.state().publishedScheduleIds], ['new']);
+  await act(async () => second.fail(new Error('permission-denied')));
+  assert.equal(provider.state().publishedScheduleIds, undefined);
+});
+
 test('live schedules follow one server reference, refresh read-only data, and detach a writable copy', async t => {
   const code = 'LIVE' + 'A'.repeat(28);
   let publish;
@@ -1177,7 +1618,7 @@ test('live schedules follow one server reference, refresh read-only data, and de
 test('live class edits use the displayed source version and cannot edit a copy or a revoked pointer', async t => {
   const liveCode = 'LIVE' + 'F'.repeat(28);
   let publish;
-  const pointer = { id: 'live-edit', liveCode, version: 4, sourceVersion: 12, editAccess: 'editor',
+  const pointer = { id: 'live-edit', liveCode, version: 4, sourceVersion: 12, editAccess: 'editor', editPermissions: ['addClass'],
     lastModified: 121, lastSynced: 121, tasks: [{ id: 'mine', text: 'Mine' }] };
   const shared = { id: 'preview', name: 'Group', schedule: [], subjects: [], repeat: 1 };
   const operations = [];
@@ -1204,15 +1645,18 @@ test('live class edits use the displayed source version and cannot edit a copy o
   const current = provider.state().schedule;
   await assert.rejects(provider.state().editLiveClass(shown, change), /stale_version/);
   await assert.rejects(provider.state().editLiveClass(current, { action: 'grantEdit' }), /forbidden/);
+  await assert.rejects(provider.state().editLiveClass(current, { action: 'deleteClass', index: 0 }), /forbidden/);
+  await assert.rejects(provider.state().editLiveClass(current, { action: 'updateClass', index: 0, values: { room: '2' } }), /forbidden/);
   const { createScheduleCopy } = compileModule(path.resolve(__dirname, '../src/utils/scheduleCopy.js'), new Map([
     ['./idGenerator', { generateId: () => 'mine' }], ['./scheduleIdentity', identity], ['./scheduleDisplay', scheduleDisplay],
   ]));
   const copy = createScheduleCopy(current, [], 'en');
   assert.equal(copy.editAccess, undefined);
+  assert.equal(copy.editPermissions, undefined);
   await assert.rejects(provider.state().editLiveClass(copy, change), /forbidden/);
   const cloud = data(schedule(), { language: 'en', currentScheduleId: pointer.id, version: 3, baseVersion: 3 });
   await act(async () => { await publish({ ...cloud, schedules: [...cloud.schedules,
-    { ...pointer, editAccess: undefined, sourceVersion: 13, version: 5, baseVersion: 5, lastModified: 140, lastSynced: 140 }] }, false); });
+    { ...pointer, editAccess: undefined, editPermissions: undefined, sourceVersion: 13, version: 5, baseVersion: 5, lastModified: 140, lastSynced: 140 }] }, false); });
   await assert.rejects(provider.state().editLiveClass(current, change), /forbidden/);
   assert.equal(operations.length, 1);
 });

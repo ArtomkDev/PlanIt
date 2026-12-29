@@ -20,6 +20,7 @@ import { triggerHaptic } from '../../../utils/haptics';
 import { getScheduleListLabels } from '../../../utils/scheduleDisplay';
 import { resolveScheduleColor, scheduleColorWithAlpha } from '../../../utils/scheduleColors';
 import { getSettingsColumnStyle, getSettingsHeaderHeight, getTabBarHeight } from '../../../config/layoutMetrics';
+import { LIVE_EDIT_PERMISSIONS, canEditLiveSchedule } from '../../../../functions/src/livePermissions.cjs';
 
 export default function LiveScheduleSettings({ schedule, headerProps }) {
   const navigation = useNavigation();
@@ -34,6 +35,7 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
   const dialog = useAppDialog();
   const [busy, setBusy] = useState(null);
   const [sent, setSent] = useState(null);
+  const [showPermissions, setShowPermissions] = useState(false);
   const busyRef = useRef(false);
   const { name } = getScheduleListLabels(schedule, lang);
   const color = resolveScheduleColor(schedule, themeColors.accentColor);
@@ -114,8 +116,15 @@ export default function LiveScheduleSettings({ schedule, headerProps }) {
         <Text style={[styles.hint, { color: themeColors.textColor2 }]}>
           {t(editor ? 'share.collaboration.editor_hint' : 'share.collaboration.request_hint', lang)}
         </Text>
-        {editor && user?.uid && <LiveScheduleHistory key={user.uid + schedule.liveCode} uid={user.uid}
-          code={schedule.liveCode} lang={lang} themeColors={themeColors} />}
+        {editor && <SettingsGroup themeColors={themeColors}>
+          <SettingsRow icon={PencilSimple} themeColors={themeColors} label={t('share.collaboration.your_permissions', lang)}
+            accessibilityState={{ expanded: showPermissions }} onPress={() => setShowPermissions(!showPermissions)} />
+          {showPermissions && LIVE_EDIT_PERMISSIONS.filter(key => canEditLiveSchedule(schedule, key)).map(key =>
+            <SettingsRow key={key} themeColors={themeColors} showCaret={false} label={t('share.collaboration.permissions.' + key, lang)} />)}
+        </SettingsGroup>}
+        {user?.uid && canEditLiveSchedule(schedule, 'history') && <LiveScheduleHistory
+          key={user.uid + schedule.liveCode} uid={user.uid} code={schedule.liveCode} lang={lang} themeColors={themeColors}
+          canCreate={canEditLiveSchedule(schedule, 'createBackup')} canUndo={canEditLiveSchedule(schedule, 'undoEdit')} />}
         <SettingsGroup themeColors={themeColors}>
           {!editor && <SettingsRow icon={PencilSimple} themeColors={themeColors} showCaret={false}
             label={t(requested ? 'share.collaboration.pending' : 'share.collaboration.requestEdit', lang)}

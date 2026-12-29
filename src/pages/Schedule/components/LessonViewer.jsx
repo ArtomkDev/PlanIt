@@ -110,6 +110,7 @@ function LessonViewerContent({
   windowClass,
   onClose,
   onEdit,
+  onDeleted,
   onMove,
   onAddTask,
   onToggleTask,
@@ -122,7 +123,7 @@ function LessonViewerContent({
   const { openImagePreview } = useAttachmentImagePreview();
   const { openingIds, trackOpening } = useAttachmentOpening();
   const dialog = useAppDialog();
-  const deleteLesson = useLessonDeletion();
+  const deleteLesson = useLessonDeletion(onDeleted);
   const suppressedContactPressRef = useRef(null);
   const { height } = useWindowDimensions();
   const [headerHeight, setHeaderHeight] = useState(0);

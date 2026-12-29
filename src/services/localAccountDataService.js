@@ -29,7 +29,11 @@ const getLocalAccountFiles = (data) => [
 ];
 
 const clearAccountSchedulesAndFiles = async (userId) => {
-  const [guestCopies, accountCopies] = await Promise.all([getLocalScheduleCopies(), getLocalScheduleCopies(userId)]);
+  const [guestCopies, accountCopies] = await Promise.all([
+    getLocalScheduleCopies(),
+    // No later autosave may replace the file references needed by a cleanup retry.
+    getLocalScheduleCopies(userId, { preventWrites: true }),
+  ]);
   await clearAllLocalAttachmentCaches({
     ownerId: userId,
     preserve: guestCopies.flatMap(getLocalAccountFiles),

@@ -7,10 +7,12 @@ import { useAccountAccess } from '../../../pages/Settings/AccountAccessContext';
 import useAppTheme from '../../../hooks/useAppTheme';
 import useRecognitionQuota from '../../../hooks/useRecognitionQuota';
 import { getLocale, t } from '../../../utils/i18n';
+import { recordLog } from '../../../utils/appLog';
+import { aiFailureCode } from '../../../services/aiDiagnostics';
 import { useTimeFormat } from '../../../context/TimeFormatContext';
 import { useAppDialog } from '../../../context/AppDialogContext';
 import { getLegalDocumentBrowserUrl } from '../../../utils/legalDocumentLinks';
-import { createRecognitionDraft, buildRecognizedSchedule } from '../../../utils/scheduleRecognition';
+import { buildRecognizedSchedule, createRecognitionDraft } from '../../../utils/scheduleRecognition';
 import {
   MAX_PHOTOS, pickRecognitionSource, releaseSource, reportRecognition,
 } from '../../../services/scheduleRecognitionService';
@@ -29,8 +31,10 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   const exampleOnly = !cloudRecognitionEnabled && !localRecognitionEnabled;
   const { sources, changeSources, result, setResult } = session;
   const { draft, requestId, reported, reviewing } = result || {};
-  const { adult, age, isPremium } = useAccountAccess();
-  const cloud = useRecognitionQuota({ enabled: cloudRecognitionEnabled, guest, uid: user?.uid, cache: session.cache, isPremium });
+  const { adult, age, isPremium, quotaRevision } = useAccountAccess();
+  const cloud = useRecognitionQuota({
+    enabled: cloudRecognitionEnabled, guest, uid: user?.uid, cache: session.cache, isPremium, quotaRevision,
+  });
   const reuseOnly = cloud.canReuse && !requestId;
   const [historyOpen, setHistoryOpen] = useState(false);
   const clock = useTimeFormat();
@@ -54,12 +58,15 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
     active.current = controller;
     setBusy(action);
     setError(null);
-    const timer = action === 'pick' ? null : setTimeout(() => controller.abort(), 125_000);
+    const timer = action === 'pick' ? null : setTimeout(() => controller.abort(new Error('timeout')), 125_000);
     try {
       await operation(controller.signal);
       if (controller.signal.aborted) throw new Error('unavailable');
     } catch (reason) {
-      if (active.current !== controller) return;
+      if (active.current !== controller || reason.message === 'paused') return;
+      if (action !== 'scan' && action !== 'report') {
+        recordLog('error', `AI recognition ${action} failed`, { code: controller.signal.aborted ? 'timeout' : aiFailureCode(reason) });
+      }
       if (action === 'local' && reason.message === 'not_schedule' && sources.some(file => file.photo)) {
         setError(cloudRecognitionEnabled ? 'local_photo_retry' : 'local_photo_unreadable');
       } else if (action === 'remove') setError('history_error');
@@ -85,12 +92,31 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   });
 
   const patchResult = values => setResult(current => ({ ...current, ...values }));
+  const preview = (next = draft) => {
+    try {
+      const scheduleData = buildRecognizedSchedule(next);
+      setError(null);
+      onPreview({ fromFile: true, recognized: true, exampleOnly, scheduleName: scheduleData.name, scheduleData });
+    } catch (reason) {
+      recordLog('error', 'AI recognition preview failed', { code: aiFailureCode(reason) });
+      setError(errors.has(reason.message) ? reason.message : 'incomplete');
+    }
+  };
   const showDraft = values => {
     setError(null);
-    patchResult({ ...values, reviewing: true });
+    patchResult({ ...values, reviewing: true, ...(values.draft && { original: values.draft }) });
     scrollToTop();
   };
   const resumeDraft = () => showDraft({});
+  const resetDraft = async () => {
+    const confirmed = await dialog.confirm({
+      title: copy('restore_confirm'), confirmLabel: copy('restore'), destructive: true,
+    });
+    if (!confirmed) return;
+    setResult(current => current?.original === result.original ? { ...current, draft: current.original } : current);
+    setError(null);
+    scrollToTop();
+  };
 
   const openDraft = (data, id, reused = false) => {
     showDraft({ draft: createRecognitionDraft(data, t('common.default_schedule', lang)), requestId: id, reported: false, restored: false, reused });
@@ -100,7 +126,8 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
     try {
       const draft = createRecognitionDraft(entry.draft, t('common.default_schedule', lang));
       showDraft({ draft, requestId: null, restored: true, reused: false });
-    } catch {
+    } catch (error) {
+      recordLog('error', 'AI recognition history restore failed', { code: aiFailureCode(error) });
       setError('history_error');
     }
   };
@@ -129,21 +156,12 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
     if (!signal.aborted) patchResult({ reported: true });
   });
 
-  const preview = () => {
-    try {
-      const scheduleData = buildRecognizedSchedule(draft);
-      setError(null);
-      onPreview({ fromFile: true, recognized: true, exampleOnly, scheduleName: scheduleData.name, scheduleData });
-    } catch (reason) {
-      setError(errors.has(reason.message) ? reason.message : 'incomplete');
-    }
-  };
-
   if (hidden) return null;
   const secondary = { color: colors.textColor2, fontSize: 14, lineHeight: 20 };
   const button = { themeColors: colors, disabled: !!busy, variant: 'secondary', fullWidth: true };
   const noticeKey = error || cloud.historyError;
-  const notice = noticeKey && !(error === 'limit' && cloud.exhausted) && <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+  const notice = noticeKey && !(error === 'limit' && cloud.exhausted) &&
+    <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
     style={{ color: colors.dangerColor }}>{copy(recognitionDebug && noticeKey === 'verification' ? 'debug_verification' : noticeKey)}</Text>;
 
   if (editing) {
@@ -156,7 +174,8 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
         releaseSource(editing).catch(() => setError('cleanup'));
       }} />;
   }
-  if (reviewing) return <RecognitionReview draft={draft} onChange={draft => patchResult({ draft })} onPreview={preview}
+  if (reviewing) return <RecognitionReview draft={draft} original={result.original} onReset={resetDraft}
+    fromAI={!!requestId || result.restored} onChange={draft => patchResult({ draft })} onPreview={preview}
     allowRefine={cloudRecognitionEnabled && !result.restored && !busy} cloud={cloud} reused={result.reused}
     scrollToTop={scrollToTop} sources={exampleOnly || result.restored ? [] : sources} exampleOnly={exampleOnly} notice={notice}>
     {cloudRecognitionEnabled && !!requestId && <RecognitionQuota cloud={cloud} compact />}
@@ -170,16 +189,32 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
   const canAdd = sources.length < MAX_PHOTOS && sources.every(file => file.photo);
   const picker = <View style={styles.stack}>
     {canAdd && <>
-      <AppButton {...button} icon={Camera} label={copy('camera')} onPress={() => pick('camera')} />
+      <AppButton {...button} variant={sources.length ? 'secondary' : 'primary'} icon={Camera} label={copy('camera')} onPress={() => pick('camera')} />
       <AppButton {...button} icon={Images} label={copy('photos')} onPress={() => pick('photos')} />
     </>}
     {!sources.length && <AppButton {...button} icon={FileText} label={copy('document')} onPress={() => pick('document')} />}
     <Text style={secondary}>{copy('limits')}</Text>
   </View>;
+  const sourcePicker = Platform.OS === 'web' && canAdd ? React.createElement('div', {
+    onDragOver: event => event.preventDefault(),
+    onDrop: event => { event.preventDefault(); pick('drop', event.dataTransfer.files); },
+  }, picker) : picker;
   return <View style={styles.stack}>
     {!!LocalReader && <LocalReader job={localJob} />}
+    {!sources.length && sourcePicker}
+    {sources.map((source, index) => <View key={source.uri + index} style={styles.line}>
+      {source.photo && <Image source={{ uri: source.uri }} resizeMode="contain" style={styles.thumb} />}
+      <Text numberOfLines={2} style={[styles.fileName, { color: colors.textColor }]}>{source.name || copy('photo')}</Text>
+      {source.photo && <IconButton icon={Crop} themeColors={colors} disabled={!!busy} accessibilityLabel={copy('edit_photo')}
+        tooltip={copy('edit_photo')} onPress={() => { setEditing(source); scrollToTop(); }} />}
+      <IconButton icon={Trash} themeColors={colors} iconColor={colors.dangerColor} disabled={!!busy}
+        accessibilityLabel={copy('remove', { number: index + 1 })} onPress={() => {
+          updateSelection(sources.filter((_, i) => i !== index));
+          releaseSource(source).catch(() => setError('cleanup'));
+        }} />
+    </View>)}
     {cloudRecognitionEnabled && <RecognitionQuota cloud={cloud} busy={!!busy} />}
-    {cloud.entries.length > 0 && <>
+    {!sources.length && cloud.entries.length > 0 && <>
       <AppButton {...button} variant="tinted" label={copy('history')} accessibilityState={{ expanded: historyOpen }}
         onPress={() => setHistoryOpen(open => !open)} />
       {historyOpen && cloud.entries.map(entry => {
@@ -215,21 +250,6 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
           openDraft(recognitionExample(lang), null);
         }} />
     </View>}
-    {Platform.OS === 'web' && canAdd ? React.createElement('div', {
-      onDragOver: event => event.preventDefault(),
-      onDrop: event => { event.preventDefault(); pick('drop', event.dataTransfer.files); },
-    }, picker) : picker}
-    {sources.map((source, index) => <View key={source.uri + index} style={styles.line}>
-      {source.photo && <Image source={{ uri: source.uri }} resizeMode="contain" style={styles.thumb} />}
-      <Text numberOfLines={2} style={[styles.fileName, { color: colors.textColor }]}>{source.name || copy('photo')}</Text>
-      {source.photo && <IconButton icon={Crop} themeColors={colors} disabled={!!busy} accessibilityLabel={copy('edit_photo')}
-        tooltip={copy('edit_photo')} onPress={() => { setEditing(source); scrollToTop(); }} />}
-      <IconButton icon={Trash} themeColors={colors} iconColor={colors.dangerColor} disabled={!!busy}
-        accessibilityLabel={copy('remove', { number: index + 1 })} onPress={() => {
-          updateSelection(sources.filter((_, i) => i !== index));
-          releaseSource(source).catch(() => setError('cleanup'));
-        }} />
-    </View>)}
     {!exampleOnly && !!sources.length && <>
       {!adult && <AiAgeConfirmation age={age} colors={colors} lang={lang} disabled={!!busy} />}
       {cloudRecognitionEnabled && !cloud.exhausted && <Text style={secondary}>{copy('consent')}</Text>}
@@ -242,6 +262,7 @@ export default function ScheduleRecognition({ session, hidden, onPreview, scroll
     </>}
     {notice}
     {!exampleOnly && draft && <AppButton {...button} variant="ghost" label={copy('back_review')} onPress={resumeDraft} />}
+    {!!sources.length && canAdd && sourcePicker}
   </View>;
 }
 

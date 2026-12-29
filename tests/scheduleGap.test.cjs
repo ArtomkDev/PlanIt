@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -85,6 +86,16 @@ test('compact gap replaces duration with a second countdown only during its inte
   assert.equal(gap.duration(), '10:00');
   await gap.tick(new Date(2026, 8, 29, 9, 55));
   assert.equal(gap.duration(), '10 хв');
+});
+
+test('a break spanning the spring clock change announces the time actually available', async t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const gap = await mount(t, { targetDate: new Date(2026, 2, 29),
+    interval: { type: 'free', start: '02:45', end: '04:15', duration: 90 } });
+  assert.equal(gap.duration(), '30 хв');
+  assert.match(gap.root.findByProps({ testID: 'schedule-gap' }).props.accessibilityLabel, /30 хв/);
+  await gap.tick(new Date(2026, 2, 29, 4, 5));
+  assert.equal(gap.duration(), '10:00');
 });
 
 test('a running gap fills up with the time that has passed', async t => {
@@ -317,6 +328,17 @@ test('completed days show only their first gap by default and collapse back to i
   await act(async () => t.mock.timers.tick(5000));
   assert.equal(day.gaps().length, 1);
   assert.equal(day.gaps()[0].props.interval.start, '09:50');
+});
+
+test('a class starting in a skipped hour does not keep the day open until tomorrow', async t => {
+  setTestTimeZone(t, 'Europe/Kyiv');
+  const day = await mountDay(t, { targetDate: new Date(2026, 2, 29), schedule: { start_time: '01:00' },
+    dayData: { lessons: [
+      { subjectId: 'code', startTime: '01:00', endTime: '01:45' },
+      { subjectId: 'math', startTime: '03:30', endTime: '04:15' },
+    ] } });
+  await day.tick(new Date(2026, 2, 29, 5));
+  assert.deepEqual(day.gaps().map(gap => gap.props.interval.start), ['01:45']);
 });
 
 test('completed days return to the first gap after a preview expires; date changes cancel previews', async t => {

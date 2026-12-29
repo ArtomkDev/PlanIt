@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarPlus, CheckSquare, X } from 'phosphor-react-native';
 import { getAttachmentIcon } from '../../../../components/attachments/attachmentIcon';
 import AppButton from '../../../../components/ui/AppButton';
@@ -9,10 +9,14 @@ import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import { t } from '../../../../utils/i18n';
 import { classAppearance, classIcon, classIconProps } from './AssistantClassIcon';
 
-export function FileChip({ name, mimeType, label = name, selected, disabled, onPress, onRemove, removeLabel, themeColors }) {
+export function FileChip({ name, mimeType, preview, label = name, selected, disabled, onPress, onRemove, removeLabel, themeColors }) {
+  const [failedPreview, setFailedPreview] = useState(null);
+  const showPreview = preview !== failedPreview && typeof preview === 'string' && preview.startsWith('data:image/jpeg;base64,');
   const Icon = getAttachmentIcon(mimeType);
   const content = <>
-    <Icon size={16} color={themeColors.accentTextColor} />
+    {showPreview
+      ? <Image source={{ uri: preview }} style={styles.thumbnail} accessible={false} onError={() => setFailedPreview(preview)} />
+      : <Icon size={16} color={themeColors.accentTextColor} />}
     <Text numberOfLines={1} style={[TYPE.caption, styles.chipText, { color: themeColors.textColor }]}>{label}</Text>
   </>;
   return <View style={[styles.chip, { backgroundColor: selected ? themeColors.accentSoft : themeColors.backgroundColor,
@@ -29,7 +33,8 @@ export function FileChips({ ids, files, lang, themeColors, onDetach }) {
   const attached = ids?.map(id => files.find(file => file.id === id)).filter(Boolean);
   if (!attached?.length) return null;
   return <View style={styles.chips}>
-    {attached.map(file => <FileChip key={file.id} name={file.name} mimeType={file.file.mimeType} themeColors={themeColors}
+    {attached.map(file => <FileChip key={file.id} name={file.name} mimeType={file.file.mimeType}
+      preview={file.file.imagePreview?.uri} themeColors={themeColors}
       removeLabel={t('task_assistant.file_detach', lang, { name: file.name })}
       onRemove={onDetach && (() => onDetach(file.id))} />)}
   </View>;
@@ -64,19 +69,24 @@ export function AttachClassDraft({ row, schedule, files, lang, themeColors, upda
 export function UnsortedFile({ file, canImport, importFailed, lang, themeColors, onImport, onTask, onClass, onDiscard }) {
   const copy = (key, params) => t('task_assistant.' + key, lang, params);
   const secondary = [TYPE.caption, { color: themeColors.textColor2 }];
+  const suggestSchedule = canImport && (file.timetable || file.schedule);
+  const summary = file.kind === 'image' && file.excerpt == null && !suggestSchedule
+    ? copy('photo_no_text') : file.summary || copy('file_unknown');
+  const createSchedule = canImport && <AppButton themeColors={themeColors} variant={suggestSchedule ? 'primary' : 'ghost'}
+    icon={CalendarPlus} label={copy('create_schedule')} style={styles.action} onPress={onImport} />;
   return <View style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
-    <FileChip name={file.name} mimeType={file.file.mimeType} themeColors={themeColors} />
-    <Text style={[TYPE.body, { color: themeColors.textColor }]}>{file.summary || copy('file_unknown')}</Text>
-    <Text style={secondary}>{copy(file.schedule && canImport ? 'schedule_suggestion' : 'file_unsorted')}</Text>
+    <FileChip name={file.name} mimeType={file.file.mimeType} preview={file.file.imagePreview?.uri} themeColors={themeColors} />
+    <Text style={[TYPE.body, { color: themeColors.textColor }]}>{summary}</Text>
+    <Text style={secondary}>{copy(suggestSchedule ? 'schedule_suggestion' : 'file_unsorted')}</Text>
     {importFailed && <Text accessibilityRole="alert" style={[TYPE.caption, { color: themeColors.dangerColor }]}>
       {copy('import_failed')}
     </Text>}
     <View style={styles.line}>
-      {canImport && <AppButton themeColors={themeColors} variant={file.schedule ? 'primary' : 'tinted'} icon={CalendarPlus}
-        label={copy('create_schedule')} style={styles.action} onPress={onImport} />}
+      {suggestSchedule && createSchedule}
       <AppButton themeColors={themeColors} variant="tinted" icon={CheckSquare} label={copy('file_new_task')}
         style={styles.action} onPress={onTask} />
       <AppButton themeColors={themeColors} variant="tinted" label={copy('file_to_class')} style={styles.action} onPress={onClass} />
+      {!suggestSchedule && createSchedule}
     </View>
     <AppButton themeColors={themeColors} variant="ghost" label={copy('file_discard')} style={styles.action} onPress={onDiscard} />
   </View>;
@@ -92,5 +102,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, paddingLeft: SPACE.sm },
   plain: { paddingRight: SPACE.sm },
   chipLabel: { flexDirection: 'row', alignItems: 'center', gap: SPACE.xs, flexShrink: 1, minHeight: 36 },
+  thumbnail: { width: 24, height: 24, borderRadius: RADIUS.small },
   chipText: { flexShrink: 1 },
 });

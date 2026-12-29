@@ -32,6 +32,7 @@ final class ClassActivityScheduler {
     }
 
     private func refresh(_ plan: Plan, version: Int) async -> String? {
+        guard version == revision, !Task.isCancelled else { return nil }
         let now = Date()
         func content(for lesson: Lesson) -> ActivityContent<ClassActivityAttributes.ContentState> {
             let state = ClassActivityAttributes.ContentState(lesson: lesson, timeLeft: lesson.isBreak ? plan.startsIn : plan.timeLeft,
@@ -47,10 +48,15 @@ final class ClassActivityScheduler {
         let cards = Card.activities.filter { $0.activityState != .ended && $0.activityState != .dismissed }
             .sorted(by: Self.prefersCard)
         let started = cards.filter { $0.attributes.scope == plan.scope && $0.content.state.lesson.interval.lowerBound <= now }
-        // iOS allows updating an existing activity in the background, but not requesting a new one.
+        // Prefer the scheduled class. Otherwise keep the current activity across consecutive intervals,
+        // including when iOS allows a background update but won't allow a new request.
         let active = current.flatMap { lesson in
             started.first { $0.content.state.lesson.url == lesson.url }
-                ?? started.first { lesson.isBreak && $0.content.state.lesson.end == lesson.start }
+                ?? started.first { card in
+                    let previous = card.content.state.lesson
+                    let start = card.attributes.startedAt ?? previous.start
+                    return previous.end == lesson.start && lesson.end - start <= 8 * 60 * 60 * 1000
+                }
         }
         var scheduled: String?
         for card in cards {
@@ -61,7 +67,9 @@ final class ClassActivityScheduler {
             }
             if let current, card.id == active?.id {
                 let updated = content(for: current)
-                if card.content.state != updated.state { await card.update(updated) }
+                if card.content.state != updated.state || card.content.staleDate != updated.staleDate {
+                    await card.update(updated)
+                }
                 continue
             }
             // A scheduled card's start alert is fixed when ActivityKit accepts it.
@@ -72,7 +80,8 @@ final class ClassActivityScheduler {
             await card.end(nil, dismissalPolicy: .immediate)
         }
 
-        guard version == revision, !Task.isCancelled, UIApplication.shared.applicationState == .active else { return scheduled }
+        guard version == revision, !Task.isCancelled, UIApplication.shared.applicationState == .active,
+              ActivityAuthorizationInfo().areActivitiesEnabled else { return scheduled }
         if let date = [current?.interval.upperBound, next?.interval.lowerBound].compactMap({ $0 }).min() {
             boundary = Task {
                 do {
@@ -82,15 +91,16 @@ final class ClassActivityScheduler {
             }
         }
 
-        let attributes = ClassActivityAttributes(scope: plan.scope)
         let push: PushType?
         if #available(iOS 17.2, *), plan.scope != nil { push = .token } else { push = nil }
         do {
             if let current, active == nil {
+                let attributes = ClassActivityAttributes(scope: plan.scope, startedAt: floor(now.timeIntervalSince1970 * 1000))
                 _ = try Card.request(attributes: attributes, content: content(for: current), pushType: push)
             }
             #if compiler(>=6.2)
             if #available(iOS 26.0, *), let next, scheduled == nil {
+                let attributes = ClassActivityAttributes(scope: plan.scope, startedAt: next.start)
                 let alert = AlertConfiguration(title: "\(next.subject)", body: "\(next.detail)",
                                                sound: .named(plan.sound))
                 _ = try Card.request(attributes: attributes, content: content(for: next), pushType: push, style: .standard,

@@ -139,16 +139,116 @@ struct WidgetTimelineTest {
         root["days"] = [[morning, lesson]]
         let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: JSONSerialization.data(withJSONObject: root))
         let timeline = ScheduleTimeline(schedule, timeZone: TimeZone(identifier: "Europe/Kyiv")!)!
+        var manual = schedule
+        manual.autoSelectDay = false
+        let fixed = ScheduleTimeline(manual, timeZone: timeline.calendar.timeZone)!
         for (month, day) in [(3, 29), (3, 30), (10, 25)] {
             func local(_ hour: Int, _ minute: Int = 0) -> Date {
                 timeline.calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
             }
             let overnight = timeline.agenda(at: local(0, 15))
             precondition(overnight.phase == .current && overnight.classes.first?.end == local(0, 30))
+            precondition(fixed.agenda(at: local(0, 15)).classes.first?.end == local(0, 30))
             let live = timeline.agenda(at: local(10))
             precondition(live.phase == .current && live.classes.first?.end == local(11))
             precondition(live.classes.last?.start == local(23))
         }
+
+        root["days"] = [[morning]]
+        root["dateLessons"] = ["2026-09-07": [] as [[String: Any]]]
+        let cancelled = try JSONDecoder().decode(WidgetSchedule.self, from: JSONSerialization.data(withJSONObject: root))
+        let santiago = ScheduleTimeline(cancelled, timeZone: TimeZone(identifier: "America/Santiago")!)!
+        func september(_ day: Int, _ hour: Int) -> Date {
+            santiago.calendar.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour))!
+        }
+        let evening = september(6, 18)
+        precondition(santiago.agenda(at: evening).classes.first?.start == september(8, 10))
+        precondition(santiago.transitions(from: evening) == [evening, september(7, 0), september(8, 0)])
+    }
+
+    static func checkSkippedHour(_ data: Data) throws {
+        var root = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        root["anchor"] = "2026-03-26"
+        let skipped: [String: Any] = [
+            "index": 0, "subject": "Class", "start": 195, "end": 225, "color": "#314BD2", "location": "",
+        ]
+        var later = skipped
+        later["start"] = 600
+        later["end"] = 645
+        var week = Array(repeating: [[String: Any]](), count: 7)
+        func timeline(_ replacements: [String: [[String: Any]]] = [:]) throws -> ScheduleTimeline {
+            root["days"] = week
+            root["dateLessons"] = replacements
+            let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: JSONSerialization.data(withJSONObject: root))
+            return ScheduleTimeline(schedule, timeZone: TimeZone(identifier: "Europe/Kyiv")!)!
+        }
+
+        week[3] = [skipped] // Sunday in a cycle starting on Thursday.
+        let weekly = try timeline()
+        func at(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            weekly.calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+        }
+        let now = at(3, 28, 18)
+        precondition(weekly.agenda(at: now, showing: at(3, 29, 12)).classes.isEmpty)
+        precondition(weekly.agenda(at: now).classes.first?.start == at(4, 5, 3, 15))
+        var partial = skipped
+        partial["end"] = 255
+        let shifted = try timeline(["2026-03-29": [partial]])
+        let active = shifted.agenda(at: at(3, 29, 4, 5)).classes.first!
+        precondition(active.lesson.start == 195 && active.start == at(3, 29, 4))
+        precondition(active.timeRange == "04:00–04:15")
+        var beforeGap = skipped
+        beforeGap["start"] = 165
+        let early = try timeline(["2026-03-29": [beforeGap]])
+        precondition(early.agenda(at: at(3, 29, 2, 50)).classes.first?.timeRange == "02:45–04:00")
+        let cancelled = try timeline(["2026-04-05": [], "2026-04-12": []])
+        precondition(cancelled.agenda(at: now).classes.first?.start == at(4, 19, 3, 15))
+
+        week[3] = []
+        let empty = try timeline(["2026-03-29": [skipped]])
+        precondition(empty.agenda(at: now).day == at(3, 28, 0))
+        let moved = try timeline(["2026-03-29": [skipped], "2026-04-21": [later]])
+        precondition(moved.agenda(at: now).classes.first?.start == at(4, 21, 10))
+        week[4] = [later]
+        let monday = try timeline(["2026-03-29": [skipped]])
+        precondition(monday.agenda(at: now).classes.first?.start == at(3, 30, 10))
+        var invalid = skipped
+        invalid["end"] = invalid["start"]
+        week[4] = [invalid]
+        let malformed = try timeline(["2026-04-21": [invalid]])
+        precondition(malformed.agenda(at: now).classes.isEmpty)
+    }
+
+    static func checkDateLessons(_ schedule: WidgetSchedule, timeZone: TimeZone) {
+        let pinned = ScheduleTimeline(schedule.selected(id: "pinned")!, timeZone: timeZone)!
+        func at(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            pinned.calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+        }
+        let morning = at(3, 30, 9)
+        precondition(pinned.agenda(at: morning, showing: morning).classes.isEmpty)
+        let moved = pinned.agenda(at: morning).classes
+        precondition(moved.count == 1 && moved[0].lesson.index == 1 && moved[0].start == at(4, 13, 12, 15))
+        precondition(pinned.transitions(from: at(4, 13, 12)).contains(moved[0].start))
+        precondition(pinned.agenda(at: at(4, 13, 12, 30)).phase == .current)
+        precondition(pinned.agenda(at: at(4, 27, 9)).classes.map { $0.lesson.index } == [0, 1])
+        precondition(pinned.agenda(at: at(4, 27, 12)).classes.first?.start == at(6, 8, 10))
+        let single = ScheduleTimeline(schedule.selected(id: "single")!, timeZone: timeZone)!
+        precondition(single.agenda(at: morning).classes.first?.start == at(10, 25, 10))
+        precondition(single.agenda(at: at(10, 25, 11)).classes.isEmpty)
+
+        var local = pinned.schedule
+        local.autoSelectDay = false
+        let fixed = ScheduleTimeline(local, timeZone: timeZone)!
+        precondition(fixed.agenda(at: morning).day == at(3, 30, 0))
+        precondition(fixed.agenda(at: morning).classes.isEmpty)
+        precondition(fixed.agenda(at: morning, showing: at(4, 13, 0)).classes.first?.start == moved[0].start)
+        precondition(fixed.agenda(at: at(4, 27, 10)).phase == .current)
+        let evening = at(4, 27, 18)
+        let finished = fixed.agenda(at: evening)
+        precondition(finished.day == at(4, 27, 0) && finished.phase == .finished && finished.total == 2)
+        let midnight = at(4, 28, 0)
+        precondition(fixed.transitions(from: evening).dropFirst().first == midnight)
+        precondition(fixed.agenda(at: midnight).day == midnight && fixed.agenda(at: midnight).classes.isEmpty)
     }
 
     static func checkBreakRows(_ data: Data) throws {
@@ -293,6 +393,7 @@ struct WidgetTimelineTest {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         try checkSnapshot(data)
         try checkClockChanges(data)
+        try checkSkippedHour(data)
         try checkBreakRows(data)
         let schedule = try JSONDecoder().decode(WidgetSchedule.self, from: data)
         checkStudy(schedule)
@@ -306,6 +407,8 @@ struct WidgetTimelineTest {
         }
 
         let morning = local(30, 9)
+        checkDateLessons(schedule, timeZone: timeline.calendar.timeZone)
+        checkDateLessons(schedule, timeZone: TimeZone(identifier: "America/Los_Angeles")!)
         precondition(timeline.transitions(from: local(30, 8)).dropFirst().first == local(30, 8, 30))
         checkNavigation(timeline.calendar, at: morning, target: local(31, 0))
         checkNavigation(timeline.calendar, at: local(29, 9), target: local(30, 0))

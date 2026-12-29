@@ -75,6 +75,31 @@ test('owner previews include expired snapshots but never another account data or
   assert.equal(env.reads.length, reads);
 });
 
+test('the owner sees only current live publications by source ID, including revocations', () => {
+  let emit, closed = false;
+  const service = load('src/services/shareService.js', {
+    '../config/firebase': { db: {} }, 'expo-crypto': {}, '@react-native-async-storage/async-storage': {},
+    'firebase/firestore': {
+      collection: (_, ...path) => path.join('/'),
+      onSnapshot: (path, options, next) => {
+        assert.equal(path, 'users/owner/liveShares');
+        assert.equal(options.includeMetadataChanges, true);
+        emit = (docs, fromCache = false) => next({ docs, metadata: { fromCache } });
+        return () => { closed = true; };
+      },
+    },
+  });
+  const changes = [];
+  const stop = service.watchPublishedScheduleIds('owner', ids => changes.push([...ids]));
+  const entry = { id: 'original', data: () => ({ code: 'LIVE' + 'A'.repeat(28) }) };
+  emit([entry], true);
+  emit([entry, { id: 'invalid', data: () => ({}) }]);
+  emit([]);
+  stop();
+  assert.deepEqual(changes, [['original'], []]);
+  assert.equal(closed, true);
+});
+
 test('live codes stay active alongside expiring copies and point back to the source', async () => {
   const code = 'LIVE' + 'D'.repeat(28);
   const env = serviceHarness([{ id: 'group', data: () => ({ code, createdAt: 3000, allowTasks: true }) }]);
@@ -126,6 +151,7 @@ async function mount(t, options = {}) {
     '../../../components/ui/IconButton': 'Button',
     '../../../components/ui/TabSwitcher': 'Tabs', '../../../components/ui/SettingsKit/SettingsGroup': 'Group',
     '../../../components/ui/SettingsKit/SettingsRow': 'Row', '../../../components/schedule/SharedSchedulePreview': 'Preview',
+    '../../../components/schedule/LiveScheduleMembers': { default: 'Members' },
     '../../../utils/i18n': { t: translate, getLocale: () => 'en-US' }, '../utils/i18n': { t: translate },
     '../utils/haptics': { triggerHaptic() {} },
   };
@@ -247,6 +273,23 @@ test('copying a code and sharing a link keep the schedule data out of the shared
   assert.deepEqual(env.copies, ['SHARED123']);
   await act(async () => env.button('share.manager_share').props.onPress());
   assert.deepEqual(env.shares, [{ message: 'University: https://app.planitflow.com/share/SHARED123', url: 'https://app.planitflow.com/share/SHARED123' }]);
+});
+
+test('switching between copies and live links leaves only the selected access panel on screen', async t => {
+  const live = 'LIVE' + 'A'.repeat(28);
+  const env = await mount(t, { detail: true, platform: 'web', fetchItem: (_, id) => share({
+    id, publicProjection: id !== live, live: id === live, scheduleId: id === live ? 'group' : undefined,
+    requireSignIn: id === live, requireApproval: id === live,
+  }) });
+  // Orphaned host views can outlive the React components that created them.
+  const panels = node => node.type === 'Members' ? [node.props] : (node.children || []).flatMap(panels);
+  for (const code of [live, 'SHARED123', live, 'SHARED123']) {
+    await env.update({}, code);
+    const visible = panels(env.tree.toJSON());
+    assert.deepEqual(visible.map(panel => panel.code), [code]);
+    assert.equal(visible[0].scheduleId, code === live ? 'group' : undefined);
+    assert.equal(visible[0].requireApproval, code === live);
+  }
 });
 
 test('the web visitor preview stays on the current site while copying uses the public link', async t => {
@@ -486,6 +529,65 @@ test('concurrent and split mounts share one list fetch and deleting updates the 
   assert.equal(listRequests.length, 2);
 });
 
+test('the members listener checks each open list once and receives current names and photos without a refresh loop', async () => {
+  let emit, fail = false;
+  const calls = [], history = [], errors = [];
+  const code = 'LIVE' + 'F'.repeat(28);
+  const service = load('src/services/liveScheduleService.js', {
+    '../config/firebase': { db: {} },
+    'firebase/firestore': {
+      collection: (_, ...parts) => parts.join('/'),
+      onSnapshot: (path, options, next) => {
+        assert.equal(path, 'users/owner/liveShares/group/liveMembers');
+        emit = (rows, fromCache = false) => next({ docs: rows.map(row => ({ data: () => row })), metadata: { fromCache } });
+        return () => {};
+      },
+    },
+    './accountAccessService': {
+      isCollaborationAction: () => false,
+      postAccountRequest: async (uid, signal, endpoint, operation) => {
+        assert.equal(uid, 'owner');
+        assert.equal(endpoint, 'liveSchedules');
+        calls.push(operation);
+        if (fail) throw new Error('unavailable');
+      },
+    },
+  });
+  const start = () => service.watchLiveMembers('owner', 'group', code, rows => history.push(rows), error => errors.push(error.message));
+  const stop = start();
+  const rows = [
+    { code: 'former', uid: 'former', status: 'active' },
+    { uid: 'blocked', status: 'blocked' }, { uid: 'declined', status: 'declined', code },
+    { uid: 'pending', status: 'pending', code, displayName: 'Old' },
+    ...Array.from({ length: 50 }, (_, i) => ({ uid: 'reader' + i, status: 'active', code })),
+  ];
+  emit(rows, true);
+  assert.equal(calls.length, 0);
+  emit([]);
+  emit(rows);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.memberIds.length), [50, 1]);
+  assert.deepEqual(calls[1], { action: 'refreshMembers', code, memberIds: ['reader49'] });
+  assert.deepEqual(calls.flatMap(call => call.memberIds), rows.slice(3).map(item => item.uid));
+  emit([{ ...rows[3], displayName: 'Current', photoURL: 'published' }]);
+  assert.equal(history.at(-1)[0].displayName, 'Current');
+  assert.equal(history.at(-1)[0].photoURL, 'published');
+  assert.equal(calls.length, 2);
+  stop();
+  fail = true;
+  const cancel = start();
+  emit(rows);
+  cancel();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors, []);
+  const retry = start();
+  emit(rows);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors, ['profile_refresh_failed']);
+  assert.equal(history.at(-1).length, rows.length - 1);
+  retry();
+});
+
 function membersHarness(code, { confirmed = () => false } = {}) {
   const operations = [];
   const env = { operations, deliver: null, saving: null };
@@ -496,6 +598,9 @@ function membersHarness(code, { confirmed = () => false } = {}) {
     'phosphor-react-native': { Check: 'Check', Prohibit: 'Prohibit', UserMinus: 'UserMinus', X: 'X' },
     '../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => confirmed(options) }) },
     '../ui/AppButton': 'Button', '../ui/IconButton': 'IconButton', '../ui/TabSwitcher': 'Tabs', '../ui/AppSwitch': 'Switch',
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '../ui/BottomSheet': { __esModule: true, default: 'Sheet', SheetScrollView: 'Scroll' },
+    '../ui/CloseButton': 'Close',
     '../ui/MorphingLoader': 'Loader',
     '../ui/SettingsKit/SettingsGroup': 'Group', '../ui/SettingsKit/SettingsRow': Row, '../ui/AccountAvatar': 'Avatar',
     './ReportPhotoButton': 'ReportPhoto',
@@ -631,19 +736,84 @@ test('editing requests need an individual decision even when the owner approves 
   await act(async () => approveAll.props.onPress());
   assert.deepEqual(env.operations.map(op => [op.action, op.memberId]), [['approve', 'one'], ['approve', 'two']]);
   assert.equal(tree.root.findAllByType(env.Row).find(row => row.props.label === 'Alex').props.desc, 'Wants to edit classes');
-  await press('Allow editing');
+  await press('Editor permissions');
+  assert.equal(tree.root.findByType('Sheet').props.accessibilityLabel, 'Editor permissions · Alex · ABCD-2222');
+  await act(async () => tree.root.findByType('Sheet').props.onClose());
   assert.equal(env.operations.length, 2, 'cancelled grants send no operation');
-  assert.ok(dialogs[0].title.includes('Alex · ABCD-2222'));
   await press('Decline editing request');
   await act(async () => env.deliver([{ ...person, revision: 8 }]));
   confirmed = true;
+  await press('Editor permissions');
   await press('Allow editing');
   await act(async () => env.deliver([{ ...person, revision: 9, editAccess: 'editor' }]));
+  await press('Editor permissions');
   await press('Revoke editing access');
+  assert.ok(dialogs.at(-1).title.includes('Alex · ABCD-2222'));
   assert.equal(dialogs.at(-1).destructive, true);
-  assert.deepEqual(env.operations.slice(2), ['denyEdit', 'grantEdit', 'revokeEdit'].map((action, index) => ({
+  assert.deepEqual(env.operations.slice(2), ['denyEdit', 'setEditPermissions', 'revokeEdit'].map((action, index) => ({
     action, code, scheduleId: 'group', memberId: 'follower', revision: index + 7,
+    ...(index === 1 && { editPermissions: ['addClass', 'updateClass', 'changeTime'] }),
   })));
+});
+
+test('the owner adjusts one editor’s rights and cannot overwrite a newer decision', async t => {
+  const code = 'LIVE' + 'B'.repeat(28), env = membersHarness(code);
+  let tree;
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, themeColors: {}, lang: 'en',
+  })); });
+  t.after(async () => act(async () => tree.unmount()));
+  const member = { uid: 'alex', publicId: 'ID1', status: 'active', revision: 'r1', editAccess: 'editor' };
+  const other = { ...member, uid: 'bob', publicId: 'ID2' };
+  const button = label => tree.root.findAllByType('Button').find(node => node.props.label === label);
+  const open = () => act(async () => tree.root.findByProps({ accessibilityLabel: 'Editor permissions · ID1' }).props.onPress());
+  const switches = () => tree.root.findByType('Sheet').findAllByType(env.Row).map(node => node.props);
+  const toggle = index => act(async () => switches()[index].onPress());
+  const checked = () => switches().map(row => row.accessibilityState.checked);
+  await act(async () => env.deliver([other, member]));
+  await open();
+  assert.deepEqual(checked(), Array(7).fill(true), 'legacy editors keep their existing access');
+  assert.equal(button('Save').props.disabled, true);
+  await toggle(4);
+  assert.deepEqual(checked(), [true, true, true, true, false, false, false]);
+  assert.ok(switches().slice(5).every(row => row.disabled));
+  for (const index of [0, 1, 2, 3]) await toggle(index);
+  assert.equal(button('Save').props.disabled, true, 'empty permissions cannot be granted');
+  await toggle(2);
+  env.respond = () => { throw new Error('app_check'); };
+  await act(async () => button('Save').props.onPress());
+  assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 1);
+  assert.deepEqual(checked(), [false, false, true, false, false, false, false]);
+  env.respond = null;
+  await act(async () => button('Save').props.onPress());
+  assert.equal(tree.root.findAllByType('Sheet').length, 0);
+  assert.deepEqual(env.operations[1], { code, action: 'setEditPermissions', memberId: 'alex', scheduleId: 'group',
+    revision: 'r1', editPermissions: ['changeTime'] });
+  await act(async () => env.deliver([other, { ...member, revision: 'r2', editPermissions: ['changeTime'] }]));
+  await open();
+  await toggle(4);
+  await toggle(5);
+  assert.deepEqual(checked(), [false, false, true, false, true, true, false]);
+  await act(async () => env.deliver([other, { ...member, revision: 'r3' }]));
+  assert.ok(switches().every(row => row.disabled));
+  assert.equal(button('Save'), undefined);
+  assert.ok(button('Close'));
+  assert.equal(env.operations.length, 2);
+});
+
+test('closing the access panel cancels a pending editing confirmation', async t => {
+  const code = 'LIVE' + 'D'.repeat(28), decision = gate();
+  const env = membersHarness(code, { confirmed: () => decision.promise });
+  let tree, granting;
+  await act(async () => { tree = create(React.createElement(env.Members, {
+    uid: 'owner', scheduleId: 'group', code, themeColors: {}, lang: 'en',
+  })); });
+  await act(async () => env.deliver([{ uid: 'reader', status: 'active', publicId: 'ID', editAccess: 'editor', revision: 2 }]));
+  await act(async () => tree.root.findByProps({ label: 'Editor permissions' }).props.onPress());
+  await act(async () => { granting = tree.root.findByProps({ label: 'Revoke editing access' }).props.onPress(); });
+  await act(async () => tree.unmount());
+  await act(async () => { decision.resolve(true); await granting; });
+  assert.deepEqual(env.operations, []);
 });
 
 test('static share codes never expose editing or backups, even with a schedule ID', async t => {

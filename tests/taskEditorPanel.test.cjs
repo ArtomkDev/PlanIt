@@ -40,10 +40,10 @@ const schedule = {
   links: [{ id: 'docs', name: 'Docs', url: 'https://example.com' }],
 };
 
-async function mount(t, { isPremium = false, presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, sourceSchedule = schedule, leaveDecisions = [], notificationPreferences, plannerClock, ...props } = {}) {
+async function mount(t, { isPremium = false, presentation = 'panel', task = { id: 't1', text: 'Read chapter', subjectId: 'math' }, platform = 'web', usesDialogs = false, subjects, sourceSchedule = schedule, leaveDecisions = [], notificationPreferences, plannerClock, taskFilter, ...props } = {}) {
   const haptics = [];
   const source = subjects ? { ...sourceSchedule, subjects } : sourceSchedule;
-  const calls = { saved: [], deleted: [], closed: [], confirms: [], choices: [], navigation: [] };
+  const calls = { saved: [], deleted: [], closed: [], confirms: [], choices: [], navigation: [], cleared: [], alerts: [] };
   class Value {
     constructor(value) { this.value = value; }
     setValue(value) { this.value = value; }
@@ -99,17 +99,18 @@ async function mount(t, { isPremium = false, presentation = 'panel', task = { id
     '../../../components/ui/SettingsKit/SettingsActionRow': 'ActionRow',
     '../../../components/ui/SettingsKit/SettingsGroup': host('Group'),
     '../../../components/ui/SettingsKit/SettingsRow': 'Row',
+    '../../../context/TaskScheduleFilterContext': { useTaskScheduleFilter: () => taskFilter },
     '../../../context/ScheduleProvider': {
       useScheduleData: () => ({ premiumAppearance: isPremium, global: { theme: ['light', 'blue'], fileLibrary: [], notificationPreferences }, schedule: source, schedules: [source], lang: 'en', user: null }),
-      useScheduleActions: () => ({ setGlobalDraft() {} }),
+      useScheduleActions: () => ({ setGlobalDraft() {}, getDraftData: () => ({ global: { fileLibrary: [] } }) }),
     },
-    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return leaveDecisions.shift() ?? true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert() {} }) },
+    '../../../context/AppDialogContext': { useAppDialog: () => ({ confirm: async options => { calls.confirms.push(options); return leaveDecisions.shift() ?? true; }, choose: async options => { calls.choices.push(options); return leaveDecisions.shift() ?? null; }, alert: options => calls.alerts.push(options) }) },
     '../../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ usesDialogs }) },
     '../../../config/subjectIcons': { getIconComponent: () => null },
     '../../../utils/haptics': { triggerHaptic: name => haptics.push(name) },
     '../../../hooks/useReducedMotionPreference': () => false,
     '../../../services/attachmentService': {
-      deleteLocalAttachmentCaches: async () => {},
+      deleteLocalAttachmentCaches: async (...args) => { calls.cleared.push(args); },
       normalizeAttachmentDraftList: value => (Array.isArray(value) ? value : []),
       normalizeAttachmentLibrary: value => (Array.isArray(value) ? value : []),
       resolveAttachmentList: value => value,
@@ -243,8 +244,12 @@ test('an existing task offers a soft-danger delete and a primary save in the foo
   assert.equal(ui.calls.deleted[0][1].id, 't1');
   assert.deepEqual(ui.calls.closed, ['close']);
   await act(async () => save.props.onPress());
-  assert.equal(ui.calls.saved.length, 1);
-  assert.equal(ui.calls.saved[0].task.text, 'Read chapter');
+  assert.deepEqual(ui.calls.saved, [], 'a late save cannot recreate a deleted task');
+  assert.deepEqual(ui.calls.closed, ['close']);
+  const open = await mount(t);
+  await act(async () => saveButton(open)());
+  assert.equal(open.calls.saved.length, 1);
+  assert.equal(open.calls.saved[0].task.text, 'Read chapter');
 });
 
 test('a new task has no delete button and cannot be saved without text', async t => {
@@ -282,6 +287,301 @@ test('the close confirmation saves the current task before closing', async t => 
   assert.equal(ui.calls.saved[0].task.text, 'Changed task');
   assert.equal(ui.calls.saved[0].task.subjectId, 'math');
   assert.deepEqual(ui.calls.closed, ['close']);
+});
+
+test('task edits clean up only removed standalone files using the schedules and library returned by save', async t => {
+  const retained = { id: 'stay', storageMode: 'local', cacheKey: 'local-cache' };
+  const local = { id: 'local', storageMode: 'local', cacheKey: 'discarded-cache' };
+  const cloud = { id: 'cloud', storagePath: 'users/owner/attachments/cloud/v1/test.pdf' };
+  const task = { id: 'task', text: 'Read', attachments: [retained, local, cloud, { fileId: 'file' }, { libraryId: 'legacy' }] };
+  const schedules = [{ id: 's1', tasks: [{ ...task, attachments: [retained] }] }, { id: 'second' }];
+  const fileLibrary = [{ id: 'library-file' }];
+  let request;
+  const ui = await mount(t, { task, onSave: payload => {
+    request = payload;
+    return { schedules, global: { fileLibrary } };
+  } });
+  const manager = ui.tree.root.findByType('Attachments');
+  await act(async () => {
+    manager.props.onRemoveStoredAttachment?.(cloud);
+    manager.props.onChange([retained]);
+  });
+  assert.deepEqual(ui.calls.cleared, []);
+  const save = React.Children.toArray(ui.panel().props.footer.props.children).find(item => item.props.label === tr('common.save'));
+  await act(async () => save.props.onPress());
+  assert.equal(request?.returnData, true);
+  assert.deepEqual(request.task.attachments, [retained]);
+  assert.deepEqual(ui.calls.cleared, [[[local, cloud], { schedules, fileLibrary }]]);
+  assert.deepEqual(ui.calls.closed, ['close']);
+});
+
+const saveButton = ui => React.Children.toArray(ui.panel().props.footer.props.children)
+  .find(item => item.props.label === tr('common.save')).props.onPress;
+
+test('reopening the same task while its floating panel exits drops the discarded draft', async t => {
+  const task = { id: 't1', text: 'Original', attachments: [{ fileId: 'saved' }] };
+  const ui = await mount(t, { task, panelMode: 'floating', leaveDecisions: [null, 'discard'] });
+  const input = () => ui.tree.root.findAllByType('Input').find(node => node.props.multiline);
+  await act(async () => input().props.onChangeText('Discarded'));
+  await act(async () => ui.tree.root.findByType('Attachments').props.onChange([]));
+  await act(async () => ui.panel().props.onClose());
+  assert.equal(input().props.value, 'Discarded');
+  assert.deepEqual(ui.calls.closed, []);
+  await act(async () => ui.panel().props.onClose());
+  assert.deepEqual(ui.calls.closed, ['close']);
+  const { type, props } = ui.tree.root;
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, visible: false })));
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, visible: true })));
+  assert.equal(input().props.value, 'Original');
+  await act(async () => saveButton(ui)());
+  assert.equal(ui.calls.saved.length, 1);
+  assert.equal(ui.calls.saved[0].task.text, 'Original');
+  assert.deepEqual(ui.calls.saved[0].task.attachments, task.attachments);
+});
+
+test('losing focus and returning to a phone sheet keeps a new task draft', async t => {
+  const ui = await mount(t, { presentation: 'sheet', platform: 'ios', task: null });
+  const input = () => ui.tree.root.findAllByType('Input').find(node => node.props.multiline);
+  await act(async () => input().props.onChangeText('Keep this draft'));
+  const { type, props } = ui.tree.root;
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, visible: false })));
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, visible: true })));
+  assert.equal(input().props.value, 'Keep this draft');
+  assert.deepEqual(ui.calls.closed, []);
+  assert.deepEqual(ui.calls.saved, []);
+});
+
+test('a file removed from the library while drafting a task cannot become a new dangling reference', async t => {
+  const ui = await mount(t);
+  const manager = ui.tree.root.findByType('Attachments');
+  await act(async () => manager.props.onChange([{ id: 'ref', fileId: 'gone' }]));
+  await act(async () => saveButton(ui)());
+  assert.deepEqual(ui.calls.saved, []);
+  assert.deepEqual(ui.calls.closed, []);
+  assert.equal(manager.props.uploadState.error, tr('attachments.errors.library_changed'));
+  await act(async () => manager.props.onChange([]));
+  await act(async () => saveButton(ui)());
+  assert.equal(ui.calls.saved.length, 1);
+});
+
+test('repeated save presses create a new task only once and close the editor once', async t => {
+  const ui = await mount(t, { task: { text: 'Read' } });
+  const save = saveButton(ui);
+  await act(async () => Promise.all([save(), save()]));
+  assert.equal(ui.calls.saved.length, 1);
+  assert.deepEqual(ui.calls.closed, ['close']);
+});
+
+test('a save lock belongs to one editor session and releases after a failed write', async t => {
+  const old = Promise.withResolvers();
+  const current = Promise.withResolvers();
+  const saveTask = t.mock.fn(() => true);
+  saveTask.mock.mockImplementationOnce(() => old.promise);
+  saveTask.mock.mockImplementationOnce(() => current.promise, 1);
+  const ui = await mount(t, { onSave: saveTask });
+  let first, second;
+  await act(async () => { first = saveButton(ui)(); });
+  const { type, props } = ui.tree.root;
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, task: { id: 'next', text: 'Next' } })));
+  await act(async () => { second = saveButton(ui)(); });
+  await act(async () => { old.resolve(true); await first; });
+  await act(async () => saveButton(ui)());
+  assert.equal(saveTask.mock.callCount(), 2);
+  assert.deepEqual(ui.calls.closed, []);
+  await act(async () => { current.reject(new Error('Write failed')); await second; });
+  assert.equal(ui.calls.alerts[0].message, tr('tasks.errors.save_failed'));
+  await act(async () => saveButton(ui)());
+  assert.equal(saveTask.mock.callCount(), 3);
+  assert.deepEqual(ui.calls.closed, ['close']);
+});
+
+function taskStore(current, ...others) {
+  let data = { global: {}, schedules: [current, ...others] };
+  const actions = load('src/hooks/useTaskActions.js', {
+    react: { useCallback: callback => callback },
+    '../context/ScheduleProvider': { useScheduleActions: () => ({ setData: update => { data = update(data); } }) },
+    '../services/attachmentService': { normalizeAttachmentDraftList: value => value || [] },
+  }).default();
+  return { read: () => data.schedules[0], add: actions.saveTask, save: payload => actions.saveTask(payload, current.id) };
+}
+
+test('a private task added from a live class stays on the selected date and survives an owner update', async t => {
+  const { getLiveScheduleView } = load('src/utils/liveScheduleData.js');
+  const { createTaskDraftFromLessonContext } = load('src/utils/taskLessonLinking.js');
+  const { markScheduleDataDirty, resolveSyncConflict } = load('src/utils/scheduleSync.js');
+  const date = new Date(2026, 11, 14);
+  const lesson = { index: 0, subjectId: 'math' };
+  const draftFor = source => createTaskDraftFromLessonContext(source, lesson, date, undefined, date);
+  const regular = { ...schedule, schedule: [{ week1: ['math'] }], links: [] };
+  assert.equal(draftFor(regular).lessonRef.date, '2026-12-21', 'the owner keeps the next-class default');
+  for (const editor of [true, false]) {
+    const timetable = editor ? regular : { ...regular, schedule: [{}], dateLessons: [{ date: '2026-12-14', lessons: ['math'] }] };
+    const pointer = {
+      id: 'live', liveCode: 'LIVE' + 'A'.repeat(28), version: 3, sourceVersion: 1, lastModified: 100, lastSynced: 100,
+      ...(editor && { editAccess: 'editor' }), includeTasks: !editor, allowTasks: !editor,
+    };
+    const ownerTasks = editor ? [] : [{ id: 'shared', text: 'Shared' }];
+    const local = { ...pointer, liveCache: { ...timetable, id: pointer.id, sourceVersion: 1, tasks: ownerTasks } };
+    const sourceSchedule = getLiveScheduleView(local);
+    const { subjectId, lessonRef } = draftFor(sourceSchedule);
+    assert.equal(lessonRef?.date, '2026-12-14');
+    const store = taskStore(local);
+    const taskFilter = { selectedIds: ['other'], setSelectedIds: t.mock.fn() };
+    const ui = await mount(t, { sourceSchedule, taskFilter, task: { subjectId, lessonRef }, onSave: store.add });
+    const group = ui.tree.root.findAllByType('Group').find(node => node.props.title === tr('tasks.editor.task_text'));
+    assert.equal(group.props.headerRight.props.children, 'Only for you');
+    const input = ui.tree.root.findAllByType('Input').find(node => node.props.multiline);
+    await act(async () => input.props.onChangeText('My private task'));
+    assert.equal(taskFilter.setSelectedIds.mock.callCount(), 0);
+    await act(async () => saveButton(ui)());
+    assert.deepEqual(ui.calls.closed, ['close']);
+    assert.deepEqual(taskFilter.setSelectedIds.mock.calls[0].arguments, [['other', pointer.id]]);
+    const snapshot = item => ({ global: {}, schedules: [item] });
+    const draft = markScheduleDataDirty(snapshot(local), snapshot(store.read()), 200);
+    const newer = { ...pointer, version: 4, sourceVersion: 2, lastModified: 300, lastSynced: 300 };
+    const result = resolveSyncConflict(draft, snapshot(newer));
+    assert.equal(result.needsPushToCloud, true);
+    const [updated] = result.mergedData.schedules;
+    assert.equal(updated.tasks.length, 1);
+    assert.equal(updated.tasks[0].text, 'My private task');
+    assert.deepEqual(updated.tasks[0].lessonRef, lessonRef);
+    assert.deepEqual(updated.liveCache.tasks, ownerTasks);
+    assert.equal(getLiveScheduleView(updated).tasks.at(-1), updated.tasks[0]);
+  }
+});
+
+test('a failed personal task save leaves the filter and the live draft intact', async t => {
+  const sourceSchedule = { ...schedule, liveCode: 'LIVE', includeTasks: false };
+  const taskFilter = { selectedIds: ['other'], setSelectedIds: t.mock.fn() };
+  const ui = await mount(t, { sourceSchedule, taskFilter, task: { text: 'Read' }, onSave: () => false });
+  await act(async () => saveButton(ui)());
+  assert.equal(taskFilter.setSelectedIds.mock.callCount(), 0);
+  assert.equal(ui.calls.alerts[0].message, tr('tasks.errors.save_failed'));
+  assert.deepEqual(ui.calls.closed, []);
+  assert.equal(ui.tree.root.findAllByType('Input').find(node => node.props.multiline).props.value, 'Read');
+});
+
+test('moving a completed task keeps its actual deadline only when the due time changes', () => {
+  const { studyReport } = load('src/utils/studyReport.js');
+  const due = new Date(2026, 11, 14, 8, 30).getTime();
+  const done = { id: 'task', text: 'Read', completed: true, completedAt: due + 60000,
+    lessonRef: { scheduleId: 's1', date: '2026-12-14', subjectId: 'math', lessonIndex: 0, start: '07:00' } };
+  const source = { ...schedule, start_time: '08:30', duration: 45, schedule: [{ week1: ['math'] }] };
+  const destination = { ...source, id: 's2' };
+  const later = { scheduleId: 's2', date: '2026-12-15' };
+  const save = (originalTask, lessonRef) => {
+    const store = taskStore({ ...source, tasks: [originalTask] }, destination);
+    const scheduleId = lessonRef?.scheduleId || source.id;
+    const saved = store.save({ scheduleId, originalTask, task: { ...originalTask, text: 'Edited', lessonRef }, returnData: true });
+    return saved.schedules.find(item => item.id === scheduleId).tasks[0];
+  };
+  const moved = save(done, later);
+  const report = studyReport([{ scheduleId: 's2', task: moved }], [], new Date(2026, 11, 16).getTime());
+  assert.equal(report.onTimeRate, 0);
+  assert.equal(moved.completedDeadline, due);
+  assert.equal(save(done, undefined).completedDeadline, due);
+  assert.equal(save({ ...done, completedDeadline: due - 60000 }, later).completedDeadline, due - 60000);
+  assert.equal(save(done, { ...done.lessonRef, scheduleId: 's2' }).completedDeadline, undefined);
+  assert.equal(save(done, { ...done.lessonRef, start: '08:30' }).completedDeadline, undefined);
+  assert.equal(save({ ...done, completed: false }, later).completedDeadline, undefined);
+  assert.equal(save({ ...done, lessonRef: undefined }, later).completedDeadline, undefined);
+});
+
+test('editing the text keeps concurrent files, schedule links and completion changes', async t => {
+  const task = { id: 'task', text: 'Read', updatedAt: 1 };
+  const addedLink = { id: 'notes', name: 'Notes', url: 'https://example.com/notes' };
+  const latest = { ...task, updatedAt: 2, attachments: [{ id: 'ref', fileId: 'file' }], links: [addedLink.id],
+    completed: true, completedAt: 2, completedDeadline: 3, nextTaskId: 'next' };
+  const current = { ...schedule, tasks: [latest], links: [...schedule.links, addedLink] };
+  const store = taskStore(current);
+  const ui = await mount(t, { task, onSave: store.save });
+  await act(async () => ui.tree.root.findAllByType('Input').find(node => node.props.value === task.text).props.onChangeText('Read chapter'));
+  const { type, props } = ui.tree.root;
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, sourceSchedule: current })));
+  await act(async () => saveButton(ui)());
+  const [saved] = store.read().tasks;
+  assert.equal(saved.text, 'Read chapter');
+  for (const key of ['attachments', 'links', 'completed', 'completedAt', 'completedDeadline', 'nextTaskId']) {
+    assert.deepEqual(saved[key], latest[key]);
+  }
+  assert.equal(store.read().links, current.links);
+  assert.deepEqual(ui.calls.closed, ['close']);
+});
+
+test('conflicting attachment or link edits leave the latest task and the open draft intact', async t => {
+  const file = { id: 'file', storageMode: 'local' };
+  const task = { id: 'task', text: 'Read', attachments: [file] };
+  for (const conflict of ['attachments', 'links']) {
+    const current = conflict === 'attachments'
+      ? { ...schedule, tasks: [{ ...task, attachments: [{ fileId: 'other' }] }] }
+      : { ...schedule, tasks: [task], links: [{ ...schedule.links[0], name: 'New name' }] };
+    const store = taskStore(current);
+    const ui = await mount(t, { task, onSave: store.save });
+    await act(async () => ui.tree.root.findByType('Attachments').props.onChange([]));
+    if (conflict === 'links') {
+      await act(async () => ui.tree.root.findAllByType('Row').find(row => row.props.label === tr('tasks.editor.attach_links')).props.onPress());
+      const picker = () => ui.tree.root.findByType('Picker').props;
+      await act(async () => picker().onEdit('docs', []));
+      await act(async () => ui.tree.root.findByType('LinkEditor').props.onSaveLocal({ ...schedule.links[0], name: 'My edit' }));
+      await act(async () => picker().onSave(picker().selectedValues));
+    }
+    await act(async () => saveButton(ui)());
+    assert.equal(store.read(), current);
+    assert.equal(ui.calls.alerts[0].message, tr('tasks.errors.changed'));
+    assert.deepEqual(ui.calls.closed, []);
+    assert.deepEqual(ui.calls.cleared, []);
+  }
+});
+
+test('discarding an attachment removal or receiving a failed or late save never clears its cache', async t => {
+  for (const outcome of ['discard', 'refused', 'rejected', 'changed', 'reattached']) {
+    const gate = Promise.withResolvers();
+    const file = { id: 'cloud', storagePath: 'users/owner/attachments/cloud/v1/test.pdf' };
+    const task = { id: 'task', text: 'Read', attachments: [file] };
+    const ui = await mount(t, { task, leaveDecisions: ['discard'], onSave: () => gate.promise });
+    const manager = ui.tree.root.findByType('Attachments');
+    await act(async () => {
+      manager.props.onRemoveStoredAttachment?.(file);
+      manager.props.onChange([]);
+    });
+    if (outcome === 'discard') {
+      await act(async () => ui.panel().props.onClose());
+      assert.deepEqual(ui.calls.closed, ['close']);
+      assert.deepEqual(ui.calls.cleared, []);
+      continue;
+    }
+    const save = React.Children.toArray(ui.panel().props.footer.props.children).find(item => item.props.label === tr('common.save'));
+    let pending;
+    await act(async () => { pending = save.props.onPress(); });
+    assert.deepEqual(ui.calls.cleared, []);
+    assert.deepEqual(ui.calls.closed, []);
+    if (outcome === 'changed') {
+      const { type, props } = ui.tree.root;
+      await act(async () => ui.tree.update(React.createElement(type, { ...props, task: { id: 'next', text: 'Next' } })));
+    }
+    if (outcome === 'reattached') await act(async () => manager.props.onChange([file]));
+    await act(async () => {
+      if (outcome === 'rejected') gate.reject(new Error('write failed'));
+      else gate.resolve(outcome === 'refused' ? false : { schedules: [schedule], global: { fileLibrary: [] } });
+      await pending;
+    });
+    assert.deepEqual(ui.calls.cleared, []);
+    assert.deepEqual(ui.calls.closed, []);
+    assert.equal(ui.calls.alerts.length, ['refused', 'rejected'].includes(outcome) ? 1 : 0);
+  }
+});
+
+test('a late delete confirmation cannot remove a task after the editor switches to another task', async t => {
+  const gate = Promise.withResolvers();
+  const ui = await mount(t, { leaveDecisions: [gate.promise] });
+  const remove = React.Children.toArray(ui.panel().props.footer.props.children).find(item => item.props.label === tr('common.delete'));
+  let pending;
+  await act(async () => { pending = remove.props.onPress(); });
+  const { type, props } = ui.tree.root;
+  await act(async () => ui.tree.update(React.createElement(type, { ...props, task: { id: 'next', text: 'Next' } })));
+  await act(async () => { gate.resolve(true); await pending; });
+  assert.deepEqual(ui.calls.deleted, []);
+  assert.deepEqual(ui.calls.closed, []);
 });
 
 test('a quick-add draft is unsaved even before editing its prefilled text', async t => {

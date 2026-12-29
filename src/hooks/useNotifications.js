@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 
 import { useScheduleData } from "../context/ScheduleProvider";
+import { subscribeToAnnouncements } from "../services/announcementService";
 import {
   markAllNotificationsAsRead,
   markLocalNotificationsRead,
@@ -47,6 +48,8 @@ const acquireAccountNotifications = (userId, listener) => {
 // Shared local feed subscription + refresh timer across all mounted useNotifications consumers.
 const localFeedStore = {
   feed: null,
+  announcements: [],
+  unsubscribeAnnouncements: null,
   listeners: new Set(),
   unsubscribeFeed: null,
   appStateSubscription: null,
@@ -83,13 +86,22 @@ const scheduleLocalFeedRefresh = () => {
   }, delay);
 };
 
+const notifyLocalFeed = () => {
+  const { feed, announcements, listeners } = localFeedStore;
+  if (feed) listeners.forEach(cb => cb({ ...feed, announcements }));
+};
+
 const acquireLocalFeed = (listener) => {
   const firstListener = localFeedStore.listeners.size === 0;
   localFeedStore.listeners.add(listener);
   if (firstListener) {
+    localFeedStore.unsubscribeAnnouncements = subscribeToAnnouncements(items => {
+      localFeedStore.announcements = items;
+      notifyLocalFeed();
+    });
     localFeedStore.unsubscribeFeed = subscribeToNotificationFeed((nextFeed) => {
       localFeedStore.feed = nextFeed;
-      localFeedStore.listeners.forEach((cb) => cb(nextFeed));
+      notifyLocalFeed();
       scheduleLocalFeedRefresh();
     });
     localFeedStore.appStateSubscription = AppState.addEventListener("change", (state) => {
@@ -97,7 +109,7 @@ const acquireLocalFeed = (listener) => {
     });
     runLocalFeedRefresh();
   } else if (localFeedStore.feed !== null) {
-    listener(localFeedStore.feed);
+    listener({ ...localFeedStore.feed, announcements: localFeedStore.announcements });
   }
 
   return () => {
@@ -109,12 +121,14 @@ const acquireLocalFeed = (listener) => {
     localFeedStore.appStateSubscription = null;
     localFeedStore.unsubscribeFeed?.();
     localFeedStore.unsubscribeFeed = null;
+    localFeedStore.unsubscribeAnnouncements?.();
+    localFeedStore.unsubscribeAnnouncements = null;
+    localFeedStore.announcements = [];
     localFeedStore.feed = null;
   };
 };
 
-// One list for the notification center: account notifications from the cloud and the reminders and daily
-// overviews that have come due on this device. Items are newest first.
+// The source is assigned here, never by a notification payload.
 export default function useNotifications({ enabled = true } = {}) {
   const { user, guest } = useScheduleData();
   const userId = guest ? null : user?.uid || null;
@@ -148,6 +162,9 @@ export default function useNotifications({ enabled = true } = {}) {
       readAt: timestampToMs(notification.readAt),
     })),
     ...(feed?.delivered || []).map((notification) => ({ ...notification, source: "local" })),
+    ...(feed?.announcements || []).map(item => ({
+      ...item, source: "system", readAt: feed.announcementReads?.[item.id] || null,
+    })),
   ].sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0)), [accountNotifications, feed]);
 
   const unreadNotifications = useMemo(
@@ -157,7 +174,9 @@ export default function useNotifications({ enabled = true } = {}) {
 
   const markRead = useCallback(async (notification) => {
     if (!notification?.id || notification.readAt) return;
-    if (notification.source === "local") {
+    if (notification.source === "system") {
+      await markLocalNotificationsRead([], [notification.id]);
+    } else if (notification.source === "local") {
       await markLocalNotificationsRead([notification.id]);
     } else if (userId) {
       await markNotificationAsRead(userId, notification.id);
@@ -168,9 +187,12 @@ export default function useNotifications({ enabled = true } = {}) {
     const localIds = unreadNotifications
       .filter((notification) => notification.source === "local")
       .map((notification) => notification.id);
+    const announcementIds = unreadNotifications
+      .filter(notification => notification.source === "system")
+      .map(notification => notification.id);
     const hasAccountUnread = unreadNotifications.some((notification) => notification.source === "account");
     await Promise.all([
-      localIds.length > 0 ? markLocalNotificationsRead(localIds) : null,
+      localIds.length || announcementIds.length ? markLocalNotificationsRead(localIds, announcementIds) : null,
       hasAccountUnread && userId ? markAllNotificationsAsRead(userId) : null,
     ]);
   }, [unreadNotifications, userId]);

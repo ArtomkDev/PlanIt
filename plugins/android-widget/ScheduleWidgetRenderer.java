@@ -310,8 +310,9 @@ public final class ScheduleWidgetRenderer {
 
     static RemoteViews buildRow(Context context, JSONObject model, JSONObject item, boolean compact) {
         RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.planit_schedule_widget_row);
-        boolean task = "task".equals(item.optString("type"));
-        boolean lesson = "lesson".equals(item.optString("type"));
+        String type = item.optString("type");
+        boolean task = "task".equals(type);
+        boolean lesson = "lesson".equals(type);
         boolean current = item.optBoolean("isCurrent");
         String style = model.optString("widgetStyle");
         int background = "ocean".equals(style)
@@ -321,7 +322,11 @@ public final class ScheduleWidgetRenderer {
             : current ? R.drawable.planit_widget_row_current
             : lesson || task ? R.drawable.planit_widget_row : R.drawable.planit_widget_row_break;
         row.setInt(R.id.planit_widget_row, "setBackgroundResource", background);
-        row.setImageViewBitmap(R.id.planit_widget_strip, stripe(context, item, lesson || task || current));
+        if ("break".equals(type)) {
+            row.setImageViewResource(R.id.planit_widget_strip, R.drawable.planit_widget_break_dots);
+        } else {
+            row.setImageViewBitmap(R.id.planit_widget_strip, stripe(context, item));
+        }
         long remaining = item.optLong("startsAt") - System.currentTimeMillis();
         boolean countdown = remaining > 0;
         boolean twoLines = countdown && context.getResources().getConfiguration().fontScale <= 1.2f;
@@ -404,12 +409,12 @@ public final class ScheduleWidgetRenderer {
         else views.setTextColor(viewId, context.getColor(color));
     }
 
-    private static Bitmap stripe(Context context, JSONObject item, boolean colored) {
+    private static Bitmap stripe(Context context, JSONObject item) {
         // The launcher scales the image; a capped size keeps a long day within the RemoteViews limit.
         float density = Math.min(3, context.getResources().getDisplayMetrics().density);
         int width = Math.round(4 * density);
         int height = Math.round(28 * density);
-        JSONArray stops = colored ? item.optJSONArray("gradient") : null;
+        JSONArray stops = item.optJSONArray("gradient");
         int[] colors;
         float[] positions = null;
         if (stops != null && stops.length() > 1) {
@@ -421,7 +426,7 @@ public final class ScheduleWidgetRenderer {
                 positions[index] = stop == null ? 0 : (float) stop.optDouble("position", 0);
             }
         } else {
-            int color = colored ? parseColor(item.optString("color")) : Color.parseColor("#8E8E93");
+            int color = parseColor(item.optString("color"));
             colors = new int[] { shade(color, 0.86f, 0.14f), shade(color, 0.72f, 0) };
         }
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

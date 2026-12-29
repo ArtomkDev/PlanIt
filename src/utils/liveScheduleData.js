@@ -4,6 +4,13 @@
 export const LIVE_OWN_FIELDS = ['tasks', 'links', 'completedOwnerTasks'];
 const MAX_COMPLETIONS = 2000; // Firestore's limit on completedOwnerTasks.
 
+const liveEditErrors = new Set(['stale_version', 'protected_class', 'limit_reached', 'not_found', 'forbidden', 'invalid_class']);
+
+export function getLiveEditErrorKey(reason) {
+  if (reason?.message === 'app_check') return 'task_assistant.app_check';
+  return liveEditErrors.has(reason?.message) ? `schedule.live_edit.${reason.message}` : 'schedule.live_edit.failed';
+}
+
 // An empty list and a missing one mean the same thing, so neither makes a subscription dirty.
 export const pickLiveOwnFields = item => Object.fromEntries(
   LIVE_OWN_FIELDS.filter(key => item?.[key]?.length).map(key => [key, item[key]]),

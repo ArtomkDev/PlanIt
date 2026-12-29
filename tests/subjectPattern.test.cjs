@@ -74,6 +74,8 @@ function loadIconPicker(access = {}) {
   const schedule = { useScheduleData: () => ({ lang: 'uk', ...access }) };
   const feedback = { triggerHaptic: name => haptics.push(name) };
   const mocks = {
+    './storeEdition.cjs': require('../src/config/storeEdition.cjs'),
+    './subjectIconPacks.cjs': require('../src/config/subjectIconPacks.cjs'),
     'phosphor-react-native': icons,
     'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: x => x }, Text: 'Text', View: 'View' },
     '../../context/ScheduleProvider': schedule,

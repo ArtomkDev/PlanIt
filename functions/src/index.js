@@ -40,7 +40,8 @@ import {
 import { handleAttachmentUpload } from './attachmentQuota.js';
 import { isCollaborationAction, liveOperation } from './liveSchedules.js';
 import { handleAccountAvatar } from './accountAvatars.js';
-export { updateLiveSchedule, notifyLiveFollowers, removeCopyMembers } from './liveSchedules.js';
+import { handleAccountDiagnostics } from './accountDiagnostics.js';
+export { updateLiveSchedule, notifyLiveFollowers, removeCopyMembers, updateMemberPhoto } from './liveSchedules.js';
 import { handleTaskAssistant } from './taskAssistant.js';
 import { handleOwnerAccess, isOwnerSignIn, ownerStage } from './ownerAccess.js';
 import { getClientIp, guardAccountRequest, hasValidSessionTime, MAX_FIREBASE_REAUTH_AGE_SECONDS } from './httpUtils.js';
@@ -200,6 +201,14 @@ export const accountAvatar = onRequest(
   guardAccountRequest((request, response) => handleAccountAvatar(request, response, {
     db: getFirestore(), apiKey: assistantKey?.value(), verifyAccount: getVerifiedAccount,
   }), { maxBytes: 720 * 1024, burst: 6 }),
+);
+
+export const accountDiagnostics = onRequest(
+  { region: 'europe-west1', cors: isDevelopmentProject ? true : [website.WEB_APP_URL],
+    maxInstances: 5, timeoutSeconds: 30 },
+  guardAccountRequest((request, response) => handleAccountDiagnostics(request, response, {
+    db: getFirestore(), verifyAccount: getVerifiedAccount,
+  }), { maxBytes: 96 * 1024, burst: 12 }),
 );
 
 export const reserveAttachmentUpload = onRequest(
@@ -739,6 +748,25 @@ export const getAccountPublicId = onRequest(
 );
 
 const ownerOrigin = isDevelopmentProject ? 'https://planitflow-dev.firebaseapp.com' : website.WEB_APP_URL;
+const announcementsEnabled = process.env.PLANIT_ANNOUNCEMENTS_ENABLED === 'true';
+const moderationKey = announcementsEnabled
+  ? defineSecret(isDevelopmentProject ? 'DEV_ANNOUNCEMENT_MODERATION_KEY' : 'ANNOUNCEMENT_MODERATION_KEY')
+  : null;
+// The owner endpoint never receives the moderation key or a large upload.
+export const reviewAnnouncement = onRequest(
+  {
+    secrets: moderationKey ? [moderationKey] : [],
+    region: 'europe-west1', cors: [ownerOrigin], maxInstances: 2, concurrency: 2, timeoutSeconds: 45,
+    serviceAccount: isDevelopmentProject
+      ? 'planit-recognition@planitflow-dev.iam.gserviceaccount.com'
+      : 'planit-announcements@planit-hub.iam.gserviceaccount.com',
+  },
+  guardAccountRequest((request, response) => handleOwnerAccess(request, response, {
+    db: getFirestore(), origin: ownerOrigin, verifyIdentity: getFirebaseIdentity,
+    moderation: { apiKey: moderationKey?.value() }, deployed: { announcements: announcementsEnabled },
+  }), { maxBytes: 288 * 1024, burst: 4 }),
+);
+
 export const manageAccountAccess = onRequest(
   {
     secrets: isDevelopmentProject && assistantEnabled ? [recognitionSalt] : [],
@@ -749,6 +777,7 @@ export const manageAccountAccess = onRequest(
   },
   guardAccountRequest((request, response) => handleOwnerAccess(request, response, {
     salt: isDevelopmentProject && assistantEnabled && recognitionSalt.value(),
+    deployed: { assistant: assistantEnabled, recognition: recognitionEnabled, announcements: announcementsEnabled },
     db: getFirestore(), origin: ownerOrigin, verifyIdentity: getFirebaseIdentity,
   }), { maxBytes: 32768, burst: 12 }),
 );

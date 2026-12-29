@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+import { assistantQuota } from '../../../../services/taskAssistantService';
 import { assistantSession } from '../../../../services/taskAssistantStorage';
 import { deliverNext, isAssistantInterrupted, nextAssistantRequest } from '../../../../services/taskAssistantQueue';
 
@@ -28,7 +29,7 @@ export default function useAssistantSession(uid, schedule, lang, enabled, schedu
     const check = () => {
       clearTimeout(timer);
       if (store.snapshot().sending || store.snapshot().session.queue !== queue) return;
-      if (!nextAssistantRequest(queue)) {
+      if (!nextAssistantRequest(queue, uid)) {
         const next = Math.min(...queue.map(entry => entry.retryAt || Infinity));
         if (Number.isFinite(next)) timer = setTimeout(check, Math.max(1, next - Date.now()));
         return;
@@ -37,8 +38,10 @@ export default function useAssistantSession(uid, schedule, lang, enabled, schedu
     };
     check();
     if (!timer) return;
+    const unsubscribe = queue.some(item => item.error === 'exhausted' && item.retryAt)
+      ? assistantQuota.subscribe(check) : null;
     const listener = AppState.addEventListener('change', next => { if (next === 'active') check(); });
-    return () => { clearTimeout(timer); listener.remove(); };
+    return () => { clearTimeout(timer); listener.remove(); unsubscribe?.(); };
   }, [uid, store, schedule, schedules, lang, queue, sending, storageError, enabled]);
 
   return { ...state, change: store.change, retryStorage: store.retryStorage };

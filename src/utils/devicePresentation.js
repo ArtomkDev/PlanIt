@@ -52,6 +52,20 @@ export function getDevicePresentation(device, lang) {
   return { title: `${platform} · ${client}`, platform, client, mobile };
 }
 
+// Windows 10 and 11 share the same legacy user agent. Client Hints report the Windows API contract.
+export async function getWindowsVersion(userAgentData = globalThis.navigator?.userAgentData) {
+  if (userAgentData?.platform !== "Windows" || !userAgentData.getHighEntropyValues) return null;
+  try {
+    const { platformVersion } = await userAgentData.getHighEntropyValues(["platformVersion"]);
+    const major = Number(platformVersion?.split(".")[0]);
+    if (Number.isInteger(major) && major >= 13) return "11";
+    if (Number.isInteger(major) && major >= 1 && major <= 10) return "10";
+  } catch {
+    // Browsers can withhold high-entropy hints.
+  }
+  return null;
+}
+
 export function formatDeviceActivity(device, lang, now = Date.now()) {
   const timestamp = getDeviceActivity(device);
   if (!timestamp) return t("settings.device_screen.unknown_date", lang);

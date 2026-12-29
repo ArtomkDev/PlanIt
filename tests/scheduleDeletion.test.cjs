@@ -30,8 +30,14 @@ const lessonRecurrence = compileCommonJsModule(recurrencePath, new Map([
   ["./idGenerator", { generateId: require("node:crypto").randomUUID }],
 ]));
 const deletionPath = path.resolve(__dirname, "../src/utils/scheduleDeletion.js");
+const taskLessonLinking = compileCommonJsModule(path.resolve(__dirname, "../src/utils/taskLessonLinking.js"), new Map([
+  ["./scheduleTime", scheduleTime],
+  ["./i18n", {}],
+]));
 const { deleteScheduleLesson, removeScheduleEntity } = compileCommonJsModule(deletionPath, new Map([
   ["./lessonRecurrence", lessonRecurrence],
+  ["./scheduleTime", scheduleTime],
+  ["./taskLessonLinking", taskLessonLinking],
 ]));
 const { buildLessonOccurrences } = scheduleTime;
 
@@ -109,6 +115,46 @@ test("fully deletes a teacher from subject defaults and lesson overrides", () =>
   assert.deepEqual(result.subjects[0].teachers, ["teacher-2"]);
   assert.equal(result.schedule[0].week1[0].teacher, undefined);
   assert.deepEqual(result.schedule[0].week1[0].teachers, ["teacher-2"]);
+});
+
+for (const [field, single] of [["teachers", "teacher"], ["links", "link"]]) {
+  test(`deleting a ${single} preserves empty class overrides on regular and one-time dates`, () => {
+    const schedule = createSchedule();
+    const removed = single + "-1";
+    const retained = single + "-2";
+    const lessons = [
+      { subjectId: "math", [field]: [removed] },
+      { subjectId: "math", [field]: [] },
+      { subjectId: "math", [field]: [retained] },
+      { subjectId: "math" },
+      { subjectId: "math", [single]: removed },
+      { subjectId: "physics", [field]: [removed] },
+      { subjectId: "physics", [field]: [retained] },
+    ];
+    schedule.schedule[0].week1 = lessons;
+    schedule.dateLessons = [{ date: "2026-11-02", lessons: structuredClone(lessons) }];
+    const result = removeScheduleEntity(schedule, field, removed);
+    assert.deepEqual(result.subjects[0][field], [retained]);
+    assert.equal(result.subjects[1][field], undefined);
+    for (const rows of [result.schedule[0].week1, result.dateLessons[0].lessons]) {
+      assert.deepEqual(rows.map(row => row[field]), [[], [], [retained], undefined, [], [], [retained]]);
+      assert.equal(rows[4][single], undefined);
+      assert.equal(Object.hasOwn(rows[3], field), false, "inherited values must stay inherited");
+    }
+    assert.deepEqual(lessons[0][field], [removed]);
+    assert.deepEqual(schedule.dateLessons[0].lessons[0][field], [removed]);
+  });
+}
+
+test("empty subject defaults and task links retain their existing deletion semantics", () => {
+  const schedule = createSchedule();
+  schedule.subjects[0].teachers = ["teacher-1"];
+  schedule.subjects[0].links = ["link-1"];
+  schedule.tasks[0].links = ["link-1"];
+  const result = removeScheduleEntity(removeScheduleEntity(schedule, "teachers", "teacher-1"), "links", "link-1");
+  assert.equal(Object.hasOwn(result.subjects[0], "teachers"), false);
+  assert.equal(Object.hasOwn(result.subjects[0], "links"), false);
+  assert.deepEqual(result.tasks[0].links, []);
 });
 
 test("fully deletes links and gradients from every supported reference", () => {

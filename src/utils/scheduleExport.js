@@ -1,5 +1,8 @@
 import { getTimeFormat } from "./timeFormat";
-import { buildDayTimeline, calculateScheduleWeek, createDateAtTime, formatLocalDateKey, getLastMondayDate, getScheduleDayIndex, getScheduleWeekNumbers, parseScheduleCycleStart, parseTimeToMinutes } from "./scheduleTime";
+import {
+  buildDayTimeline, buildScheduleSlots, calculateScheduleWeek, formatLocalDateKey, getLastMondayDate,
+  getLessonTimeRange, getScheduleDayIndex, getScheduleWeekNumbers, parseScheduleCycleStart, parseTimeToMinutes,
+} from "./scheduleTime";
 import { createCalendarFile } from "./calendarFile";
 import { getLinkOpenUrl } from "./contactData";
 import { getLocale, normalizeLanguage, t } from "./i18n";
@@ -146,8 +149,14 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
     !Array.isArray(options.selectedWeeks) || options.selectedWeeks.includes(week)
   ));
   if (!weekNumbers.length) throw new Error("no_export_weeks");
-  const describeLessons = (lessons) => buildDayTimeline(schedule, Array.isArray(lessons) ? lessons : [])
-    .filter((entry) => entry.type === "lesson").map(({ lesson }) => {
+  const slots = buildScheduleSlots(schedule.start_time || "08:30", Number(schedule.duration) || 45, schedule.breaks, schedule.slotDurations);
+  const calendarPositions = new Map();
+  const describeLessons = (lessons, oneTime = false) => {
+    const classes = buildDayTimeline(schedule, Array.isArray(lessons) ? lessons : [], undefined, slots)
+      .filter((entry) => entry.type === "lesson");
+    // Keep source positions only when one-time edits could change a parallel class's UID.
+    const keepPositions = oneTime ? calendarPositions.size > 0 : schedule.dateLessons?.length;
+    return classes.map(({ lesson }, index) => {
       const subject = subjects.get(lesson.subjectId) || {};
       const instance = lesson.data;
       const teacherIds = asList(instance.teachers ?? instance.teacher ?? subject.teachers ?? subject.teacher);
@@ -169,14 +178,20 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
         ? [text(instance.building ?? subject.building), text(instance.room ?? subject.room)].filter(Boolean).join(", ") : "";
       const teacher = options.shareTeachers !== false ? teacherIds.map((id) => text(teachers.get(id)?.name)).filter(Boolean).join(", ") : "";
       const note = options.shareNotes === true ? text(instance.note ?? subject.note) : "";
-      return {
+      const item = {
         start: lesson.timeInfo.start, end: lesson.timeInfo.end,
         time: clock.range(lesson.timeInfo.start, lesson.timeInfo.end), number: lesson.slotNumber,
         title: text(subject.name) || t("common.subject", lang), icon: text(subject.icon),
         type, location, teacher, note, links: lessonLinks,
         details: [type, location, teacher, note].filter(Boolean),
       };
+      if (keepPositions && (oneTime || item.start === classes[index - 1]?.lesson.timeInfo.start
+        || item.start === classes[index + 1]?.lesson.timeInfo.start)) {
+        calendarPositions.set(item, `${lesson.index}:${lesson.subjectId}`);
+      }
+      return item;
     });
+  };
   const weeks = weekNumbers.map((week) => ({
     number: week, title: t("common.week", lang, { week }),
     days: Array.from({ length: 7 }, (_, dayIndex) => ({
@@ -187,6 +202,12 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
   }));
   const activeDays = new Set(weeks.flatMap((week) => week.days.filter((day) => day.lessons.length).map((day) => day.index)));
   if (!settings.showEmptyDays && activeDays.size) weeks.forEach((week) => { week.days = week.days.filter((day) => activeDays.has(day.index)); });
+  const oneTimeDays = new Map();
+  for (const entry of Array.isArray(schedule.dateLessons) ? schedule.dateLessons : []) {
+    if (Array.isArray(entry?.lessons) && !oneTimeDays.has(entry.date)) {
+      oneTimeDays.set(entry.date, describeLessons(entry.lessons, true));
+    }
+  }
   const excludedColumns = { lesson_number: !settings.showNumbers, lesson_type: options.shareTypes === false,
     location: options.shareLocations === false, teacher: options.shareTeachers === false,
     links: options.shareLinks === false, notes: options.shareNotes !== true };
@@ -194,8 +215,7 @@ export const buildScheduleExport = (schedule, language, options = {}) => {
     title: getScheduleDisplayName(schedule, lang, t("common.schedule", lang)),
     author: options.shareAuthorName ? text(options.authorName) : "",
     cycleStart, lang, settings, weeks, empty: t("share.no_classes", lang),
-    oneTimeDays: new Map((Array.isArray(schedule.dateLessons) ? schedule.dateLessons : [])
-      .filter((entry) => Array.isArray(entry?.lessons)).map((entry) => [entry.date, describeLessons(entry.lessons)])),
+    oneTimeDays, calendarPositions,
     weekCalendar: buildScheduleWeekCalendar(schedule, lang, options),
     columns: [t("share.time", lang), t("common.subject", lang), t("share.details", lang)],
     csvColumns: ["week_column", "day", "start", "end", "lesson_number", "subject", "lesson_type", "location", "teacher", "links", "notes"]
@@ -317,27 +337,56 @@ export const scheduleExportToCsv = (document) => {
   return "\uFEFF" + rows.map((row) => row.map(cell).join(document.settings.csvSeparator)).join("\r\n");
 };
 
+// Moving one of several simultaneous classes leaves a hole in the one-time day.
+// Reserve its UID suffix so a sibling cannot take over the removed calendar event.
+const parallelClassNumbers = (regular, override, positions, date) => {
+  const groups = new Map();
+  for (const lesson of regular) {
+    if (!positions.has(lesson)) continue;
+    const { start, end } = getLessonTimeRange(date, lesson);
+    if (!start || !end || end <= start) continue;
+    if (!groups.has(lesson.start)) groups.set(lesson.start, []);
+    groups.get(lesson.start).push(positions.get(lesson));
+  }
+  return override.map(lesson => {
+    const group = groups.get(lesson.start);
+    if (!group || group.length < 2) return undefined;
+    const position = positions.get(lesson);
+    const number = group.indexOf(position);
+    return number < 0 ? group.push(position) - 1 : number;
+  });
+};
+
 // Every class is its own UTC event, so clock changes, one-time days and cycles of any length need no recurrence rules.
 export const scheduleExportToCalendar = (schedule, document, options = {}) => {
   const { from, to } = parseScheduleExportRange(schedule, options);
   const events = [];
+  const weeks = new Map(document.weeks.map(week => [week.number, week]));
   for (let date = new Date(from); date <= to; date.setDate(date.getDate() + 1)) {
-    const week = document.weeks.find((item) => item.number === calculateScheduleWeek(schedule, date));
+    const week = weeks.get(calculateScheduleWeek(schedule, date));
     if (!week) continue;
     const key = formatLocalDateKey(date);
-    const lessons = document.oneTimeDays.get(key) || week.days.find((day) => day.index === getScheduleDayIndex(date))?.lessons || [];
-    lessons.forEach((lesson, index) => {
-      const start = createDateAtTime(date, lesson.start);
-      const end = createDateAtTime(date, lesson.end);
-      if (end < start) end.setDate(end.getDate() + 1);
+    const dayIndex = getScheduleDayIndex(date);
+    const regular = week.days.find((day) => day.index === dayIndex)?.lessons;
+    const override = document.oneTimeDays.get(key);
+    const lessons = override ?? regular;
+    if (!lessons?.length) continue;
+    const numbers = override && regular?.some(item => document.calendarPositions.has(item))
+      ? parallelClassNumbers(regular, override, document.calendarPositions, date) : null;
+    const starts = new Map();
+    for (let index = 0; index < lessons.length; index += 1) {
+      const lesson = lessons[index];
+      const { start, end } = getLessonTimeRange(date, lesson);
+      if (!start || !end || end <= start) continue;
       // The same class keeps its ID in the next file, so an import can recognize it.
-      const parallel = lessons.slice(0, index).filter((other) => other.start === lesson.start).length;
+      const parallel = numbers?.[index] ?? starts.get(lesson.start) ?? 0;
+      starts.set(lesson.start, parallel + 1);
       events.push({
         uid: `planit-${schedule.id}-${key}-${lesson.start.replace(":", "")}${parallel ? `-${parallel}` : ""}`, start, end,
         title: [lesson.title, lesson.type].filter(Boolean).join(" · "), location: lesson.location,
         description: [lesson.teacher, lesson.note, ...lesson.links.map((link) => `${link.label}: ${link.url}`)].filter(Boolean).join("\n"),
       });
-    });
+    }
   }
   if (!events.length) throw new Error("no_calendar_classes");
   return createCalendarFile("Schedule", events);

@@ -3,11 +3,15 @@ import { randomUUID } from 'expo-crypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   isClassChange, isSubjectChange, MAX_CLASS_SHIFT_MINUTES, MAX_COMMAND_LENGTH, MAX_SUBJECTS, MAX_TASKS,
-  TASK_ASSISTANT_CONSENT, validStyleMix, validTaskUpdate,
+  CHAT_CONTEXT_CONSENT, PREVIOUS_CHAT_CONSENT, TASK_ASSISTANT_CONSENT, validChatContext, validStyleMix, validTaskUpdate,
 } from '../../functions/src/taskAssistantContract.cjs';
 import { validPatternRequest } from '../../functions/src/classPatternContract.cjs';
 import { MAX_ASSISTANT_FILES, validAssistantFile, validMessageFiles } from '../utils/assistantFiles';
+import { recordLog } from '../utils/appLog';
+import { aiFailureCode } from './aiDiagnostics';
 
+// Earlier versions recorded the first send without requiring a separate confirmation.
+export const CHAT_PERMISSION = CHAT_CONTEXT_CONSENT + ':confirmed';
 const prefix = uid => 'task_assistant:' + encodeURIComponent(uid) + ':';
 const keyFor = (uid, scheduleId) => prefix(uid) + encodeURIComponent(scheduleId);
 const PAGE_SIZE = 16;
@@ -33,8 +37,13 @@ function validScheduleIds(ids) {
   return Array.isArray(ids) && ids.length > 0 && ids.every(id => typeof id === 'string' && id);
 }
 
+const knownConsent = version => [TASK_ASSISTANT_CONSENT, PREVIOUS_CHAT_CONSENT, CHAT_CONTEXT_CONSENT].includes(version);
+const validLanguage = value => value === 'uk' || value === 'en';
+
 function validRequest(request) {
-  return request?.version === TASK_ASSISTANT_CONSENT && typeof request.id === 'string'
+  return knownConsent(request?.version) && typeof request.id === 'string'
+    && (!request.context || validChatContext(request.context, request.messages, request.version))
+    && (request.replyLanguage == null || validLanguage(request.replyLanguage))
     && /^\d{4}-\d{2}-\d{2}$/.test(request.today) && [undefined, 'demo', 'live'].includes(request.mode)
     && [undefined, 'uk', 'en'].includes(request.appLanguage)
     && (request.scheduleIds == null || validScheduleIds(request.scheduleIds))
@@ -113,8 +122,13 @@ function restoreTurns(stored, session) {
 }
 
 export async function loadAssistantPage(uid, scheduleId, page, chatId) {
-  const raw = await AsyncStorage.getItem(pageKey(keyFor(uid, scheduleId), page, chatId));
-  return readTurns(JSON.parse(raw));
+  try {
+    const raw = await AsyncStorage.getItem(pageKey(keyFor(uid, scheduleId), page, chatId));
+    return readTurns(JSON.parse(raw));
+  } catch (error) {
+    recordLog('error', 'AI assistant history read failed', { code: aiFailureCode(error) });
+    throw error;
+  }
 }
 
 function readChat(stored, queue) {
@@ -123,6 +137,7 @@ function readChat(stored, queue) {
   const batch = stored?.batch;
   const chat = {
     chatId: stored?.chatId || 'legacy',
+    replyLanguage: validLanguage(stored?.replyLanguage) ? stored.replyLanguage : null,
     updatedAt: Number.isSafeInteger(stored?.updatedAt) && Math.abs(stored.updatedAt) <= 8.64e15 ? stored.updatedAt : null,
     storedTurns: stored?.storedTurns === true,
     title: typeof stored?.title === 'string' ? stored.title : '',
@@ -155,7 +170,7 @@ export function chatTitle(chat) {
 
 export function switchAssistantChat(session, target) {
   if (session.chatId === target?.chatId) return {};
-  const { chats: previous, queue, launch, aliases, introduced, voiceLocale, voiceIntro, devLive, ...chat } = session;
+  const { chats: previous, queue, launch, aliases, introduced, voiceLocale, voiceIntro, voiceNotice, devLive, ...chat } = session;
   const chats = previous.filter(entry => entry.chatId !== target?.chatId);
   const title = chatTitle(session);
   if (title || session.turns.length || session.archive) {
@@ -181,8 +196,9 @@ export async function loadAssistantSession(uid, scheduleId) {
     chats: chats.map(chat => readChat(chat, queue)),
     launch: stored?.launch,
     voiceLocale: typeof stored?.voiceLocale === 'string' ? stored.voiceLocale : null,
-    voiceIntro: stored?.voiceIntro === TASK_ASSISTANT_CONSENT ? TASK_ASSISTANT_CONSENT : null,
-    introduced: stored?.introduced === TASK_ASSISTANT_CONSENT ? TASK_ASSISTANT_CONSENT : null,
+    voiceIntro: knownConsent(stored?.voiceIntro) ? stored.voiceIntro : null,
+    voiceNotice: stored?.voiceNotice === true,
+    introduced: [CHAT_PERMISSION, TASK_ASSISTANT_CONSENT].includes(stored?.introduced) ? stored.introduced : null,
     devLive: stored?.devLive === true || (!stored && typeof __DEV__ !== 'undefined' && __DEV__
       && require('../config/scheduleRecognition').recognitionDebug),
     aliases: Array.isArray(stored?.aliases) ? stored.aliases.filter(alias => typeof alias?.name === 'string'
@@ -273,7 +289,8 @@ export function assistantSession(uid, scheduleId) {
         store.unreadable = false;
         if (!temporary.text && !temporary.transcript) update({ session, storageError: false });
         else await store.change({ ...session, text, transcript: transcript || null });
-      } catch {
+      } catch (error) {
+        recordLog('error', 'AI assistant storage retry failed', { code: aiFailureCode(error) });
         update({ storageError: true });
       }
     },
@@ -281,7 +298,8 @@ export function assistantSession(uid, scheduleId) {
       if (!deleted.has(uid)) sessions.set(key, store);
       listeners.add(notify);
       if (!state.session && !store.loading) {
-        store.loading = openSession(uid, scheduleId).then(session => update({ session }), () => {
+        store.loading = openSession(uid, scheduleId).then(session => update({ session }), error => {
+          recordLog('error', 'AI assistant storage read failed', { code: aiFailureCode(error) });
           store.unreadable = true;
           update({ storageError: true, session: { ...readChat(null, []), aliases: [], queue: [], chats: [] } });
         });
@@ -306,6 +324,7 @@ export function assistantSession(uid, scheduleId) {
         }
         return true;
       } catch {
+        if (!state.storageError) recordLog('error', 'AI assistant storage write failed');
         if (state.session === session) update({ storageError: true });
         return false;
       }

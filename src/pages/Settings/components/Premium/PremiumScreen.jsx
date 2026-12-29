@@ -461,7 +461,7 @@ export default function PremiumScreen({ navigation }) {
   const [limits, setLimits] = useState();
   const { user, lang, global, schedule } = useScheduleData();
   const { colors } = useAppTheme();
-  const { isPremium } = useAccountAccess();
+  const { isPremium, quotaRevision } = useAccountAccess();
   const copy = key => t(`premium.${key}`, lang);
   const dialog = useAppDialog();
   const legal = documentType => {
@@ -505,7 +505,7 @@ export default function PremiumScreen({ navigation }) {
         </View>
       </View>
       {user?.uid && <PremiumUsage key={user.uid + String(isPremium)} uid={user.uid} library={global?.fileLibrary}
-        isPremium={isPremium} colors={colors} lang={lang} navigation={navigation} onLimits={setLimits} />}
+        isPremium={isPremium} quotaRevision={quotaRevision} colors={colors} lang={lang} navigation={navigation} onLimits={setLimits} />}
       {isPremium && <View style={styles.memberComparison}>{comparison}</View>}
       <PremiumDetails lang={lang} colors={colors} />
       {(!user?.uid || price) && <AppButton label={copy('back_to_offer')}

@@ -474,8 +474,8 @@ export async function listenForDeviceRemoval(userId, onRemoved, onAccessChange) 
     { includeMetadataChanges: true },
     async (snapshot) => {
       if (!isCurrentSession() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-      const { minAuthTime = 0, accessRevision = 0, restrictedUntil = 0 } = snapshot.data() ?? {};
-      onAccessChange?.(accessRevision, restrictedUntil);
+      const { minAuthTime = 0, accessRevision = 0, restrictedUntil = 0, quotaRevision = 0 } = snapshot.data() ?? {};
+      onAccessChange?.(accessRevision, restrictedUntil, quotaRevision);
       if (!Number.isInteger(minAuthTime)) return;
       try {
         const { claims } = await user.getIdTokenResult();

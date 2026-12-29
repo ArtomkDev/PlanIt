@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { getAuth } from 'firebase-admin/auth';
-import { readAccountPhoto } from './accountAvatars.js';
+import { readAccountPhoto, readAccountPhotos } from './accountAvatars.js';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getOrCreateAccountAccess } from './accountAccess.js';
 import { hasValidSessionTime } from './httpUtils.js';
 import { editLiveClass } from './liveClassEdit.js';
+import { validEditPermissions } from './livePermissions.cjs';
 import { liveHistory, liveRevisionRef, liveUsageRef, logLiveChange, purgeLiveHistory } from './liveScheduleHistory.js';
 import { onDocumentDeleted, onDocumentWritten } from 'firebase-functions/v2/firestore';
 
@@ -145,11 +146,15 @@ function removePointer(tx, ref, previous, code) {
     deletedAt: now, deletionCommittedAt: FieldValue.serverTimestamp() });
 }
 
-function grant(tx, ref, previous, share, code, includeTasks, editAccess) {
-  if (previous && !previous.isDeleted && previous.includeTasks === includeTasks && previous.editAccess === editAccess
+function sameEditRole(previous, member) {
+  return previous.editAccess === member.editAccess && isDeepStrictEqual(previous.editPermissions, member.editPermissions);
+}
+
+function grant(tx, ref, previous, share, code, includeTasks, role = {}) {
+  if (previous && !previous.isDeleted && previous.includeTasks === includeTasks && sameEditRole(previous, role)
     && previous.sourceVersion === share.source.version) return { id: ref.id, ...previous };
   const pointer = { ...keptFollowerFields(previous), liveCode: code, includeTasks, allowTasks: share.allowTasks,
-    ...(editAccess && { editAccess }),
+    ...role,
     sourceVersion: share.source.version, version: (previous?.version || 0) + 1, lastModified: Date.now() };
   tx.set(ref, pointer);
   return { ...pointer, id: ref.id };
@@ -158,12 +163,13 @@ function grant(tx, ref, previous, share, code, includeTasks, editAccess) {
 const decisions = { approve: ['pending'], decline: ['pending'], remove: ['active'],
   block: ['pending', 'active', 'declined'], unblock: ['blocked'] };
 
-const editDecisions = ['grantEdit', 'denyEdit', 'revokeEdit'];
+const editDecisions = ['grantEdit', 'setEditPermissions', 'denyEdit', 'revokeEdit'];
 const classActions = ['addClass', 'updateClass', 'deleteClass'];
 const historyActions = ['collaboration', 'createBackup', 'restoreBackup', 'deleteBackup'];
 export const isCollaborationAction = action => action === 'requestEdit' || editDecisions.includes(action)
   || classActions.includes(action) || historyActions.includes(action);
 const validMemberId = id => typeof id === 'string' && /^[^/]{1,128}$/.test(id) && !['.', '..'].includes(id);
+const memberName = name => typeof name === 'string' ? name.trim().slice(0, 100) : '';
 
 // The owner can close a compromised share first, then recover without making a new code.
 async function stoppedHistory(db, uid, body, identity) {
@@ -216,19 +222,25 @@ async function collaborate(db, uid, body, identity) {
     const state = record.data();
     const previous = pointer.data();
     if (state?.uid !== target || !state.publicId || accessFor(share, state, code, previous) !== 'active'
-      || previous.editAccess !== state.editAccess) return null;
+      || !sameEditRole(previous, state)) return null;
     const actor = owner ? 'owner' : state.publicId;
     if (deciding || action === 'requestEdit') {
       if (deciding && state.revision !== body.revision) throw new Error('stale_version');
-      if ((action === 'grantEdit' && (state.editAccess === 'editor' || security.data()?.restrictedUntil > now))
+      const granting = action === 'grantEdit' || action === 'setEditPermissions';
+      if ((granting && security.data()?.restrictedUntil > now)
+        || (action === 'grantEdit' && (state.editAccess === 'editor' || body.editPermissions !== undefined))
+        || (action === 'setEditPermissions' && !validEditPermissions(body.editPermissions))
         || (action === 'denyEdit' && state.editAccess !== 'requested')
         || (action === 'revokeEdit' && state.editAccess !== 'editor')
         || (action === 'requestEdit' && state.editAccess)) return null;
+      const changing = granting && state.editAccess === 'editor';
       let notificationId;
       if (deciding) {
         clearRequest(tx, db, ownerId, state);
-        const decision = action === 'grantEdit' ? 'approved' : action === 'denyEdit' ? 'declined' : 'revoked';
-        createAccessNotification(tx, db, share, target, { code, edit: true, decision });
+        if (!changing) {
+          const decision = granting ? 'approved' : action === 'denyEdit' ? 'declined' : 'revoked';
+          createAccessNotification(tx, db, share, target, { code, edit: true, decision });
+        }
       } else {
         const usage = liveUsageRef(ref, code, actor);
         if ((await tx.get(usage)).data()?.editRequestedAt > now - 3600000) throw new Error('limit_reached');
@@ -237,15 +249,19 @@ async function collaborate(db, uid, body, identity) {
           code, edit: true, displayName: state.displayName || '', publicId: actor, ...(state.photoURL && { photoURL: state.photoURL }),
         });
       }
-      const editAccess = action === 'requestEdit' ? 'requested' : action === 'grantEdit' ? 'editor' : FieldValue.delete();
-      tx.update(member, { editAccess, revision: randomBytes(12).toString('hex'), notificationId: notificationId || FieldValue.delete() });
-      tx.update(subscription, { editAccess, version: previous.version + 1, lastModified: now });
-      logLiveChange({ tx, ref, code, actor, action, ...(deciding && { target: state.publicId }) });
+      const role = {
+        editAccess: action === 'requestEdit' ? 'requested' : granting ? 'editor' : FieldValue.delete(),
+        editPermissions: action === 'setEditPermissions' ? body.editPermissions : FieldValue.delete(),
+      };
+      tx.update(member, { ...role, revision: randomBytes(12).toString('hex'), notificationId: notificationId || FieldValue.delete() });
+      tx.update(subscription, { ...role, version: previous.version + 1, lastModified: now });
+      logLiveChange({ tx, ref, code, actor, action: granting && !changing ? 'grantEdit' : action,
+        ...(deciding && { target: state.publicId }) });
       return { updated: true };
     }
 
     if (state.editAccess !== 'editor' || ownerSecurity.data()?.restrictedUntil > now) return null;
-    const context = { tx, ref, source, code, actor, owner, body };
+    const context = { tx, ref, source, code, actor, owner, member: state, body };
     if (historyActions.includes(action)) return liveHistory(context);
     return editLiveClass({ ...context, includeTasks: share.allowTasks === true && previous.includeTasks === true });
   });
@@ -283,6 +299,76 @@ function clearRequest(tx, db, ownerId, member) {
   if (member?.notificationId) tx.delete(db.doc(`users/${ownerId}/notifications/${member.notificationId}`));
 }
 
+async function refreshProfiles(db, records, retry = true) {
+  const members = records.filter(record => {
+    const member = record.data();
+    return member?.uid === record.id && ['pending', 'active'].includes(member.status) && member.code;
+  });
+  if (!members.length) return;
+  const uids = [...new Set(members.map(record => record.id))];
+  const [{ users }, photos] = await Promise.all([
+    getAuth().getUsers(uids.map(uid => ({ uid }))), readAccountPhotos(db, uids),
+  ]);
+  const names = new Map(users.map(user => [user.uid, memberName(user.displayName)]));
+  const changed = await Promise.all(members.map(async record => {
+    const member = record.data();
+    const displayName = names.get(member.uid);
+    const photoURL = photos.get(member.uid);
+    if (displayName === undefined || (displayName === member.displayName && photoURL === member.photoURL)) return;
+
+    const parent = record.ref.parent.parent;
+    const owner = parent.parent.parent;
+    const live = parent.parent.id === 'liveShares';
+    const share = live ? parent : db.doc('shared_schedules/' + member.code);
+    const notification = member.notificationId && owner.collection('notifications').doc(member.notificationId);
+    return db.runTransaction(async tx => {
+      const [current, source, request] = await tx.getAll(record.ref, share, ...(notification ? [notification] : []));
+      if (current.get('code') !== member.code || current.get('publicId') !== member.publicId) return;
+      const config = source.data();
+      if (live) {
+        if (config?.code !== member.code) return;
+      } else if (!config?.isActive || config.ownerId !== owner.id || config.expiresAt.toMillis() <= Date.now()
+        || !source.createTime.isEqual(member.generation)) return;
+      if (!record.updateTime.isEqual(current.updateTime)) return current;
+      const fields = { displayName, photoURL: photoURL || FieldValue.delete() };
+      tx.update(record.ref, fields);
+      if (request?.exists && request.get('code') === member.code && request.get('publicId') === member.publicId) {
+        tx.update(notification, fields);
+      }
+    });
+  }));
+  // An approval or another profile update may have won the race during the Auth lookup.
+  if (retry && changed.some(Boolean)) await refreshProfiles(db, changed.filter(Boolean), false);
+}
+
+async function refreshShareMembers(db, uid, code, live, memberIds) {
+  if (!Array.isArray(memberIds) || !memberIds.length || memberIds.length > 50 || !memberIds.every(validMemberId)) return null;
+  const share = await db.runTransaction(async tx => live ? readSource(db, tx, code) : readCopy(db, tx, code), { readOnly: true });
+  if (share?.ownerId !== uid) return null;
+  const records = await db.getAll(...[...new Set(memberIds)].map(id => memberRef(db, share, id)));
+  await refreshProfiles(db, records.filter(record => record.get('code') === code
+    && (live || share.generation.isEqual(record.get('generation')))));
+  return { updated: true };
+}
+
+async function refreshAccountMemberships(db, uid) {
+  const members = db.collectionGroup('liveMembers').where('uid', '==', uid).limit(50);
+  let cursor;
+  while (true) {
+    const page = await (cursor ? members.startAfter(cursor) : members).get();
+    await refreshProfiles(db, page.docs);
+    if (page.size < 50) return { updated: true };
+    cursor = page.docs.at(-1);
+  }
+}
+
+export const updateMemberPhoto = onDocumentWritten({
+  ...trigger, document: 'account_profiles/{uid}', retry: true,
+}, async ({ data, params }) => {
+  if (!data.after.exists || data.before.get('photoURL') === data.after.get('photoURL')) return;
+  await refreshAccountMemberships(data.after.ref.firestore, params.uid);
+});
+
 function createAccessNotification(tx, db, share, recipient, fields) {
   const notification = db.collection(`users/${recipient}/notifications`).doc();
   const expires = Math.min(Date.now() + 90 * 86400000, share.expiresAt?.toMillis() ?? Infinity);
@@ -298,10 +384,12 @@ export async function liveOperation(db, uid, body, { name = '', identity } = {})
   const { action, code } = body;
   if (action === 'preview' && !uid) return readLiveSchedule(db, null, code, false, 'preview', true);
   if (!uid || typeof action !== 'string') return null;
+  if (action === 'syncProfile') return refreshAccountMemberships(db, uid);
   const live = validCode(code);
   if (action === 'publish' || action === 'stop' || (live && action === 'policy')) return changeShare(db, uid, body);
   if (code === undefined && historyActions.includes(action)) return stoppedHistory(db, uid, body, identity);
   if (!live && (typeof code !== 'string' || !/^[A-Z0-9]{26,32}$/.test(code))) return null;
+  if (action === 'refreshMembers') return refreshShareMembers(db, uid, code, live, body.memberIds);
   if (live && action === 'read') return readLiveSchedule(db, uid, code, body.includeTasks, 'preview', true);
   if (live && isCollaborationAction(action)) return collaborate(db, uid, body, identity);
   const moderating = Object.hasOwn(decisions, action);
@@ -341,7 +429,7 @@ export async function liveOperation(db, uid, body, { name = '', identity } = {})
         if (live) removePointer(tx, ref, previous, code);
         if (action === 'block' || action === 'decline') {
           tx.update(member, { ...update, status: action === 'block' ? 'blocked' : 'declined',
-            ...(action === 'block' && { code: FieldValue.delete(), editAccess: FieldValue.delete() }) });
+            ...(action === 'block' && { code: FieldValue.delete(), editAccess: FieldValue.delete(), editPermissions: FieldValue.delete() }) });
         } else tx.delete(member);
       }
       return { updated: true };
@@ -361,17 +449,21 @@ export async function liveOperation(db, uid, body, { name = '', identity } = {})
     const includeTasks = live && share.allowTasks && body.includeTasks === true;
     const access = accessFor(share, state, code, previous);
     const pending = share.requireApproval && access !== 'active';
-    const editAccess = live && access === 'active' && state.editAccess === previous?.editAccess ? state.editAccess : undefined;
+    const role = {};
+    if (live && access === 'active' && state.editAccess && sameEditRole(previous, state)) {
+      role.editAccess = state.editAccess;
+      if (state.editAccess === 'editor' && state.editPermissions !== undefined) role.editPermissions = state.editPermissions;
+    }
     if (!live && !pending) return { access };
     if (pending && access === 'pending' && state.notificationId) return { access: 'pending' };
     if (pending && body.comment !== undefined && (typeof body.comment !== 'string' || body.comment.length > 300)) return null;
     const status = pending ? 'pending' : 'active';
     if (pending || state?.code !== code || state.status !== status || state.includeTasks !== includeTasks
-      || (live && state.editAccess !== editAccess)) {
-      const next = { uid, code, displayName: typeof name === 'string' ? name.trim().slice(0, 100) : '',
+      || (live && !sameEditRole(state, role))) {
+      const next = { uid, code, displayName: memberName(name),
         publicId: profile.publicId, ...(photoURL && { photoURL }), status, includeTasks, revision: randomBytes(12).toString('hex'),
         ...(live ? {} : { generation: share.generation }) };
-      if (editAccess !== 'requested') clearRequest(tx, db, share.ownerId, state);
+      if (role.editAccess !== 'requested') clearRequest(tx, db, share.ownerId, state);
       if (pending) {
         const comment = body.comment?.trim();
         if (live) removePointer(tx, ref, previous, code);
@@ -381,11 +473,10 @@ export async function liveOperation(db, uid, body, { name = '', identity } = {})
         tx.set(member, { ...next, notificationId, ...(comment && { comment }) });
         return { access: 'pending' };
       }
-      tx.set(member, { ...next, approved: access === 'active' && state.approved === true,
-        ...(editAccess && { editAccess }),
-        ...(editAccess === 'requested' && state.notificationId && { notificationId: state.notificationId }) });
+      tx.set(member, { ...next, approved: access === 'active' && state.approved === true, ...role,
+        ...(role.editAccess === 'requested' && state.notificationId && { notificationId: state.notificationId }) });
     }
-    return grant(tx, ref, previous, share, code, includeTasks, editAccess);
+    return grant(tx, ref, previous, share, code, includeTasks, role);
   });
 }
 

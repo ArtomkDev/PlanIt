@@ -74,6 +74,7 @@ actor WidgetCloud {
         if remote.deleted == true { return nil }
         guard remote.version > version, var cycle = remote.cycle else { return local }
         cycle.is24Hour = local.is24Hour
+        cycle.autoSelectDay = local.autoSelectDay
         cycle.widgetStyle = local.widgetStyle
         cycle.assistant = local.assistant
         return cycle

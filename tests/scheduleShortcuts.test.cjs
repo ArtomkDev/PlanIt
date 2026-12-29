@@ -36,6 +36,7 @@ const { default: useScheduleShortcuts, SCHEDULE_SHORTCUTS } = load('src/pages/Sc
 function setUpDocument() {
   const listeners = new Set();
   global.document = {
+    defaultView: new EventTarget(),
     addEventListener: (type, listener) => type === 'keydown' && listeners.add(listener),
     removeEventListener: (type, listener) => listeners.delete(listener),
   };
@@ -162,6 +163,48 @@ test('the same shortcut follows focus between mounted tabs, with app shortcuts o
   focusSchedule(true);
   press('KeyN');
   assert.deepEqual(seen, ['new', 'goTasks', 'task', 'goTasks', 'new']);
+});
+
+test('typing, composition, handled events and losing window focus interrupt a pending sequence', async t => {
+  const { press, seen } = await mount(t);
+  for (const fields of [
+    { target: { tagName: 'INPUT' } }, { target: { closest: () => ({}) } },
+    { isComposing: true }, { keyCode: 229 }, { defaultPrevented: true },
+  ]) {
+    press('KeyG');
+    press('KeyT', fields);
+    press('KeyT');
+    assert.deepEqual(seen.splice(0), ['today']);
+  }
+  press('KeyG');
+  document.defaultView.dispatchEvent(new Event('blur'));
+  press('KeyT');
+  assert.deepEqual(seen, ['today']);
+});
+
+test('a sequence can only finish an action available on both key presses', async t => {
+  const { press, seen, focusSchedule } = await mount(t, {
+    withTasks: true, overrides: { newClass: 'X T', newTask: 'X T' },
+  });
+  press('KeyX');
+  focusSchedule(false);
+  assert.equal(press('KeyT'), false, 'the tasks tab did not receive X');
+  press('KeyX');
+  focusSchedule(true);
+  press('KeyT');
+  assert.deepEqual(seen, ['today'], 'T still works on its own');
+  press('KeyG');
+  focusSchedule(false);
+  press('KeyT');
+  assert.deepEqual(seen, ['today', 'goTasks'], 'an app shortcut can span tabs');
+});
+
+test('a modifier on its own does not interrupt the next chord of a sequence', async t => {
+  const { press, seen } = await mount(t, { overrides: { viewWeek: 'X Ctrl+K' } });
+  press('KeyX');
+  press('ControlLeft', { key: 'Control', ctrlKey: true });
+  press('KeyK', { ctrlKey: true });
+  assert.deepEqual(seen, ['week']);
 });
 
 test('a sequence on a hidden tab cannot delay a single key on the visible tab', async t => {

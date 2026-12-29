@@ -175,13 +175,11 @@ export function ScheduleEditor({ draft, issues, onChange, onDone }) {
     {t('recognition.' + issues.get(key), lang)}
   </Text>;
   return <View style={styles.stack}>
-    <Field label={t('common.schedule_name', lang)} value={draft.name} update={name => patch({ name })} />
-    {problem('name')}
     {!!groups.length && <>
+      {problem('group')}
       <Text style={[TYPE.label, { color: colors.textColor }]}>{t('recognition.group', lang)}</Text>
       <View style={styles.wrap}>{groups.map(group => <Choice key={group} label={group} selected={group === draft.group}
         onPress={() => patch({ group })} />)}</View>
-      {problem('group')}
     </>}
     {problem('repeat')}
     {problem('cycle')}
@@ -189,6 +187,8 @@ export function ScheduleEditor({ draft, issues, onChange, onDone }) {
       {getScheduleWeekNumbers(draft.repeat).map(week => <Choice key={week} label={t('common.week', lang, { week })}
         selected={false} onPress={() => patch({ starting_week: mondayForCycleWeek(week) })} />)}
     </View>}
+    {problem('name')}
+    <Field label={t('common.schedule_name', lang)} value={draft.name} update={name => patch({ name })} />
     <ScheduleCycleEditor lang={lang} themeColors={colors}
       value={{ repeat: draft.repeat, starting_week: draft.starting_week || (draft.repeat === 1 ? getLastMondayISODate() : null) }}
       onChange={value => {

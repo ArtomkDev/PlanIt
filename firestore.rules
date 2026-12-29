@@ -567,6 +567,28 @@ service cloud.firestore {
       allow delete: if canDeleteOwnAccountData(userId);
     }
 
+    function announcementBoard(data) {
+      return data.keys().hasOnly(['items', 'expiresAt']) && data.expiresAt is timestamp
+        && data.items is map && data.items.size() <= 4;
+    }
+
+    // Keep the foreground listener alive across first setup and a shutdown with an empty board.
+    match /public_announcements/current {
+      allow get: if resource == null || announcementBoard(resource.data);
+    }
+
+    match /announcement_images/{id} {
+      function published() {
+        let board = get(/databases/$(database)/documents/public_announcements/current).data;
+        return announcementBoard(board) && board.expiresAt >= resource.data.expiresAt && board.items[id].hasImage == true
+          && board.items[id].createdAt <= request.time.toMillis()
+          && board.items[id].expiresAt == resource.data.expiresAt.toMillis();
+      }
+      allow get: if resource.data.keys().hasOnly(['image', 'expiresAt'])
+        && resource.data.image is string && resource.data.image.size() <= 262144
+        && resource.data.expiresAt > request.time && published();
+    }
+
     match /users/{userId}/notifications/{notificationId} {
       allow read, delete: if isOwnerAndVerified(userId)
         || canDeleteOwnAccountData(userId);

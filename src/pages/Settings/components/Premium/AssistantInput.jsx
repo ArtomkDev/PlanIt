@@ -10,9 +10,11 @@ import IconButton from '../../../../components/ui/IconButton';
 import { RADIUS, SPACE, TYPE } from '../../../../config/uiTokens';
 import useReducedMotionPreference from '../../../../hooks/useReducedMotionPreference';
 import { MAX_COMMAND_LENGTH } from '../../../../services/taskAssistantService';
+import { aiFailureCode } from '../../../../services/aiDiagnostics';
 import { deviceVoiceLocale, dictate, hasDictation } from '../../../../services/assistantDictation';
 import { releaseAssistantFiles } from '../../../../services/taskAssistantQueue';
 import { MAX_ASSISTANT_FILES, MAX_FILE_EXCERPT } from '../../../../utils/assistantFiles';
+import { recordLog } from '../../../../utils/appLog';
 import { t } from '../../../../utils/i18n';
 import { FileChip } from './FileDrafts';
 
@@ -34,7 +36,10 @@ function FileDetails({ file, lang, themeColors, onChange, onRemove }) {
   return <View style={styles.file}>
     <Text style={[TYPE.label, { color: themeColors.textColor }]}>{file.name}</Text>
     <Text style={caption}>{meta.filter(Boolean).join(' · ')}</Text>
-    {file.excerpt == null ? <Text style={caption}>{copy('file_no_text')}</Text> : <>
+    {file.excerpt == null ? <>
+      {file.kind === 'image' && <Text style={caption}>{copy('photo_no_text')}</Text>}
+      <Text style={caption}>{copy(file.kind === 'image' ? 'photo_details_only' : 'file_no_text')}</Text>
+    </> : <>
       <Text style={caption}>{copy('file_text')}</Text>
       <AppTextInput value={file.excerpt} multiline maxLength={MAX_FILE_EXCERPT} style={styles.preview} accessibilityLabel={copy('file_text')}
         onChangeText={excerpt => onChange({ excerpt })} />
@@ -46,7 +51,7 @@ function FileDetails({ file, lang, themeColors, onChange, onRemove }) {
 
 export default function AssistantInput({
   maxHeight, background, notice, lang, themeColors, disabled, text, onChange, inputRef, onReading, transcript, onTranscript,
-  voiceLocale, voiceGroups, voiceRequest, onVoiceHandled, canHoldTab, onVoice, sendLabel, canSend, onSend, canSendVoice, onSendVoice,
+  voiceLocale, voiceGroups, voiceRequest, onVoiceHandled, canHoldTab, confirmVoice, onVoice, sendLabel, canSend, onSend, canSendVoice, onSendVoice,
   files = noFiles, onFiles, canAttach, active = true, textOnly = false, autoFocus = false,
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -114,11 +119,16 @@ export default function AssistantInput({
     const active = { controller, timer: setTimeout(() => {
       if (reading.current !== active) return;
       cancel();
+      recordLog('error', 'AI assistant file pick failed', { code: 'timeout' });
       setFailure(copy('read_failed'));
     }, 120_000) };
     reading.current = active;
     const service = require('../../../../services/attachmentService');
     const problems = [];
+    const reportFileError = error => {
+      recordLog('error', 'AI assistant attachment failed', { code: aiFailureCode(error) });
+      problems.push(service.formatAttachmentError(error, lang));
+    };
     try {
       const pick = kind === 'camera' ? service.captureAttachmentPhoto
         : kind === 'photos' ? service.pickAttachmentPhotos : service.pickAttachmentFiles;
@@ -126,8 +136,11 @@ export default function AssistantInput({
       clearTimeout(active.timer);
       if (reading.current !== active) return;
       const accepted = attachments.slice(0, Math.max(0, MAX_ASSISTANT_FILES - files.length));
-      problems.push(...errors.map(error => service.formatAttachmentError(error, lang)));
-      if (accepted.length < attachments.length) problems.push(copy('too_many_files', { count: MAX_ASSISTANT_FILES }));
+      errors.forEach(reportFileError);
+      if (accepted.length < attachments.length) {
+        recordLog('warn', 'AI assistant attachment limit reached');
+        problems.push(copy('too_many_files', { count: MAX_ASSISTANT_FILES }));
+      }
       setPending(accepted);
       const { analyzeAssistantFile } = require('../../../../services/assistantFileReader');
       for (const draft of accepted) {
@@ -144,12 +157,12 @@ export default function AssistantInput({
           onFiles(current => [...current, { id: file.id, name: file.name, size: Math.max(1, file.size), ...info, file }]);
         } catch (error) {
           if (reading.current !== active) return;
-          problems.push(service.formatAttachmentError(error, lang));
+          reportFileError(error);
         }
         setPending(items => items.filter(item => item !== draft));
       }
     } catch (error) {
-      if (reading.current === active) problems.push(service.formatAttachmentError(error, lang));
+      if (reading.current === active) reportFileError(error);
     } finally {
       clearTimeout(active.timer);
       if (reading.current === active) {
@@ -174,6 +187,7 @@ export default function AssistantInput({
     }
     Keyboard.dismiss();
     setExpanded(false);
+    if (confirmVoice && !(await confirmVoice())) return;
     let heard = emptyPartial;
     sendWhenDone.current = false;
     setVoiceState('mic_starting');
@@ -183,6 +197,7 @@ export default function AssistantInput({
     const active = { controller, timer: setTimeout(() => {
       if (reading.current !== active) return;
       cancel();
+      recordLog('error', 'AI assistant dictation failed', { code: 'timeout' });
       setFailure(copy('voice_unavailable'));
     }, 120_000) };
     reading.current = active;
@@ -208,7 +223,10 @@ export default function AssistantInput({
     } catch (error) {
       const message = error.code === 'ERR_DICTATION_PERMISSION' ? 'voice_permission'
         : error.code === 'ERR_DICTATION_LANGUAGE' ? 'voice_language_unavailable' : 'voice_unavailable';
-      if (reading.current === active) setFailure(copy(message));
+      if (reading.current === active) {
+        recordLog('error', 'AI assistant dictation failed', { code: message });
+        setFailure(copy(message));
+      }
     } finally {
       clearTimeout(active.timer);
       if (reading.current === active) {
@@ -269,7 +287,8 @@ export default function AssistantInput({
   const fieldHeight = docked ? Math.max(44, Math.min(108, maxHeight - reserved)) : 108;
   const options = details && <View style={styles.options}>
     {!!(files.length || pending.length) && <View style={styles.chips}>
-      {files.map(file => <FileChip key={file.id} name={file.name} mimeType={file.file.mimeType} themeColors={themeColors}
+      {files.map(file => <FileChip key={file.id} name={file.name} mimeType={file.file.mimeType}
+        preview={file.file.imagePreview?.uri} themeColors={themeColors}
         selected={selected === file.id} disabled={!!source} onPress={() => setSelected(selected === file.id ? null : file.id)}
         removeLabel={copy('remove_file', { name: file.name })} onRemove={() => removeFile(file)} />)}
       {pending.map(file => <FileChip key={file.id} name={file.name} mimeType={file.mimeType} themeColors={themeColors}

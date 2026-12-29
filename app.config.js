@@ -1,3 +1,4 @@
+import { orbitEnabled } from './src/config/storeEdition.cjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import pkg from './package.json';
@@ -212,7 +213,7 @@ export default {
         `applinks:${shareLinkHost}`,
       ],
       infoPlist: {
-        ...(process.env.PLANIT_TESTFLIGHT_STORE_TEST === 'true' && {
+        ...(orbitEnabled && process.env.PLANIT_TESTFLIGHT_STORE_TEST === 'true' && {
           PlanItTestFlightProduct: 'com.artomk.planit.premium.monthly',
         }),
         NSSpeechRecognitionUsageDescription: nativeEnglish.ios.NSSpeechRecognitionUsageDescription,
@@ -266,6 +267,7 @@ export default {
       policy: "appVersion"
     },
     updates: {
+      ...(!orbitEnabled && { enabled: false }),
       url: "https://u.expo.dev/c405e09d-0c69-44bd-859a-d6123086964f"
     },
     plugins: [

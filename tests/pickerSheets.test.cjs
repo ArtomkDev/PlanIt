@@ -49,7 +49,7 @@ const reactNative = {
 };
 const icons = Object.fromEntries([
   'ArrowCounterClockwise', 'CalendarDots', 'CaretDown', 'CaretLeft', 'CaretRight', 'CaretUp', 'Check', 'CheckSquare',
-  'DownloadSimple', 'GearSix', 'Plus', 'PlusCircle', 'Scan', 'SlidersHorizontal', 'Square',
+  'DownloadSimple', 'GearSix', 'Plus', 'PlusCircle', 'Scan', 'ShareNetwork', 'SlidersHorizontal', 'Square',
 ].map(name => [name, name]));
 const state = {
   usesDialogs: true,
@@ -64,7 +64,8 @@ const shared = {
   'phosphor-react-native': icons,
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
 };
-const scheduleData = () => ({ global: { theme: ['light', 'blue'], currentScheduleId: 'math' }, schedules: state.schedules, lang: 'en' });
+const scheduleData = () => ({ global: { theme: ['light', 'blue'], currentScheduleId: 'math' },
+  schedules: state.schedules, publishedScheduleIds: state.publishedScheduleIds, lang: 'en' });
 const utils = {
   haptics: { triggerHaptic() {} },
   i18n: { t: key => key },
@@ -123,15 +124,21 @@ function schedulePicker(props, realRows = false, platform = 'android', widget = 
   return React.createElement(Sheet, { visible: true, onClose() {}, ...props });
 }
 
-test('live subscriptions have one visible badge and a spoken label in both pickers', async t => {
+test('both pickers distinguish sharing from following without changing the visible names', async t => {
   const previous = state.schedules;
-  t.after(() => { state.schedules = previous; });
+  t.after(() => { state.schedules = previous; delete state.publishedScheduleIds; });
   state.schedules = [previous[0], { ...previous[1], liveCode: 'LIVE', version: 2 }];
+  state.publishedScheduleIds = new Set(['math', 'art']);
   for (const usesDialogs of [true, false]) {
     state.usesDialogs = usesDialogs;
     const tree = await mount(t, schedulePicker({ anchorRef: { current: {} } }, true));
+    if (usesDialogs) assert.equal(tree.root.findByType('BottomSheet').props.popoverWidth, 420);
     const text = tree.root.findAllByType('Text').map(node => node.props.children);
     assert.equal(text.filter(value => value === 'Live').length, 1);
+    assert.equal(text.filter(value => value === 'Sharing').length, 1);
+    assert.ok(text.includes('Math'));
+    assert.ok(!text.includes('Sharing live · Math'));
+    assert.ok(tree.root.findAllByProps({ accessibilityLabel: 'Sharing live · Math' }).length);
     assert.ok(text.includes('Art'));
     assert.ok(!text.includes('Live · Art'));
     assert.ok(tree.root.findAllByProps({ accessibilityLabel: 'Live · Art' }).length);

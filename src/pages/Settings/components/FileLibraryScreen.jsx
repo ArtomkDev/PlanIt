@@ -1,3 +1,4 @@
+import { orbitEnabled } from '../../../config/storeEdition.cjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   findNodeHandle,
@@ -52,6 +53,7 @@ import {
   deleteStoredAttachments,
   ensureLocalAttachment,
   formatAttachmentError,
+  makeAttachmentError,
   formatFileSize,
   getAttachmentShareLabel,
   getAttachmentCacheState,
@@ -73,7 +75,7 @@ import {
   upsertAttachmentLibraryFiles,
 } from "../../../services/attachmentService";
 import { getLocale, t, formatText as interpolate } from "../../../utils/i18n";
-import { getScheduleAttachmentLists } from "../../../utils/scheduleAttachments";
+import { getScheduleAttachmentLists, mapScheduleAttachments } from "../../../utils/scheduleAttachments";
 import { getScheduleDisplayName } from "../../../utils/scheduleDisplay";
 import { triggerHaptic } from "../../../utils/haptics";
 import { getAttachmentIcon } from "../../../components/attachments/attachmentIcon";
@@ -112,93 +114,14 @@ const getFileUsage = (schedules, resolveId, lang) => {
   return usage;
 };
 
-const makeFileLibraryAttachmentError = (code, params = {}) => {
-  const error = new Error(code);
-  error.attachmentCode = code;
-  error.params = params;
-  return error;
-};
-
-const withoutFileReferences = (attachments, isRemoved) => {
-  const cleanList = normalizeAttachmentDraftList(attachments);
-  const nextList = cleanList.filter(attachment => !isRemoved(attachment));
-
-  return {
-    changed: nextList.length !== cleanList.length,
-    attachments: nextList,
-  };
-};
-
-const withAttachmentList = (item, attachments) => {
-  const nextItem = { ...item };
-  if (attachments.length > 0) {
-    nextItem.attachments = attachments;
-  } else {
-    delete nextItem.attachments;
-  }
-  return nextItem;
-};
-
 const removeFileReferencesFromSchedule = (schedule, isRemoved, now) => {
-  if (!schedule || typeof schedule !== "object") return schedule;
-
-  let changed = false;
-
-  const nextSubjects = Array.isArray(schedule.subjects)
-    ? schedule.subjects.map((subject) => {
-      const result = withoutFileReferences(subject?.attachments, isRemoved);
-      if (!result.changed) return subject;
-      changed = true;
-      return withAttachmentList(subject, result.attachments);
-    })
-    : schedule.subjects;
-
-  const nextTasks = Array.isArray(schedule.tasks)
-    ? schedule.tasks.map((task) => {
-      const result = withoutFileReferences(task?.attachments, isRemoved);
-      if (!result.changed) return task;
-      changed = true;
-      return withAttachmentList(task, result.attachments);
-    })
-    : schedule.tasks;
-
-  const nextScheduleGrid = Array.isArray(schedule.schedule)
-    ? schedule.schedule.map((day) => {
-      if (!day || typeof day !== "object") return day;
-
-      let dayChanged = false;
-      const nextDay = Object.keys(day).reduce((acc, weekKey) => {
-        const lessons = day[weekKey];
-        if (!Array.isArray(lessons)) {
-          acc[weekKey] = lessons;
-          return acc;
-        }
-
-        const nextLessons = lessons.map((lesson) => {
-          const result = withoutFileReferences(lesson?.attachments, isRemoved);
-          if (!result.changed) return lesson;
-          dayChanged = true;
-          changed = true;
-          return withAttachmentList(lesson, result.attachments);
-        });
-
-        acc[weekKey] = nextLessons;
-        return acc;
-      }, {});
-
-      return dayChanged ? nextDay : day;
-    })
-    : schedule.schedule;
-
-  if (!changed) return schedule;
-
-  return {
-    ...schedule,
-    subjects: nextSubjects,
-    tasks: nextTasks,
-    schedule: nextScheduleGrid,
-    lastModified: now,
-  };
+  const next = mapScheduleAttachments(schedule, (attachments) => {
+    const current = normalizeAttachmentDraftList(attachments);
+    const remaining = current.filter((item) => !isRemoved(item));
+    if (remaining.length === current.length) return attachments;
+    return remaining.length ? remaining : null;
+  });
+  return next === schedule ? schedule : { ...next, lastModified: now };
 };
 
 export default function FileLibraryScreen({ navigation }) {
@@ -208,7 +131,7 @@ export default function FileLibraryScreen({ navigation }) {
   const { split } = useSettingsPresentation();
   const { isCompact } = useWindowClass();
   const dialog = useAppDialog();
-  const { setData } = useScheduleActions();
+  const { setData, getDraftData } = useScheduleActions();
   const [mode, accent] = global?.theme || ["light", "blue"];
   const themeColors = themes.getColors(mode, accent);
   const [busyFileId, setBusyFileId] = useState(null);
@@ -431,19 +354,19 @@ export default function FileLibraryScreen({ navigation }) {
     const byId = new Map(targets.map(file => [file.id, file]));
     const now = Date.now();
     return setData((prev) => {
-      if (!prev || latestFilesRef.current !== files) throw makeFileLibraryAttachmentError("library_changed");
+      if (!prev || latestFilesRef.current !== files) throw makeAttachmentError("library_changed");
       const current = normalizeAttachmentLibrary(prev.global?.fileLibrary);
       const removed = current.filter(file => {
         const selected = byId.get(file.id);
         return selected && file.storagePath === selected.storagePath && file.name === selected.name
           && file.size === selected.size && getAttachmentRevision(file) === getAttachmentRevision(selected);
       });
-      if (removed.length !== targets.length) throw makeFileLibraryAttachmentError("library_changed");
+      if (removed.length !== targets.length) throw makeAttachmentError("library_changed");
       const resolveId = createFileIdResolver(current);
       if (cleanup) {
         const currentUsage = getFileUsage(prev.schedules || [], resolveId, lang);
         if (removed.some(file => currentUsage.has(file.id) && !fileUsage.has(file.id))) {
-          throw makeFileLibraryAttachmentError("library_changed");
+          throw makeAttachmentError("library_changed");
         }
       }
       const nextFiles = current.filter(file => !byId.has(file.id));
@@ -739,7 +662,7 @@ export default function FileLibraryScreen({ navigation }) {
       );
       const cacheState = await getAttachmentCacheState(localFile, { includeUri: true });
       if (!cacheState?.uri || (cacheState.status !== "local" && cacheState.status !== "source")) {
-        throw makeFileLibraryAttachmentError("cache_unavailable", { name: file.name });
+        throw makeAttachmentError("cache_unavailable", { name: file.name });
       }
       await updateFileRecord(cachedLocalFile, file);
       rememberPhotoPreview(cachedLocalFile);
@@ -825,7 +748,11 @@ export default function FileLibraryScreen({ navigation }) {
     setError("");
     try {
       await setLibraryAndRemoveReferences(targets);
-      await deleteLocalAttachmentCaches(targets);
+      const current = getDraftData();
+      if (!current) return;
+      await deleteLocalAttachmentCaches(targets, {
+        schedules: current.schedules, fileLibrary: current.global?.fileLibrary,
+      });
       triggerHaptic("success");
     } catch (deleteError) {
       setFileError(formatAttachmentError(deleteError, lang));
@@ -1276,7 +1203,7 @@ export default function FileLibraryScreen({ navigation }) {
             <Text accessibilityRole="alert" style={{ color: usageRatio >= 0.9 ? themeColors.dangerColor : themeColors.textColor }}>
               {t(usageRatio >= 1 ? "premium.storage_full" : "premium.storage_warning", lang)}
             </Text>
-            {!isPremium && <AppButton label={t("premium.storage", lang)} themeColors={themeColors} variant="tinted"
+            {orbitEnabled && !isPremium && <AppButton label={t("premium.storage", lang)} themeColors={themeColors} variant="tinted"
               onPress={() => navigation.navigate("Premium")} />}
           </>}
           {!!user?.uid && cloudFilesCount > 0 && <View style={styles.filters}>

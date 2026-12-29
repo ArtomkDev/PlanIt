@@ -16,9 +16,12 @@ import {
   ArrowsDownUp,
   Bell,
   CalendarDots,
+  CaretDown,
+  CaretUp,
   CheckCircle,
   DeviceMobile,
   GearSix,
+  Megaphone,
   Monitor,
   SignIn,
 } from "phosphor-react-native";
@@ -37,6 +40,7 @@ import { buildAccessRequestContent } from "../../../services/notificationService
 import useNotifications from "../../../hooks/useNotifications";
 import useReducedMotionPreference from "../../../hooks/useReducedMotionPreference";
 import useScrollEdgeBlur from "../../../hooks/useScrollEdgeBlur";
+import AnnouncementDetails, { getAnnouncementCopy } from "../../../components/AnnouncementDetails";
 import AccountAvatar from "../../../components/ui/AccountAvatar";
 import AppButton from "../../../components/ui/AppButton";
 import AppGlass from "../../../components/ui/AppGlass";
@@ -49,7 +53,7 @@ import TabSwitcher from "../../../components/ui/TabSwitcher";
 import { t, getLocale } from "../../../utils/i18n";
 import { triggerHaptic } from "../../../utils/haptics";
 import { formatCalendarDate, formatMinutesToTime } from "../../../utils/scheduleTime";
-import { getLocalISODate } from "../../../utils/taskLessonLinking";
+import { parseWidgetLessonIntent } from "../../../widgets/widgetLinking";
 
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental && global._IS_FABRIC !== true) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -122,6 +126,24 @@ const parseSummaryDate = (value) => {
   return !Number.isNaN(date.getTime()) && formatCalendarDate(date) === value ? date : null;
 };
 
+const getReminderLessonIntent = (data) => {
+  const { scheduleId, lessonIndex, startAt, url } = data || {};
+  if (!scheduleId || !Number.isInteger(lessonIndex) || lessonIndex < 0) return null;
+
+  // The link preserves the class day even if the device has since changed time zones.
+  if (typeof url === "string" && url.startsWith("planit://widget/lesson?")) {
+    const intent = parseWidgetLessonIntent(new URL(url).searchParams.get("lessonViewIntent"));
+    if (intent?.scheduleId === scheduleId && intent.lessonRef.lessonIndex === lessonIndex) return intent;
+  }
+  const start = new Date(startAt);
+  if (!startAt || Number.isNaN(start.getTime())) return null;
+  return {
+    requestId: `notification-${Date.now()}`,
+    scheduleId,
+    lessonRef: { scheduleId, date: formatCalendarDate(start), lessonIndex },
+  };
+};
+
 const startOfDay = (ms) => {
   const date = new Date(ms);
   date.setHours(0, 0, 0, 0);
@@ -149,11 +171,15 @@ const groupByDay = (notifications, lang, locale) => {
   return groups;
 };
 
-const getNotificationKey = (item) => item.id;
+const getNotificationKey = (item) => item.source + ":" + item.id;
 const NotificationSeparator = () => <View style={styles.itemSeparator} />;
 
 // The center states what the notification was about; "in 15 min" would be wrong by the time it is read here.
 const getNotificationContent = (notification, lang, locale, clock) => {
+  if (notification.source === "system") {
+    const copy = getAnnouncementCopy(notification, lang);
+    return { title: copy.title, message: copy.body };
+  }
   const data = notification.data || {};
   if (notification.type === NOTIFICATION_TYPES.TASK_REMINDER) {
     return { title: data.title, message: [data.body, data.scheduleName].filter(Boolean).join(" · ") };
@@ -207,15 +233,20 @@ const NotificationCard = React.memo(function NotificationCard({
   const clock = useTimeFormat();
   const isUnread = !notification.readAt;
   const isAccount = notification.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN;
+  const isSystem = notification.source === "system";
+  const expandable = isAccount || isSystem;
   const { title, message } = useMemo(
     () => getNotificationContent(notification, lang, locale, clock),
     [lang, locale, notification, clock],
   );
-  const Icon = TYPE_ICONS[notification.type] || Bell;
+  const Icon = isSystem ? Megaphone : TYPE_ICONS[notification.type] || Bell;
+  const Caret = isExpanded ? CaretUp : CaretDown;
   const isAccessRequest = notification.type === NOTIFICATION_TYPES.SCHEDULE_ACCESS && !notification.decision;
   const time = useMemo(
-    () => formatShortTime(notification.createdAt, clock),
-    [clock, notification.createdAt],
+    () => isSystem
+      ? new Date(notification.createdAt).toLocaleDateString(locale, { day: "numeric", month: "short" })
+      : formatShortTime(notification.createdAt, clock),
+    [clock, isSystem, locale, notification.createdAt],
   );
   const handlePress = useCallback(() => onPress(notification), [notification, onPress]);
 
@@ -245,9 +276,9 @@ const NotificationCard = React.memo(function NotificationCard({
       <View style={styles.notificationBody}>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={[title, message, time].filter(Boolean).join(". ")}
-          accessibilityState={isAccount ? { expanded: isExpanded } : undefined}
-          aria-expanded={isAccount ? isExpanded : undefined}
+          accessibilityLabel={[isSystem && t("settings.notifications.from_planit", lang), title, message, time].filter(Boolean).join(". ")}
+          accessibilityState={expandable ? { expanded: isExpanded } : undefined}
+          aria-expanded={expandable ? isExpanded : undefined}
           activeOpacity={0.74}
           onPress={handlePress}
           style={styles.notificationMain}
@@ -272,6 +303,7 @@ const NotificationCard = React.memo(function NotificationCard({
               <Text style={[styles.time, { color: isUnread ? themeColors.accentTextColor : themeColors.textColor2 }]}>
                 {time}
               </Text>
+              {isSystem && <Caret size={14} color={themeColors.textColor2} />}
             </View>
 
             {!!message && (
@@ -285,6 +317,7 @@ const NotificationCard = React.memo(function NotificationCard({
           </View>
         </TouchableOpacity>
 
+        {isSystem && isExpanded && <AnnouncementDetails item={notification} lang={lang} themeColors={themeColors} />}
         {isAccount && isExpanded && (
           <View style={styles.detailBlock}>
             <View style={styles.detailLine}>
@@ -356,9 +389,15 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const activeFilter = filters.some((item) => item.id === filter) ? filter : "all";
 
   const sections = useMemo(() => {
-    const filtered = notifications.filter(FILTERS[activeFilter]);
-    return groupByDay(newestFirst ? filtered : [...filtered].reverse(), lang, locale);
-  }, [activeFilter, lang, locale, newestFirst, notifications]);
+    const filtered = notifications.filter(item => FILTERS[activeFilter](item)
+      || (activeFilter === "unread" && item.source === "system" && expandedNotificationIds.has(getNotificationKey(item))));
+    if (!newestFirst) filtered.reverse();
+    const system = filtered.filter(item => item.source === "system");
+    const days = groupByDay(filtered.filter(item => item.source !== "system"), lang, locale);
+    if (!system.length) return days;
+    if (days.length) days[0].isFirst = false;
+    return [{ key: "system", label: t("settings.notifications.from_planit", lang), isFirst: true, data: system }, ...days];
+  }, [activeFilter, expandedNotificationIds, lang, locale, newestFirst, notifications]);
 
   const handleMarkAllAsRead = useCallback(async () => {
     if (unreadCount === 0 || markingAll) return;
@@ -401,7 +440,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
       navigation.navigate("SharedSchedule", { code });
     },
     reduceMotion,
-    scheduleDate, schedules, setGlobalDraft,
+    scheduleDate, schedules, setGlobalDraft, currentScheduleId: global?.currentScheduleId,
   };
 
   const openDevices = useCallback(() => {
@@ -430,32 +469,30 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
       return;
     }
     if (notification.type === NOTIFICATION_TYPES.LESSON_REMINDER) {
-      const { scheduleId, startAt, lessonIndex } = notification.data || {};
-      navigateToTab("ScheduleTab", {
-        lessonViewIntent: {
-          requestId: `notification-${Date.now()}`,
-          scheduleId,
-          lessonRef: { scheduleId, date: getLocalISODate(new Date(startAt)), lessonIndex },
-        },
-      });
+      const lessonViewIntent = getReminderLessonIntent(notification.data);
+      navigateToTab("ScheduleTab", lessonViewIntent ? { lessonViewIntent } : undefined);
       return;
     }
     if (notification.type === NOTIFICATION_TYPES.DAILY_SUMMARY) {
-      const id = notification.data?.scheduleId;
-      if (id && actionStateRef.current.schedules.some(item => item.id === id)) {
+      const { currentScheduleId } = actionStateRef.current;
+      const id = notification.data?.scheduleId || currentScheduleId;
+      const available = id && actionStateRef.current.schedules.some(item => item.id === id);
+      if (available && id !== currentScheduleId) {
         actionStateRef.current.setGlobalDraft(previous => ({ ...previous, currentScheduleId: id }));
       }
       navigateToTab("ScheduleTab");
       const date = parseSummaryDate(notification.data?.date);
-      if (date) currentScheduleDate?.requestDate(date);
+      if (date && available) currentScheduleDate?.requestDate(date, id, currentScheduleId);
       return;
     }
 
+    if (notification.source !== "system" && notification.type !== NOTIFICATION_TYPES.ACCOUNT_LOGIN) return;
     if (!prefersReducedMotion) configureCardLayoutAnimation();
     setExpandedNotificationIds((currentIds) => {
       const nextIds = new Set(currentIds);
-      if (nextIds.has(notification.id)) nextIds.delete(notification.id);
-      else nextIds.add(notification.id);
+      const key = getNotificationKey(notification);
+      if (nextIds.has(key)) nextIds.delete(key);
+      else nextIds.add(key);
       return nextIds;
     });
   }, []);
@@ -485,7 +522,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
   const renderNotificationItem = useCallback(({ item }) => (
     <NotificationCard
       notification={item}
-      isExpanded={item.type === NOTIFICATION_TYPES.ACCOUNT_LOGIN && expandedNotificationIds.has(item.id)}
+      isExpanded={expandedNotificationIds.has(getNotificationKey(item))}
       lang={lang}
       locale={locale}
       themeColors={themeColors}
@@ -582,6 +619,7 @@ export default function NotificationInboxPanel({ backgroundColor, compact = fals
           activeTab={activeFilter}
           onTabPress={(id) => {
             triggerHaptic("selection");
+            setExpandedNotificationIds(new Set());
             setFilter(id);
           }}
           themeColors={themeColors}

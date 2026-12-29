@@ -1,3 +1,5 @@
+import { useAppDialog } from '../../../../context/AppDialogContext';
+import { orbitEnabled } from '../../../../config/storeEdition.cjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
@@ -26,6 +28,8 @@ import {
   assistantQuota, COMMAND_LIMITS, MAX_COMMAND_LENGTH, parseDemoLines, premiumSandboxEnabled, reportTaskDraft, taskAssistantEnabled,
 } from '../../../../services/taskAssistantService';
 import { deviceVoiceLocale, hasDictation, supportsNativeAssistantHold, voiceLocales } from '../../../../services/assistantDictation';
+import { aiFailureCode } from '../../../../services/aiDiagnostics';
+import { recordLog } from '../../../../utils/appLog';
 import {
   assistantSubjectNames, getChangedClassRef, isClassChange, isPatternCommand, isSubjectChange, needsPatternDetails, needsStyleChoice, reviewClassDrafts, suggestTaskClass,
 } from '../../../../utils/assistantClasses';
@@ -51,9 +55,9 @@ import useAssistantSession from './useAssistantSession';
 import {
   closeAssistantRequest, fileDraft, moveAssistantDraft, releaseAssistantFiles, reopenAssistantReply, sendAssistantMessage,
 } from '../../../../services/taskAssistantQueue';
-import { switchAssistantChat } from '../../../../services/taskAssistantStorage';
+import { CHAT_PERMISSION, switchAssistantChat } from '../../../../services/taskAssistantStorage';
 import { MAX_ATTACHMENTS_PER_ENTITY } from '../../../../../functions/src/attachmentLimits.cjs';
-import { containsContact, TASK_ASSISTANT_CONSENT } from '../../../../../functions/src/taskAssistantContract.cjs';
+import { CHAT_CONTEXT_CONSENT, containsContact, TASK_ASSISTANT_CONSENT } from '../../../../../functions/src/taskAssistantContract.cjs';
 
 function savedChanges(plan, rows, tasks, edits, fileNames) {
   const classes = plan.rows.flatMap(row => {
@@ -157,7 +161,7 @@ function DraftReview({
   useEffect(() => {
     if (report !== 'sending') return;
     const controller = new AbortController();
-    const timer = setTimeout(() => { controller.abort(); setReport('failed'); }, 15_000);
+    const timer = setTimeout(() => { controller.abort(new Error('timeout')); setReport('failed'); }, 15_000);
     reportTaskDraft(uid, controller.signal, requestId, reason).then(() => {
       if (!controller.signal.aborted) setReport('sent');
     }).catch(() => {
@@ -183,7 +187,10 @@ function DraftReview({
     });
     const kept = [...new Set([...rows, ...plan.rows.filter(row => row.operation === 'attachToClass')].flatMap(row => row.files || []))];
     const library = files.filter(file => kept.includes(file.id)).map(file => file.file);
-    if (!addTasks(schedule.id, tasks, edits, hasClasses ? plan : undefined, library)) return setFailed(true);
+    if (!addTasks(schedule.id, tasks, edits, hasClasses ? plan : undefined, library)) {
+      recordLog('error', 'AI assistant apply draft failed');
+      return setFailed(true);
+    }
     committed.current = true;
     triggerHaptic('success');
     // Undo would leave the saved files without a task, so a batch with files cannot be undone here.
@@ -238,14 +245,14 @@ function DraftReview({
     {rows.map((row, index) => {
       const { id, text, link } = row;
       if (row.operation === 'updateTask') {
-        const warning = !premium && row.changes.difficulty ? t('premium.orbit_only', lang)
+        const warning = !premium && row.changes.difficulty ? t(orbitEnabled ? 'premium.orbit_only' : 'task_assistant.unsupported_change', lang)
           : row.unchanged && t('task_assistant.unchanged', lang);
         return <View key={id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
           {destinationPicker(id)}
           <DraftTarget {...{ row, lang, themeColors, schedule }} update={change => update(id, change)} />
           <View style={styles.controls}>
             <Text style={[TYPE.label, styles.date, { color: themeColors.textColor }]}>
-              {describeTaskUpdate(row.changes, lang)}
+              {!orbitEnabled && row.changes.difficulty ? null : describeTaskUpdate(row.changes, lang)}
             </Text>
             {remove(id)}
           </View>
@@ -345,6 +352,15 @@ function DraftReview({
 
 function RequestMeter({ quota, themeColors, lang, compact, offline, retry }) {
   if (!quota && retry) return <View style={styles.balance}>{retry}</View>;
+  if (quota?.limit === null) {
+    const label = t('recognition.unlimited_usage', lang, quota);
+    return <View style={compact ? styles.balance : styles.meter}>
+      <Text accessibilityLabel={label} accessibilityLiveRegion="polite" numberOfLines={1} adjustsFontSizeToFit
+        style={[TYPE.caption, styles.counter, { color: themeColors.accentTextColor }]}>
+        {compact ? t('premium.compare_unlimited', lang) : label}
+      </Text>
+    </View>;
+  }
   const remaining = quota && quota.limit - quota.used;
   const label = quota && t('task_assistant.remaining', lang, { remaining, limit: quota.limit });
   const color = !quota ? themeColors.textColor2 : remaining ? themeColors.accentTextColor : themeColors.dangerColor;
@@ -483,12 +499,14 @@ function AssistantForm({
   Layout, voiceRequest, onVoiceHandled, createRequest, onCreateHandled, canHoldTab, active, pinned, assistantPending, onOpenSchedule,
 }) {
   const { isOnline } = useScheduleSync();
-  const { adult, age } = useAccountAccess();
+  const { adult, age, quotaRevision } = useAccountAccess();
+  const dialog = useAppDialog();
   const clock = useTimeFormat();
   const { undoTaskBatch } = useTaskActions();
   const { quota, error: quotaError, refresh, loading, sandbox = premiumSandboxEnabled } = useAiQuota(assistantQuota, {
-    owner: uid, isPremium, enabled: active, isOnline, preload: Platform.OS === 'android',
+    owner: uid, isPremium, quotaRevision, enabled: active, isOnline, preload: Platform.OS === 'android',
   });
+  const paused = quotaError === 'paused';
   const { session, change, sending, storageError, retryStorage } =
     useAssistantSession(uid, schedule, lang, adult && isOnline, schedules);
   const [choosingSchedules, setChoosingSchedules] = useState(false);
@@ -499,6 +517,8 @@ function AssistantForm({
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [input, setInput] = useState({ key: 0, autoFocus: false });
+  const pendingPermission = useRef(null);
+  useEffect(() => () => { pendingPermission.current = null; }, [active, adult, session?.chatId, showHistory]);
   useEffect(() => { if (voiceRequest) setShowHistory(false); }, [voiceRequest]);
   const inputRef = useRef(null);
   const scrollRef = useRef(null);
@@ -558,12 +578,13 @@ function AssistantForm({
   })), [schedules, schedule.id, session?.drafts, session?.aliases]);
 
   const compactMeter = Layout !== SettingsChat;
-  const quotaFailure = quotaError && isOnline && (quotaError === 'app_check' ? copy('app_check') : t('recognition.quota_failed', lang));
+  const quotaFailure = paused ? copy('paused')
+    : quotaError && isOnline && (quotaError === 'app_check' ? copy('app_check') : t('recognition.quota_failed', lang));
   const refreshButton = <IconButton icon={ArrowClockwise} themeColors={themeColors} disabled={!isOnline}
     accessibilityLabel={t('recognition.refresh_quota', lang)} accessibilityHint={quotaFailure || undefined}
     tooltip={quotaFailure || undefined} loading={loading} onPress={refresh} />;
   const meter = <RequestMeter {...{ quota, themeColors, lang }} compact={compactMeter} offline={!isOnline}
-    retry={compactMeter && quotaFailure && !showSettings && refreshButton} />;
+    retry={compactMeter && !paused && quotaFailure && !showSettings && refreshButton} />;
   const queue = session?.queue.filter(item => (item.chatId ?? 'legacy') === session.chatId);
   const chatSending = queue?.some(item => item.id === sending) ? sending : null;
   const otherPending = schedules.filter(entry => entry.id !== schedule.id && assistantPending?.[entry.id] > 0);
@@ -616,13 +637,14 @@ function AssistantForm({
   const attached = session.attached || [];
   const reviewFiles = session.files || [];
   const mode = sandbox ? (live ? 'live' : 'demo') : undefined;
-  const exhausted = quota && quota.used >= quota.limit;
+  const unlimited = quota?.limit === null;
+  const exhausted = quota && !unlimited && quota.used >= quota.limit;
   const limits = quota?.limits ?? COMMAND_LIMITS;
   const premiumQuota = isPremium ?? quota?.limit === limits.premium;
   const validate = value => {
     if (!value.trim()) return null;
     if (value.length > MAX_COMMAND_LENGTH) return 'shorten';
-    if (containsContact(value)) return 'rejected';
+    if (containsContact(value)) return 'contacts';
     if (!demo) return null;
     const lines = parseDemoLines(value);
     return lines === null ? 'demo_limit' : lines.length ? null : 'empty';
@@ -633,31 +655,58 @@ function AssistantForm({
   const inputError = validate(command(transcript ?? text));
   const sendLabel = copy(demo ? 'demo_send' : 'send');
   const voiceLocale = voiceLocales.includes(session.voiceLocale) ? session.voiceLocale : null;
-  const quickVoice = session.voiceIntro === TASK_ASSISTANT_CONSENT && adult && !storageError;
+  const voiceConsent = demo ? TASK_ASSISTANT_CONSENT : CHAT_CONTEXT_CONSENT;
+  const permission = demo ? TASK_ASSISTANT_CONSENT : CHAT_PERMISSION;
+  const introduced = session.introduced === permission;
+  const quickVoice = !paused && (demo || introduced) && session.voiceIntro === voiceConsent && adult && !storageError;
+  const confirmPermission = async options => {
+    if (!active || pendingPermission.current) return false;
+    pendingPermission.current = options;
+    const allowed = await dialog.confirm(options);
+    if (pendingPermission.current !== options) return false;
+    pendingPermission.current = null;
+    return allowed;
+  };
+  const confirmVoice = async () => {
+    const allowed = await confirmPermission({
+      title: copy('voice_title'), message: copy('voice_notice'), confirmLabel: copy('voice'),
+    });
+    if (allowed) change({ voiceNotice: true });
+    return allowed;
+  };
   const onChange = value => {
     change({ text: value });
     setUndoFailed(false);
   };
-  const submit = (value, source = 'text') => {
+  const submit = (value, source = 'text', confirmed = false) => {
     const voice = source === 'voice';
     const repeat = source === 'repeat';
     const preset = source === 'preset';
     const files = repeat || demo ? [] : attached;
     const message = repeat ? value.trim() : command(value);
-    if (!adult || !(value.trim() || files.length) || validate(message) || storageError) return false;
+    if (paused || !adult || !(value.trim() || files.length) || validate(message) || storageError) return false;
     if (emptyStyle) return false;
     const ask = !files.length && !attached.length && (!stylePrompt
       ? (demo ? needsPatternDetails(message) : needsStyleChoice(message))
       : !needsPatternDetails(stylePrompt) && needsPatternDetails(message));
+    if (!ask && !demo && !introduced && !confirmed) {
+      confirmPermission({
+        title: copy('permission_title'), message: copy('consent') + '\n\n' + copy('permission_scope'),
+        confirmLabel: copy('agree_send'),
+      }).then(allowed => {
+        if (allowed) submit(value, source, true);
+      });
+      return false;
+    }
     change(current => {
-      if (current.stylePrompt !== stylePrompt || (preset && current.text)) return {};
+      if (current.chatId !== session.chatId || current.stylePrompt !== stylePrompt || (preset && current.text)) return {};
       if (!repeat && !preset && (voice ? current.transcript !== transcript : current.text !== value)) return {};
-      const clear = repeat ? {} : voice ? { transcript: null, voiceIntro: TASK_ASSISTANT_CONSENT } : { text: '' };
+      const clear = repeat ? {} : voice ? { transcript: null, voiceIntro: voiceConsent } : { text: '' };
       if (ask) return { ...clear, stylePrompt: message };
       return {
         ...sendAssistantMessage(current, message, mode, automatic ? undefined : availableIds, normalizeLanguage(lang), repeat,
           selectedSubjects(), files.length ? files : undefined),
-        introduced: TASK_ASSISTANT_CONSENT,
+        introduced: permission,
         ...clear, stylePrompt: null,
         ...(files.length && { attached: [] }),
       };
@@ -701,7 +750,8 @@ function AssistantForm({
     try {
       const { toRecognitionSource } = require('../../../../services/assistantFileReader');
       setImporting({ file, sources: [await toRecognitionSource(file.file)] });
-    } catch {
+    } catch (error) {
+      recordLog('error', 'AI assistant file import failed', { code: aiFailureCode(error) });
       setImportFailed(file.id);
     }
   };
@@ -774,14 +824,16 @@ function AssistantForm({
     <AssistantInput key={input.key} autoFocus={input.autoFocus} {...{ maxHeight, background, notice, active }}
       {...{ voiceLocale, lang, themeColors, text, inputRef, onChange, transcript, voiceRequest, onVoiceHandled, canHoldTab, sendLabel }}
       voiceGroups={groups.filter(group => availableIds.includes(group.entry.id))}
+      confirmVoice={session.voiceNotice ? undefined : confirmVoice}
       onReading={setReading} onTranscript={value => change({ transcript: value })}
       onVoice={quickVoice ? value => submit(value, 'voice') : undefined}
       files={attached} canAttach={!demo && !stylePrompt} onFiles={update => change(current => ({ attached: update(current.attached || []) }))}
-      onSend={() => submit(text)} canSend={!emptyStyle && !!(text.trim() || (!demo && attached.length)) && adult && !reading
+      onSend={() => submit(text)} canSend={!paused && !emptyStyle && !!(text.trim() || (!demo && attached.length)) && adult && !reading
         && !inputError && !storageError}
-      canSendVoice={!emptyStyle && adult && !storageError && !!transcript?.trim() && !inputError}
+      canSendVoice={!paused && !emptyStyle && adult && !storageError && !!transcript?.trim() && !inputError}
       onSendVoice={() => submit(transcript, 'voice')} />
   );
+  const replyLanguage = (!demo && session.replyLanguage) || lang;
   const empty = !turns.length && !stylePrompt;
   const retry = id => change(({ queue }) => ({
     queue: queue.map(item => item.id === id ? { ...item, error: null, retryAt: null } : item),
@@ -792,6 +844,7 @@ function AssistantForm({
   }));
   const undo = () => {
     const undone = undoTaskBatch(session.batchScheduleId || schedule.id, batch);
+    if (!undone) recordLog('warn', 'AI assistant undo failed');
     setUndoFailed(!undone);
     change({
       batch: null, batchRequestId: null,
@@ -806,16 +859,16 @@ function AssistantForm({
   const agentState = chatSending ? 'thinking'
     : reading || transcript != null || text.trim() || attached.length ? 'listening' : 'idle';
   const showConversation = !showSettings && !choosingSchedules && (!empty || !!batch || undoFailed || exhausted);
-  const welcome = empty && adult && !showSettings && !choosingSchedules && !exhausted
-    ? space => <Welcome {...{ copy, themeColors, canHoldTab, space, agentState }} firstVisit={!session.introduced}
+  const welcome = empty && adult && !showSettings && !choosingSchedules && !exhausted && !paused
+    ? space => <Welcome {...{ copy, themeColors, canHoldTab, space, agentState }} firstVisit={!introduced}
       onChoose={!reading && transcript == null && !text ? insertPrompt : null} />
     : null;
   const scopeSummary = availableIds.length > 1 ? copy('schedule_count', { count: availableIds.length }) : null;
   // A balance refresh can reach zero while the current reply is still in transit.
-  const quotaReached = !chatSending && !drafts && (quota ? exhausted : queue.some(item => item.error === 'exhausted'));
+  const quotaReached = !paused && !chatSending && !drafts && (quota ? exhausted : queue.some(item => item.error === 'exhausted'));
   return <Layout title={copy('title')} scope={scope} scopeSummary={scopeSummary} welcome={welcome}
     menu={menu} meter={meter} composer={composer} scrollRef={scrollRef} conversation={showConversation && !empty}>
-    {!!quotaFailure && (!compactMeter || showSettings) && <View style={styles.meter}>
+    {!!quotaFailure && (paused || !compactMeter || showSettings) && <View style={styles.meter}>
       <Text accessibilityLiveRegion="polite" style={[secondary, styles.date]}>{quotaFailure}</Text>
       {!showSettings && refreshButton}
     </View>}
@@ -837,8 +890,10 @@ function AssistantForm({
         disabled={!!reading || transcript != null || !!stylePrompt} onValueChange={devLive => change({ devLive, voiceIntro: null, introduced: null })}
         desc={copy('live_cost')} />}
       <SettingsRow themeColors={themeColors} icon={Sparkle} showCaret={false}
-        label={quota ? copy('usage', quota) : copy('title')}
-        desc={quota?.resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(quota.resetAt, getLocale(lang)) })
+        label={unlimited ? t('recognition.unlimited_usage', lang, quota) : quota ? copy('usage', quota) : copy('title')}
+        desc={unlimited ? undefined
+          : quota?.bonusUntil ? t('recognition.bonus_until', lang, { time: clock.dateTime(quota.bonusUntil, getLocale(lang)) })
+          : quota?.resetAt ? t('recognition.quota_reset', lang, { time: clock.dateTime(quota.resetAt, getLocale(lang)) })
           : quota && copy('daily', { count: quota.limit })}
         rightContent={refreshButton} />
       {hasDictation() && <DictationLanguage lang={lang} themeColors={themeColors} locale={voiceLocale}
@@ -864,12 +919,13 @@ function AssistantForm({
     </SettingsGroup>}
     <View style={showConversation ? styles.stack : styles.hidden}>
       <AssistantConversation key={session.chatId} sending={chatSending}
-        {...{ uid, session, reviewPosition, undoButton, lang, themeColors, onShowClass, onShowTasks, onPlanWeek, agentState }}
+        {...{ uid, session, reviewPosition, undoButton, themeColors, onShowClass, onShowTasks, onPlanWeek, agentState }}
+        lang={replyLanguage}
         visible={showConversation} scheduleId={schedule.id} scheduleNames={schedules.length > 1 ? scheduleNames : null}
         repeatLabel={copy(demo ? 'repeat_demo' : 'repeat')} validate={validate}
         onRepeat={adult && !storageError && !reading && !stylePrompt ? value => submit(value, 'repeat') : null}
         onReopen={!storageError && !reading ? turn => change(current => reopenAssistantReply(current, turn)) : null}
-        onRetry={adult && !storageError && isOnline && !sending ? retry : null} onReview={review}>
+        onRetry={adult && !paused && !storageError && isOnline && !sending ? retry : null} onReview={review}>
         {unassigned.map(item => <View key={item.id} style={[styles.card, { backgroundColor: themeColors.backgroundColor2 }]}>
           <Text style={[TYPE.body, { color: themeColors.textColor }]}>
             {item.operation === 'styleClasses' ? copy('style_classes') : item.operation === 'attachToClass' ? copy('attach_class') : item.text}
@@ -879,13 +935,14 @@ function AssistantForm({
           <AppButton themeColors={themeColors} variant="ghost" label={t('common.discard', lang)}
             onPress={() => finish([item])} />
         </View>)}
-        {unsorted.map(file => <UnsortedFile key={file.id} {...{ file, lang, themeColors }}
+        {unsorted.map(file => <UnsortedFile key={file.id} {...{ file, themeColors }} lang={replyLanguage}
           canImport={showScheduleRecognition && canImportSchedule(file)} importFailed={importFailed === file.id}
           onImport={() => importFile(file)} onTask={() => placeFile('create', file)}
           onClass={() => placeFile('attachToClass', file)} onDiscard={() => discardFile(file)} />)}
         {drafts && groups.map(({ entry, items, aliases: scopedAliases }) => {
           if (!items.length) return null;
-          return <DraftReview premium={premium} schedules={schedules} key={requestId + ':' + entry.id} {...{ uid, lang, themeColors, destinationPicker, unsorted }}
+          return <DraftReview premium={premium} schedules={schedules} key={requestId + ':' + entry.id} lang={replyLanguage}
+            {...{ uid, themeColors, destinationPicker, unsorted }}
             requestId={turns.find(turn => turn.id === requestId)?.sourceId || requestId}
             schedule={entry} drafts={items} aliases={scopedAliases} files={reviewFiles}
             patternPrompt={patternPrompts?.length === 1 ? patternPrompts[0] : undefined}
@@ -915,14 +972,18 @@ function AssistantForm({
             </Text>}
           </View>
         </View>
-        {!premiumQuota && limits.premium > limits.free && <AppButton themeColors={themeColors}
+        {orbitEnabled && !premiumQuota && limits.premium > limits.free && <AppButton themeColors={themeColors}
           label={copy('premium', { count: limits.premium })} variant="ghost" style={styles.quotaAction} onPress={onShowPremium} />}
       </View>}
     </View>
-    {(!adult || showSettings || !session.introduced) && <View style={styles.disclosure}>
-      <Text style={secondary}>{copy(demo ? 'demo_consent' : 'consent')}</Text>
-      {!demo && <Text style={secondary}>{t('recognition.retention', lang)}</Text>}
-      <Text style={secondary}>{copy('voice_notice')}</Text>
+    {(showSettings || !introduced) && <View style={styles.disclosure}>
+      {!introduced && <Text style={[secondary, styles.center]}>{copy(demo ? 'demo_consent' : 'consent')}</Text>}
+      <AppButton themeColors={themeColors} variant="ghost" style={styles.privacyAction} label={copy('privacy_details')}
+        onPress={() => dialog.alert({
+          title: copy('privacy_title'),
+          message: (demo ? [copy('demo_consent')] : [copy('data_details'), copy('file_details'),
+            copy('delivery_details'), t('recognition.retention', lang)]).concat(copy('voice_notice')).join('\n\n'),
+        })} />
     </View>}
     {!adult && <AiAgeConfirmation age={age} colors={themeColors} lang={lang} />}
     {ImportModal && <ImportModal visible={!!importing} initialRecognition initialSources={importing?.sources}
@@ -994,7 +1055,8 @@ const styles = StyleSheet.create({
   gate: { width: '100%', maxWidth: 400, alignSelf: 'center' },
   abilities: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.sm },
   ability: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: RADIUS.pill },
-  disclosure: { gap: SPACE.sm },
+  disclosure: { alignSelf: 'center', width: '100%', maxWidth: 580, gap: SPACE.xs },
+  privacyAction: { alignSelf: 'center', maxWidth: '100%' },
   phoneTitle: { ...TYPE.display, fontSize: 22, lineHeight: 28 },
   center: { textAlign: 'center' },
   welcome: { alignItems: 'center', gap: SPACE.lg, paddingVertical: SPACE.md },

@@ -10,6 +10,7 @@ import { dateToTimeString, timeStringToDate } from '../../../../../components/ui
 import SelectionButton from '../../../../../components/ui/SelectionButton';
 import WebTimePicker from '../../../../../components/ui/WebTimePicker';
 import {
+  BookOpen,
   User,
   Link as LinkIcon,
   Clock,
@@ -49,12 +50,13 @@ import {
   resolveEffectiveReminder,
   normalizeSubjectReminder,
 } from "../../../../../utils/reminderSettings";
-import { formatDurationLabel, formatReminderTime } from "../../../../../utils/scheduleDisplay";
+import { formatDurationLabel, formatLessonLocation, formatReminderTime } from "../../../../../utils/scheduleDisplay";
 import { NOTIFICATION_TYPES } from "../../../../../config/notificationTypes";
 import useNotificationAccess from "../../../../../hooks/useNotificationAccess";
 import {
   getDurationMinutes,
   getScheduleWeekNumbers,
+  MAX_CONCURRENT_LESSONS,
 } from "../../../../../utils/scheduleTime";
 
 // Common class types, offered as one-tap choices beside the free text.
@@ -75,6 +77,7 @@ export default function LessonEditorMainScreen({
   onEditSubjectColor,
   onPickColor,
   sharedSubject,
+  liveAccess,
   getLabel,
   scopes,
   onScopeChange,
@@ -178,15 +181,23 @@ export default function LessonEditorMainScreen({
   useEffect(() => {
     if (!slotConflict) return undefined;
     let active = true;
+    const { timeFull, canSwap, canReplace = true } = slotConflict;
     const subjects = [...new Set((slotConflict.conflicts || []).map(item => safeGetLabel('subject', item.lesson.subjectId)))].filter(Boolean).join(', ');
+    const hint = timeFull ? t('schedule.scope.time_full', lang, { count: MAX_CONCURRENT_LESSONS })
+      : t('schedule.lesson_editor.slot_occupied_hint', lang);
+    const swapHint = isEditing && !timeFull && !canSwap && t('schedule.lesson_editor.slot_swap_unavailable', lang);
+    if (timeFull && !canReplace && !canSwap) {
+      dialog.alert({ title: t('schedule.scope.time_full_title', lang), message: hint });
+      onConflictResolution('cancel');
+      return;
+    }
     dialog.choose({
       title: t('schedule.lesson_editor.slot_occupied_title', lang, { number: slotConflict.slotNumber }),
-      message: [subjects, t('schedule.lesson_editor.slot_occupied_hint', lang), isEditing && !slotConflict.canSwap && t('schedule.lesson_editor.slot_swap_unavailable', lang)]
-        .filter(Boolean).join('\n\n'),
+      message: [subjects, hint, swapHint].filter(Boolean).join('\n\n'),
       options: [
-        { label: t('schedule.lesson_editor.place_beside', lang), value: 'overlap', primary: true },
-        ...(slotConflict.canSwap ? [{ label: t('schedule.lesson_editor.slot_swap', lang), value: 'swap' }] : []),
-        { label: t('schedule.lesson_editor.slot_replace', lang), value: 'replace', destructive: true },
+        ...(timeFull ? [] : [{ label: t('schedule.lesson_editor.place_beside', lang), value: 'overlap', primary: true }]),
+        ...(canSwap ? [{ label: t('schedule.lesson_editor.slot_swap', lang), value: 'swap' }] : []),
+        ...(canReplace ? [{ label: t(timeFull ? 'schedule.lesson_editor.slot_replace_all' : 'schedule.lesson_editor.slot_replace', lang), value: 'replace', destructive: true }] : []),
       ],
       cancelLabel: t('schedule.lesson_editor.slot_cancel', lang),
     }).then(action => { if (active) onConflictResolution(action || 'cancel'); });
@@ -357,9 +368,23 @@ export default function LessonEditorMainScreen({
   }];
   const scrollStyle = [styles.content, footerInset > 0 && { marginBottom: -footerInset }];
   const scrollIndicatorInsets = footerInset ? { bottom: footerInset } : undefined;
-  const showScope = isEditing || sharedSubject;
-  const subjectSettings = (
-    <SubjectAppearance subject={currentSubject} gradients={gradients} shared={showScope}
+  const editDetails = !liveAccess || liveAccess.details;
+  const editSlots = !liveAccess || liveAccess.slots;
+  const showScope = (isEditing || sharedSubject) && (!liveAccess || liveAccess.catalog);
+  const { array: teachersArr } = getArrayData("teachers", "people");
+  const { array: linksArr } = getArrayData("links", "materials");
+  const subjectSettings = !editDetails || liveAccess?.subject === false ? (
+    <SettingsGroup themeColors={themeColors}>
+      <SettingsRow label={currentSubject.name || t('common.untitled', lang)} icon={BookOpen} themeColors={themeColors}
+        value={editDetails ? t('schedule.lesson_editor.change_subject', lang) : [
+          getScopedValue('type', 'type'),
+          formatLessonLocation(getScopedValue('building', 'location'), getScopedValue('room', 'location'), lang),
+          teachersArr.length > 0 && safeGetLabel('teacher', teachersArr),
+        ].filter(Boolean).join(' · ')} valuePosition="below"
+        onPress={editDetails ? () => setActivePicker('subject') : undefined} />
+    </SettingsGroup>
+  ) : (
+    <SubjectAppearance subject={currentSubject} gradients={gradients} shared={showScope} live={!!liveAccess}
       themeColors={themeColors} openPicker={setActivePicker} onEditBackground={onEditSubjectColor} onPickColor={onPickColor} />
   );
   const deleteSettings = onDelete && (
@@ -368,9 +393,6 @@ export default function LessonEditorMainScreen({
         themeColors={themeColors} onPress={onDelete} skipHaptic />
     </SettingsGroup>
   );
-
-  const { array: teachersArr } = getArrayData("teachers", "people");
-  const { array: linksArr } = getArrayData("links", "materials");
 
   const SlotSelectedIcon = multipleSlots ? CheckSquare : RadioButton;
   const SlotIcon = multipleSlots ? Square : CircleIcon;
@@ -382,7 +404,12 @@ export default function LessonEditorMainScreen({
   const slotTime = selectedSlotNumbers.length > 1
     ? [...selectedSlotNumbers].sort((a, b) => a - b).join(', ')
     : clock.range(currentStart, currentEnd);
-  const timeSettings = (
+  const timeSettings = liveAccess?.time === false ? (
+    <SettingsGroup themeColors={themeColors}>
+      <SettingsRow themeColors={themeColors} icon={Clock} label={t('schedule.main_screen.time', lang)}
+        value={clock.range(currentStart, currentEnd)} valuePosition="below" />
+    </SettingsGroup>
+  ) : (
     <>
       <SettingsGroup
         themeColors={themeColors}
@@ -430,10 +457,10 @@ export default function LessonEditorMainScreen({
               <SelectionButton
                 accessibilityRole={multipleSlots ? "checkbox" : "radio"}
                 accessibilityLabel={`${t('schedule.lesson_editor.slot_number', lang, { number: slot.number })}, ${clock.range(slot.start, slot.end)}${slot.occupied ? ', ' + t('schedule.lesson_editor.slot_occupied', lang) : ''}`}
-                accessibilityHint={t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang)}
+                accessibilityHint={editSlots ? t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang) : undefined}
                 accessibilityState={{ checked: selectedSlotNumbers.includes(slot.number) }} aria-checked={selectedSlotNumbers.includes(slot.number)}
                 onPress={() => onSlotChange(slot.number)}
-                onLongPress={() => onEditSlot(slot.number)}
+                onLongPress={editSlots ? () => onEditSlot(slot.number) : undefined}
                 style={styles.slotSelect}
               >
                 <View style={styles.slotChoiceHeader}>
@@ -445,9 +472,9 @@ export default function LessonEditorMainScreen({
                 <Text style={{ color: themeColors.textColor2, fontSize: 12 }}>{clock.range(slot.start, slot.end)}</Text>
                 {slot.occupied && <Text style={{ color: themeColors.textColor2, fontSize: 12 }}>{t('schedule.lesson_editor.slot_occupied', lang)}</Text>}
               </SelectionButton>
-              <IconButton icon={PencilSimple} iconSize={16} iconColor={themeColors.accentTextColor} themeColors={themeColors}
+              {editSlots && <IconButton icon={PencilSimple} iconSize={16} iconColor={themeColors.accentTextColor} themeColors={themeColors}
                 accessibilityLabel={t('schedule.lesson_editor.slot_edit', lang, { number: slot.number })}
-                onPress={() => onEditSlot(slot.number)} style={styles.slotEdit} />
+                onPress={() => onEditSlot(slot.number)} style={styles.slotEdit} />}
               </View>
             ))}
           </View>
@@ -473,6 +500,7 @@ export default function LessonEditorMainScreen({
                 onValueChange={(next) => { triggerHaptic(next ? "toggleOn" : "toggleOff"); onOneClassChange(next); }}
                 themeColors={themeColors} />} />
           )}
+          {editSlots && <>
           <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t(Platform.OS === 'web' ? 'schedule.lesson_editor.slot_edit_hint_pointer' : 'schedule.lesson_editor.slot_edit_hint', lang)}</Text>
           {nextSlot ? <TouchableOpacity accessibilityRole="button"
             accessibilityLabel={`${t('schedule.lesson_editor.slot_add', lang, { number: nextSlot.number })}, ${clock.range(nextSlot.start, nextSlot.end)}`}
@@ -485,6 +513,7 @@ export default function LessonEditorMainScreen({
             </View>
           </TouchableOpacity> : <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.slot_add_unavailable', lang)}</Text>}
           {nextSlot && <Text style={[styles.slotHint, { color: themeColors.textColor2 }]}>{t('schedule.lesson_editor.slot_add_hint', lang)}</Text>}
+          </>}
           </View>}
         </>}
       </SettingsGroup>
@@ -581,7 +610,7 @@ export default function LessonEditorMainScreen({
     </>
   );
 
-  const locationSettings = (
+  const locationSettings = editDetails && (
     <SettingsGroup themeColors={themeColors} title={t('schedule.main_screen.location', lang)}
       showScopeToggle={showScope} scope={scopes.location} onScopeChange={scope => onScopeChange('location', scope)}>
       <View style={styles.locationFields}>
@@ -599,7 +628,7 @@ export default function LessonEditorMainScreen({
     </SettingsGroup>
   );
 
-  const typeSettings = (
+  const typeSettings = editDetails && (
     <SettingsGroup
       themeColors={themeColors}
       title={t('common.class_type', lang)}
@@ -642,7 +671,7 @@ export default function LessonEditorMainScreen({
     </SettingsGroup>
   );
 
-  const peopleSettings = (
+  const peopleSettings = editDetails && (
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.people', lang)}
@@ -671,7 +700,7 @@ export default function LessonEditorMainScreen({
                     value={value}
                     valuePosition="below"
                     onPress={() => setActivePicker("teacher", index)}
-                    trailingAction={<SettingRowEditAction label={value || label} themeColors={themeColors} onPress={() => onDirectEdit("teacher", id, index)} />}
+                    trailingAction={(!liveAccess || liveAccess.catalog) && <SettingRowEditAction label={value || label} themeColors={themeColors} onPress={() => onDirectEdit("teacher", id, index)} />}
                     themeColors={themeColors}
                     icon={visual?.icon || User}
                     iconColor={visual?.color || themeColors.accentColor}
@@ -689,7 +718,7 @@ export default function LessonEditorMainScreen({
     </SettingsGroup>
   );
 
-  const materialsSettings = (
+  const materialsSettings = !liveAccess && (
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.main_screen.materials', lang)}
@@ -736,7 +765,7 @@ export default function LessonEditorMainScreen({
     </SettingsGroup>
   );
 
-  const attachmentSettings = (
+  const attachmentSettings = !liveAccess && (
     <SettingsGroup
       themeColors={themeColors}
       title={t('attachments.title', lang)}
@@ -760,7 +789,7 @@ export default function LessonEditorMainScreen({
     </SettingsGroup>
   );
 
-  const reminderSettings = (
+  const reminderSettings = !liveAccess && (
     <SettingsGroup
       themeColors={themeColors}
       title={t('schedule.lesson_editor.scope_global', lang)}

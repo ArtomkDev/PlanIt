@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 const test = require('node:test');
+const { setTestTimeZone } = require('./testTimeZone.cjs');
 const babel = require('@babel/core');
 const React = require('react');
 const { act, create } = require('react-test-renderer');
@@ -263,15 +264,20 @@ function compileStrict(relative, mocks) {
   return loaded.exports;
 }
 const motion = require('../src/config/motion.js');
+const scheduleTime = require('../src/utils/scheduleTime.js');
+const scheduleGrid = compileStrict('src/utils/scheduleWeekGrid.js', { './scheduleTime': scheduleTime });
+const scheduleDates = compileStrict('src/context/ScheduleDateContext.jsx', { react: React });
 const presence = compileStrict('src/hooks/usePresence.js', { react: React, 'react-native': scheduleNative, '../config/motion': motion });
 const isLatestChange = (schedule, change) => !!change && schedule === change.after;
-const lessonChanges = compileStrict('src/pages/Schedule/useLessonChanges.js', { react: React, '../../utils/scheduleLessonMove': {
+const lessonChanges = compileStrict('src/pages/Schedule/useLessonChanges.js', { react: React,
+  '../../utils/scheduleAttachments': require('../src/utils/scheduleAttachments.js'), '../../utils/scheduleLessonMove': {
   canUndoLessonMove: isLatestChange, haveLessonsChanged: (before, after) => before !== after,
   undoLessonMove: (schedule, change) => (isLatestChange(schedule, change) ? change.before : schedule),
 } });
 
 async function mountSchedule(t, initialData = {}, initialIntent, {
-  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false, movePlan, seriesWeeks = [1, 2], sharedWeeks = [], confirms = false,
+  strictMode = false, gridReads,
+  placement = 'bottom', windowClass = 'compact', width = 1366, preferredScheduleView = 'week', reduceMotion = false, movePlan, seriesWeeks = [1, 2], sharedWeeks = [], copyPlan, confirms = false,
 } = {}) {
   let focused = true, headerRenders = 0, calendarRenders = 0;
   const listeners = new Set();
@@ -298,7 +304,11 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
   const shared = { value: 0 };
   const deletions = [], confirmations = [], alerts = [], lessonSwaps = [], pastes = [];
   let shortcuts = null;
-  const scheduleDate = { visibleDate: null, request: null, setVisibleDate: date => { scheduleDate.visibleDate = date; } };
+  let scheduleDate;
+  function CalendarProbe() {
+    scheduleDate = scheduleDates.useScheduleDate();
+    return null;
+  }
   const filename = path.resolve(__dirname, '../src/pages/Schedule/Schedule.jsx');
   const mocks = {
     react: React,
@@ -320,15 +330,18 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     '../../utils/idGenerator': { generateId: () => 'moved-class' },
     '../../utils/lessonRecurrence': { getLessonSeriesContext: () => ({ selection: { weeks: seriesWeeks } }) },
     '../../utils/scheduleLessonMove': {
-      getCopyWeeks: () => seriesWeeks,
-      getCopySharedWeeks: () => sharedWeeks,
+      isLessonDraftCurrent: (current, draft) => current === draft,
+      planLessonCopy: () => ({ weeks: seriesWeeks, sharedWeeks, ...copyPlan }),
       pickLessonCopy: (_schedule, { lesson }) => ({ lesson: { subjectId: lesson.subjectId }, mode: 'all', weeks: seriesWeeks, week: 1 }),
-      pasteLessonCopy: (schedule, ...args) => { pastes.push(args); return { ...schedule, pasted: true }; },
+      pasteLessonCopy: (schedule, ...args) => {
+        if (copyPlan?.seriesFull && args[4] === 'series') return schedule;
+        pastes.push(args);
+        return { ...schedule, pasted: true };
+      },
       moveScheduleLesson: (schedule, ...args) => { lessonMoves.push(args); return { ...schedule, moved: true }; },
       swapScheduleLessons: (schedule, ...args) => { lessonSwaps.push(args); return { ...schedule, swapped: true }; },
       planLessonMove: () => movePlan || { status: 'available', context: { selection: { weeks: seriesWeeks } }, entries: [] } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
-    'expo-linking': { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) },
     './useScheduleShortcuts': { __esModule: true, default: options => { shortcuts = options; } },
     '../../context/KeyBindingsContext': { useKeyBindings: () => ({ viewDay: 'D', viewWeek: 'W', viewCycle: 'C' }) },
     '../../config/keyBindings': { KEY_BINDING_ACTIONS: [] },
@@ -342,11 +355,14 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     './components/LessonChangeBar': { __esModule: true, default: 'LessonChangeBar' },
     '../../components/ui/ContextMenu': 'ContextMenu',
     '../../context/BottomSheetPresentationContext': { useBottomSheetPresentation: () => ({ hasPresentedSheets: false }) },
-    '../../context/ScheduleDateContext': { useScheduleDate: () => scheduleDate },
+    '../../context/ScheduleDateContext': scheduleDates,
     '../../context/AppDialogContext': { useAppDialog: () => ({ alert: options => { alerts.push(options); },
       confirm: async options => { confirmations.push(options); return confirms; } }) },
     '../../hooks/useLessonDeletion': { __esModule: true, default: () => async (...args) => { deletions.push(args); return true; } },
-    '../../utils/oneTimeClasses': { hasOneTimeDay: () => false, restoreRegularDay: schedule => schedule },
+    '../../utils/oneTimeClasses': {
+      hasOneTimeDay: schedule => !!schedule.dateLessons?.length,
+      restoreRegularDay: schedule => ({ ...schedule, dateLessons: [] }),
+    },
     '../Settings/AccountAccessContext': { useAccountAccess: () => ({ isPremium: data.isPremium }) },
     '../../hooks/useTaskActions': { __esModule: true, default: ({ isPremium }) => ({
       toggleCompleted: entry => taskToggles.push({ isPremium, ...entry }),
@@ -382,7 +398,7 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     },
     '../../components/ui/TabSwitcher': 'TabSwitcher',
     './components/LessonEditor': { __esModule: true, default: 'Editor' },
-    './components/LiveClassEditor': { __esModule: true, default: 'LiveEditor' },
+    '../../../functions/src/livePermissions.cjs': require('../functions/src/livePermissions.cjs'),
     './components/LessonMoveSheet': { __esModule: true, default: 'MoveSheet' },
     '../../utils/scheduleWeekGrid': { buildWeekGrid: (_schedule, weekStart) => ({
       weekStart,
@@ -391,14 +407,17 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       })),
       rows: [], hasLessons: false,
     }), getWeekGridDayIndexes: schedule => schedule?.weekDays || [0, 1, 2, 3, 4, 5],
-    getCycleWeekStart: (_schedule, week, start) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + (week - 1) * 7) },
+    buildCycleGrids: scheduleGrid.buildCycleGrids },
     '../../config/themes': { __esModule: true, default: require('../src/config/themes.js').default },
-    '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({ timeline: [] }), buildLessonTimes: () => [],
+    '../../utils/scheduleTime': { prepareScheduleDays: () => () => ({ timeline: [], cards: [] }), buildLessonTimes: () => [],
+      isLessonTimeFull: scheduleTime.isLessonTimeFull, MAX_CONCURRENT_LESSONS: scheduleTime.MAX_CONCURRENT_LESSONS,
+      getScheduleTimeZone: scheduleTime.getScheduleTimeZone,
+      getLessonSubjectId: scheduleTime.getLessonSubjectId,
       getScheduleDayLessons: (schedule, date) => schedule?.dayLessons?.[date.getDay()] || [],
       getLastMondayDate: date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - (date.getDay() + 6) % 7),
       calculateScheduleWeek: () => 1, normalizeScheduleRepeat: repeat => repeat || 1,
       getScheduleWeekNumbers: repeat => Array.from({ length: repeat }, (_, index) => index + 1),
-      getScheduleDayIndex: date => (date.getDay() + 6) % 7, getInitialScheduleDate: (_schedule, now) => now },
+      getScheduleDayIndex: scheduleTime.getScheduleDayIndex, getInitialScheduleDate: (_schedule, now) => now },
     '../../utils/taskLessonLinking': {
       normalizeLessonRef: ref => ref,
       resolveOccurrenceFromLessonRef: (schedule, ref) => schedule.occurrences?.[ref.lessonIndex],
@@ -406,8 +425,22 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
       getLocalISODate: date => date.toISOString().slice(0, 10),
     }, '../../utils/haptics': { triggerHaptic() {} }, '../../utils/i18n': { t: key => key },
     '../../config/layoutMetrics': { ...layoutMetrics, getScheduleHeaderHeight: () => 100 },
-    './dayNavigation': { normalizeCalendarDate: date => new Date(date), getCalendarDayNumber: () => 1, getCalendarDayKey: date => date.toDateString() },
+    './dayNavigation': require('../src/pages/Schedule/dayNavigation.js'),
   };
+  if (gridReads) {
+    mocks['../../utils/scheduleWeekGrid'] = scheduleGrid;
+    mocks['../../utils/taskLessonLinking'].getLocalISODate = scheduleTime.formatLocalDateKey;
+    mocks['../../utils/scheduleTime'] = { ...scheduleTime, prepareScheduleDays: schedule => {
+      gridReads.preparations = (gridReads.preparations || 0) + 1;
+      const prepared = scheduleTime.prepareScheduleDays(schedule);
+      return (date, week) => { gridReads.dates.push(+date); return prepared(date, week); };
+    } };
+    const dayWidth = mocks['./components/WeekGrid'].getWeekGridDayWidth;
+    mocks['./components/WeekGrid'].getWeekGridDayWidth = (width, count) => {
+      gridReads.columns = count;
+      return dayWidth(width, count);
+    };
+  }
   if (data.schedule?.liveCode) {
     const time = require('../src/utils/scheduleTime.js');
     const i18n = require('../src/utils/i18n.js');
@@ -435,8 +468,11 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     plugins: ['@babel/plugin-transform-modules-commonjs', '@babel/plugin-transform-react-jsx'],
   }).code, filename);
   let tree;
-  const element = () => React.createElement(StudyBackgroundContext.Provider, { value: !!data.hasBackground },
-    React.createElement(loaded.exports.default, { navigation, route }));
+  const element = () => React.createElement(strictMode ? React.StrictMode : React.Fragment, null,
+    React.createElement(scheduleDates.ScheduleDateProvider, null,
+      React.createElement(CalendarProbe),
+      React.createElement(StudyBackgroundContext.Provider, { value: !!data.hasBackground },
+        React.createElement(loaded.exports.default, { navigation, route }))));
   await act(async () => { tree = create(element()); });
   t.after(async () => {
     await act(async () => tree.unmount());
@@ -444,7 +480,8 @@ async function mountSchedule(t, initialData = {}, initialIntent, {
     global.cancelAnimationFrame = originalCancelFrame;
   });
   return {
-    tree, data, selections, params, moves, lessonMoves, lessonSwaps, pastes, deletions, confirmations, alerts, scheduleDate, taskToggles,
+    tree, data, selections, params, moves, lessonMoves, lessonSwaps, pastes, deletions, confirmations, alerts, taskToggles,
+    get scheduleDate() { return scheduleDate; },
     resize: async layout => {
       ({ width, placement, windowClass } = layout);
       await act(async () => tree.update(element()));
@@ -502,6 +539,61 @@ test('an existing class keeps its original day for edits and deletion when the p
   assert.deepEqual(screen.deletions[0].slice(0, 3), [lesson, 2, 1]);
 });
 
+test('a changed class cannot open in the delayed editor or be deleted from an older editor', async t => {
+  const screen = await mountSchedule(t);
+  const date = new Date(2026, 11, 16);
+  const lesson = { index: 1, subjectId: 'math' };
+  const open = async () => {
+    const pager = screen.tree.root.findByType('Pager').props;
+    await act(async () => pager.renderDay(date, true, false, true).props.openViewer(lesson, date));
+    await act(async () => screen.tree.root.findByType('Viewer').props.onEdit(lesson));
+  };
+  const waitForEditor = () => act(async () => new Promise(resolve => setTimeout(resolve, 125)));
+  await open();
+  await screen.update({ schedule: { ...screen.data.schedule, version: 10, schedule: [{ week1: ['art'] }] } });
+  await waitForEditor();
+  assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
+  assert.equal(screen.alerts.at(-1).message, 'schedule.scope.changed');
+  await open();
+  await waitForEditor();
+  await screen.update({ schedule: { ...screen.data.schedule, version: 11, dateLessons: [{ date: '2026-12-16', lessons: [] }] } });
+  await act(async () => screen.tree.root.findByType('Editor').props.onDelete());
+  assert.equal(screen.deletions.length, 0);
+  assert.deepEqual(screen.alerts.map(alert => alert.message), ['schedule.scope.changed', 'schedule.scope.changed']);
+});
+
+test('restoring a one-time day checks the confirmed draft and can be undone', async t => {
+  let answer;
+  const original = { id: 'current', dateLessons: [{ date: '2026-12-16', lessons: ['math'] }] };
+  const screen = await mountSchedule(t, { schedule: original }, undefined, {
+    confirms: new Promise(resolve => { answer = resolve; }),
+  });
+  const date = new Date(2026, 11, 16);
+  const restore = () => screen.tree.root.findByType('Pager').props.renderDay(date, true, false, true).props.onRestoreDay(date);
+  const pending = restore();
+  const refreshed = { ...original, dateLessons: [{ date: '2026-12-16', lessons: ['art'] }] };
+  await screen.update({ schedule: refreshed });
+  await act(async () => { answer(true); await pending; });
+  assert.equal(screen.data.schedule, refreshed);
+  assert.equal(screen.alerts.at(-1).message, 'schedule.one_time.changed');
+  assert.equal(await screen.shortcut('undo'), false);
+  await act(async () => restore());
+  assert.deepEqual(screen.data.schedule.dateLessons, []);
+  assert.equal(await screen.shortcut('undo'), true);
+  assert.equal(screen.data.schedule, refreshed);
+});
+
+test('closing an unsaved editor never puts a synchronized change into the undo history', async t => {
+  const screen = await mountSchedule(t);
+  await screen.routeParams({ createRequest: 1 });
+  await screen.routeParams({});
+  const synced = { id: 'current', version: 20, schedule: [{ week1: ['art'] }] };
+  await screen.update({ schedule: synced });
+  await act(async () => screen.tree.root.findByType('Editor').props.onClose());
+  assert.equal(await screen.shortcut('undo'), false);
+  assert.equal(screen.data.schedule, synced);
+});
+
 test('a new class follows the day until chosen, and an editor cannot carry over to a different schedule', async t => {
   const screen = await mountSchedule(t);
   await screen.routeParams({ createRequest: 1 });
@@ -522,6 +614,86 @@ test('tab focus updates the schedule clock without rendering the schedule header
     assert.equal(screen.tree.root.findByType('Clock').props.enabled, value);
     assert.deepEqual(screen.counts(), { headerRenders: 1, calendarRenders: 1 });
   }
+});
+
+function mockScheduleAppState(t) {
+  const listeners = new Set();
+  const initial = scheduleNative.AppState.currentState;
+  t.after(() => { scheduleNative.AppState.currentState = initial; });
+  t.mock.method(scheduleNative.AppState, 'addEventListener', (_, listener) => {
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) };
+  });
+  const setState = state => act(async () => {
+    scheduleNative.AppState.currentState = state;
+    for (const listener of [...listeners]) listener(state);
+  });
+  return { listeners, setState };
+}
+
+test('the schedule home day wakes at midnight and pauses when hidden or in the background', async t => {
+  let time = +new Date(2026, 8, 25, 23, 59, 56);
+  const timers = new Map();
+  t.mock.method(Date, 'now', () => time);
+  for (const type of ['Timeout', 'Interval']) {
+    t.mock.method(global, 'set' + type, (fn, delay) => { timers.set(fn, delay); return fn; });
+    t.mock.method(global, 'clear' + type, fn => timers.delete(fn));
+  }
+  const { setState, listeners } = mockScheduleAppState(t);
+  const screen = await mountSchedule(t, { global: { autoSelectLessonDay: false } });
+  const header = () => screen.tree.root.findByType('Header').props;
+  const strip = () => screen.tree.root.findByType('Weeks').props.today;
+  const initialDay = strip();
+  assert.equal(header().showsToday, true);
+  assert.deepEqual([...timers.values()], [4000]);
+  await screen.focus(false);
+  assert.equal(timers.size, 0);
+  time += 1000;
+  await screen.focus(true);
+  assert.deepEqual([...timers.values()], [3000]);
+  await setState('background');
+  assert.equal(timers.size, 0);
+  time += 60000;
+  await setState('active');
+  assert.equal(header().currentDate.getDate(), 25);
+  assert.equal(header().showsToday, false);
+  assert.equal(strip(), initialDay + 1);
+  assert.deepEqual([...timers.values()], [3000]);
+  await screen.focus(false);
+  time = +new Date(2026, 8, 26, 23, 59, 59);
+  await screen.focus(true);
+  assert.deepEqual([...timers.values()], [1000]);
+  time += 1000;
+  const [wake] = timers.keys();
+  timers.delete(wake);
+  await act(async () => wake());
+  assert.equal(strip(), initialDay + 2);
+  assert.deepEqual([...timers.values()], [60000]);
+  await act(async () => screen.tree.unmount());
+  assert.equal(timers.size, 0);
+  assert.equal(listeners.size, 0);
+});
+
+test('a widget opening a class before tab focus takes priority over a pending resume', async t => {
+  const { setState } = mockScheduleAppState(t);
+  const today = new Date(2026, 9, 28);
+  t.mock.method(Date, 'now', () => +today);
+  const schedule = { id: 'school', occurrences: [{ subjectId: 'math', lessonIndex: 0 }] };
+  const screen = await mountSchedule(t, { schedule, schedules: [schedule] });
+  const resume = async () => {
+    await screen.focus(false);
+    await setState('background');
+    await setState('active');
+  };
+  await resume();
+  await screen.intent({ requestId: 'widget', scheduleId: 'school', lessonRef: { date: '2026-10-30', lessonIndex: 0 } });
+  await screen.focus(true);
+  await screen.frame();
+  assert.deepEqual(screen.moves.map(([date]) => date), [new Date(2026, 9, 30)]);
+  await resume();
+  await screen.focus(true);
+  assert.equal(screen.moves.length, 2);
+  assert.deepEqual(screen.moves[1][0], today);
 });
 
 test('leaving the Schedule tab closes open class details, move sheet, and context menu', async t => {
@@ -558,6 +730,42 @@ test('leaving the Schedule tab closes open class details, move sheet, and contex
   assert.equal(modalViewer().props.visible, true);
   await screen.focus(false);
   assert.equal(modalViewer().props.visible, false);
+});
+
+test('legacy lesson navigation resolves only real classes and consumes each request once', async t => {
+  const lesson = { id: 'physics', subjectId: 'electromagnetism' };
+  const schedule = { id: 'school', schedule: [{ week1: [{ subject: 'physics' }] }, { week1: [lesson] }] };
+  const intent = { requestId: 'first', legacyLessonId: 'physics' };
+  const screen = await mountSchedule(t, { schedule, isLoading: true }, intent);
+  const viewer = () => screen.tree.root.findByType('Viewer').props;
+  await screen.update({ isLoading: false });
+  assert.deepEqual(screen.params, [{ lessonViewIntent: undefined }]);
+  assert.equal(viewer().visible, true);
+  assert.equal(viewer().lesson, lesson, 'an exact class id wins over an earlier subject match');
+  await act(async () => viewer().onClose());
+  await screen.intent(intent);
+  assert.equal(viewer().visible, false);
+  await screen.intent({ requestId: 'missing', legacyLessonId: 'foreign' });
+  assert.equal(viewer().visible, false);
+  await screen.update({ schedule: { id: 'other', schedule: [{ week1: [{ id: 'foreign' }] }] } });
+  assert.equal(viewer().visible, false, 'an unresolved link cannot open after a schedule switch');
+  await screen.update({ schedule });
+  await screen.intent({ requestId: 'repeat', legacyLessonId: 'electromagnetism' });
+  assert.equal(viewer().visible, true);
+  assert.equal(viewer().lesson, lesson);
+});
+
+test('a legacy link to a one-time class opens its actual day and slot', async t => {
+  const lesson = { id: 'extra-class', subjectId: 'history' };
+  const schedule = { id: 'school', liveCode: 'LIVE', version: 1, schedule: [],
+    dateLessons: [{ date: '2027-01-13', lessons: [null, lesson] }] };
+  const screen = await mountSchedule(t, { schedule }, { requestId: 'once', legacyLessonId: lesson.id });
+  await screen.frame();
+  const viewer = screen.tree.root.findByType('Viewer').props;
+  assert.equal(viewer.visible, true);
+  assert.equal(viewer.lesson.subjectId, 'history');
+  assert.equal(viewer.lesson.index, 1);
+  assert.equal(screen.tree.root.findByType('Header').props.currentDate.toDateString(), new Date(2027, 0, 13).toDateString());
 });
 
 test('lesson navigation waits for data, switches schedules once and commits the day before presenting the viewer', async t => {
@@ -676,6 +884,198 @@ test('the Cycle shortcut selects all weeks when the schedule and layout support 
   assert.equal(screen.tree.root.findAllByType('WeekGrid').length, 1);
 });
 
+test('the cycle reuses the selected week for the inspector across dated Sundays, other cycles and resume', async t => {
+  const { setState } = mockScheduleAppState(t);
+  let now = +new Date(2026, 10, 9, 7);
+  t.mock.method(Date, 'now', () => now);
+  const lesson = { subjectId: 'math', timeMode: 'slot', slotNumber: 1 };
+  const schedule = {
+    id: 'current', starting_week: '2026-11-02', repeat: 2,
+    schedule: [{ week1: [lesson], week2: [lesson] }],
+    dateLessons: [{ date: '2026-11-15', lessons: [lesson] }],
+  };
+  const gridReads = { dates: [] };
+  const screen = await mountSchedule(t, { schedule }, undefined, {
+    placement: 'sidebar', windowClass: 'xlarge', width: 1760, gridReads,
+  });
+  const grids = () => screen.tree.root.findAllByType('WeekGrid').map(node => node.props.grid);
+  const check = (columns, firstMonday) => {
+    const visible = grids();
+    assert.equal(gridReads.columns, columns);
+    assert.deepEqual(visible[0].weekStart, firstMonday);
+    assert.deepEqual(gridReads.dates.splice(0), visible.flatMap(grid => grid.days.map(day => +day.date)));
+  };
+  check(7, new Date(2026, 10, 9));
+  await screen.shortcut('cycle');
+  check(7, new Date(2026, 10, 2));
+  assert.equal(grids()[1].days[6].lessons[0].subjectId, 'math');
+  await act(async () => screen.scheduleDate.requestDate(new Date(2026, 10, 2), schedule.id));
+  check(6, new Date(2026, 10, 2));
+  await act(async () => screen.tree.root.findByType('Header').props.onNext());
+  check(6, new Date(2026, 10, 16));
+  assert.deepEqual(grids().map(grid => grid.days.length), [6, 6]);
+  await setState('background');
+  now = +new Date(2026, 10, 15, 7);
+  await setState('active');
+  check(7, new Date(2026, 10, 2));
+  assert.deepEqual(screen.scheduleDate.visibleDate, new Date(2026, 10, 15));
+  await screen.resize({ placement: 'sidebar', windowClass: 'large', width: 1300 });
+  check(7, new Date(2026, 10, 9));
+});
+
+test('resuming in a zone with the same current offset rebuilds later weeks across a different DST boundary', async t => {
+  setTestTimeZone(t, 'America/New_York');
+  t.mock.method(Date, 'now', () => Date.parse('2026-03-02T15:00:00Z'));
+  const { setState } = mockScheduleAppState(t);
+  const lesson = subjectId => ({ subjectId, timeMode: 'slot', slotNumber: 1 });
+  const schedule = {
+    id: 'school', starting_week: '2026-03-02', repeat: 2, start_time: '19:00', duration: 45,
+    schedule: [{ week1: [lesson('math')], week2: [lesson('art')] }],
+    dateLessons: [{ date: '2026-03-09', lessons: [lesson('physics')] }],
+  };
+  const gridReads = { dates: [] };
+  const screen = await mountSchedule(t, { schedule }, undefined, {
+    placement: 'sidebar', windowClass: 'xlarge', width: 1760, preferredScheduleView: 'cycle', gridReads,
+  });
+  const second = () => screen.tree.root.findAllByType('WeekGrid')[1].props.grid;
+  for (const zone of ['America/Lima', 'America/New_York']) {
+    const previous = second();
+    await setState('background');
+    process.env.TZ = zone;
+    await setState('active');
+    assert.deepEqual(second().days[0].date, new Date(2026, 2, 9));
+    assert.equal(second().days[0].lessons[0].subjectId, 'physics');
+    assert.notEqual(second(), previous);
+  }
+  const previous = second();
+  await setState('background');
+  await setState('active');
+  assert.equal(second(), previous);
+  assert.equal(gridReads.preparations, 1);
+});
+
+test('a manual Monday and its open editor stay on Monday after moving west and back', async t => {
+  setTestTimeZone(t, 'America/New_York');
+  t.mock.method(Date, 'now', () => Date.parse('2026-11-02T14:00:00Z'));
+  const { setState } = mockScheduleAppState(t);
+  const lesson = { subjectId: 'math', timeMode: 'slot', slotNumber: 1 };
+  const schedule = {
+    id: 'school', starting_week: '2026-11-02', repeat: 2,
+    schedule: Array.from({ length: 7 }, () => ({ week1: [lesson] })),
+  };
+  const screen = await mountSchedule(t, { schedule, global: { autoSelectLessonDay: false } }, undefined, {
+    placement: 'sidebar', windowClass: 'large', gridReads: { dates: [] },
+  });
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  await act(async () => grid().onAddLesson(new Date(2026, 10, 2), 2));
+  for (const zone of ['America/Los_Angeles', 'America/New_York']) {
+    await setState('background');
+    process.env.TZ = zone;
+    await setState('active');
+    const monday = new Date(2026, 10, 2);
+    assert.deepEqual(screen.scheduleDate.visibleDate, monday);
+    assert.deepEqual(grid().grid.weekStart, monday);
+    assert.deepEqual(grid().grid.days[6].date, new Date(2026, 10, 8));
+    assert.equal(screen.tree.root.findByType('Header').props.showsToday, true);
+    assert.deepEqual(screen.tree.root.findByType('Editor').parent.props.date, monday);
+  }
+});
+
+test('a widget and a calendar request survive a change of zone before the pager regains focus', async t => {
+  setTestTimeZone(t, 'America/New_York');
+  t.mock.method(Date, 'now', () => Date.parse('2026-11-02T14:00:00Z'));
+  const { setState } = mockScheduleAppState(t);
+  const schedule = { id: 'school', occurrences: [{ subjectId: 'math', lessonIndex: 0 }] };
+  const screen = await mountSchedule(t, { schedule, schedules: [schedule] });
+  const pagerDate = () => screen.tree.root.findByType('Pager').props.date;
+  await screen.focus(false);
+  await setState('background');
+  process.env.TZ = 'America/Los_Angeles';
+  await setState('active');
+  await screen.intent({ requestId: 'widget', scheduleId: schedule.id, lessonRef: { date: '2026-11-04', lessonIndex: 0 } });
+  await screen.focus(true);
+  await screen.frame();
+  assert.deepEqual(pagerDate(), new Date(2026, 10, 4));
+  await screen.focus(false);
+  await setState('background');
+  process.env.TZ = 'America/New_York';
+  await setState('active');
+  await act(async () => screen.scheduleDate.requestDate(new Date(2026, 10, 6), schedule.id));
+  await screen.focus(true);
+  assert.deepEqual(pagerDate(), new Date(2026, 10, 6));
+});
+
+test('task badges and display edits update without preparing the timetable again', async t => {
+  const monday = new Date(2026, 10, 2);
+  t.mock.method(Date, 'now', () => +monday);
+  const lesson = { subjectId: 'math', timeMode: 'slot', slotNumber: 1 };
+  const schedule = {
+    id: 'current', name: 'School', starting_week: '2026-11-02', repeat: 2,
+    subjects: [{ id: 'math', name: 'Math' }], schedule: [{ week1: [lesson], week2: [lesson] }],
+  };
+  const tasks = [{ id: 'homework', lessonRef: { scheduleId: 'current', date: '2026-11-02', lessonIndex: 0 } }];
+  const gridReads = { dates: [] };
+  const screen = await mountSchedule(t, { schedule }, undefined, {
+    placement: 'sidebar', windowClass: 'xlarge', width: 1760, preferredScheduleView: 'cycle', gridReads,
+  });
+  const grids = () => screen.tree.root.findAllByType('WeekGrid').map(node => node.props);
+  const [first, second] = grids();
+  const count = () => grids()[0].getLessonTaskCount(first.grid.days[0].lessons[0], monday);
+  assert.equal(count(), 0);
+  gridReads.dates.length = 0;
+  await screen.update({ schedule: { ...schedule, tasks } });
+  assert.equal(count(), 1);
+  const renamed = { ...schedule, tasks, name: 'College', subjects: [{ id: 'math', name: 'Algebra' }] };
+  await screen.update({ schedule: renamed, global: { theme: ['light', 'blue'] } });
+  assert.equal(screen.tree.root.findByType('WeekEditBar').props.schedule, renamed);
+  assert.notEqual(grids()[0].themeColors.backgroundColor, first.themeColors.backgroundColor);
+  assert.equal(grids()[0].grid, first.grid);
+  assert.equal(grids()[1].grid, second.grid);
+  assert.deepEqual(gridReads.dates, []);
+  await screen.shortcut('week');
+  const week = grids()[0].grid;
+  await screen.update({ schedule });
+  assert.equal(grids()[0].grid, week);
+  assert.equal(count(), 0);
+  await screen.shortcut('day');
+  const page = () => screen.tree.root.findByType('Pager').props.renderDay(monday, true, false, true).props;
+  const day = page().dayData;
+  await screen.update({ schedule: renamed });
+  assert.equal(page().dayData, day);
+  assert.equal(page().getLessonTaskCount(day.cards[0], monday), 1);
+  assert.equal(gridReads.preparations, 1);
+  await screen.update({ schedule: { ...renamed, id: 'other' } });
+  assert.notEqual(page().dayData, day);
+  assert.equal(page().getLessonTaskCount(day.cards[0], monday), 0);
+  assert.equal(gridReads.preparations, 2);
+});
+
+test('every timing and lesson input refreshes the visible week', async t => {
+  t.mock.method(Date, 'now', () => +new Date(2026, 10, 2));
+  const lesson = subjectId => ({ subjectId, timeMode: 'slot', slotNumber: 1 });
+  const schedule = {
+    id: 'school', starting_week: '2026-11-02', repeat: 2, start_time: '08:30', duration: 45,
+    schedule: [{ week1: [lesson('math')], week2: [lesson('art')] }],
+  };
+  const gridReads = { dates: [] };
+  const screen = await mountSchedule(t, { schedule }, undefined, { placement: 'sidebar', windowClass: 'large', gridReads });
+  const change = async patch => {
+    const before = gridReads.preparations;
+    await screen.update({ schedule: { ...screen.data.schedule, ...patch } });
+    assert.equal(gridReads.preparations, before + 1);
+    return screen.tree.root.findByType('WeekGrid').props.grid;
+  };
+  assert.equal((await change({ start_time: '07:45' })).rows[0].start, '07:45');
+  assert.equal((await change({ duration: 35 })).rows[0].end, '08:20');
+  assert.equal((await change({ breaks: [10] })).rows[1].start, '08:30');
+  assert.equal((await change({ slotDurations: [40, 35] })).rows[1].start, '08:35');
+  assert.equal((await change({ starting_week: '2026-10-26' })).days[0].lessons[0].subjectId, 'art');
+  assert.equal((await change({ repeat: 1 })).days[0].lessons[0].subjectId, 'math');
+  assert.equal((await change({ schedule: [{ week1: [lesson('lab')] }] })).days[0].lessons[0].subjectId, 'lab');
+  const sunday = await change({ dateLessons: [{ date: '2026-11-08', lessons: [lesson('physics')] }] });
+  assert.equal(sunday.days[6].lessons[0].subjectId, 'physics');
+});
+
 test('class details open in a panel beside the week, docked only while day columns stay wide enough', async t => {
   const screen = await mountSchedule(t, {}, undefined, { placement: 'sidebar', windowClass: 'large' });
   const grid = () => screen.tree.root.findByType('WeekGrid');
@@ -756,8 +1156,8 @@ test('details closed by another day keep the class they showed while they leave'
   await act(async () => grid().props.onLessonPress(wednesday, { index: 0, subjectId: 'math' }));
   assert.equal(panel().props.lesson.subjectId, 'math');
 
-  screen.scheduleDate.request = { id: 1, date: new Date(wednesday.getFullYear(), wednesday.getMonth(), wednesday.getDate() + 1) };
-  await screen.update({});
+  const thursday = new Date(wednesday.getFullYear(), wednesday.getMonth(), wednesday.getDate() + 1);
+  await act(async () => screen.scheduleDate.requestDate(thursday, schedule.id));
   assert.deepEqual([panel().props.visible, panel().props.lesson.subjectId], [false, 'math']);
 });
 
@@ -784,12 +1184,12 @@ test('choosing a class to move opens the destination and scope form, and Escape 
 const largeWindow = { placement: 'sidebar', windowClass: 'large' };
 const changeBar = screen => screen.tree.root.findAllByType('LessonChangeBar')[0]?.props;
 
-test('a live editor can edit a single class without owner tools and loses the form on revocation', async t => {
+test('a live editor uses the ordinary class editor and loses the form on revocation', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const live = { id: 'group', liveCode: 'LIVE', version: 1, sourceVersion: 10, schedule: [], repeat: 1 };
   const screen = await mountSchedule(t, { schedule: live }, undefined, largeWindow);
   const grid = () => screen.tree.root.findByType('WeekGrid').props;
-  const editor = () => screen.tree.root.findAllByType('LiveEditor')[0]?.props;
+  const editor = () => screen.tree.root.findAllByType('Editor')[0]?.props;
   const date = grid().grid.days[2].date;
   for (const schedule of [live, { ...live, editAccess: 'editor', version: 0 }]) {
     await screen.update({ schedule });
@@ -800,37 +1200,105 @@ test('a live editor can edit a single class without owner tools and loses the fo
     await screen.routeParams({});
     assert.equal(editor(), undefined);
   }
-  const authorized = { ...live, editAccess: 'editor' };
+  const authorized = { ...live, editAccess: 'editor', dayLessons: { [date.getDay()]: [null, null, 'math'] } };
   await screen.update({ schedule: authorized });
   for (const name of ['onLessonDelete', 'onLessonMenu', 'onLessonDrop', 'onLessonSwap', 'onLessonResize', 'onLessonAdd']) {
     assert.equal(grid()[name], undefined, name);
   }
   for (const name of ['undo', 'redo', 'copy', 'paste']) assert.equal(await screen.shortcut(name), false);
   await act(async () => grid().onAddLesson(date, 2));
-  assert.equal(editor().draft.lesson.slotNumber, 2);
-  assert.equal(editor().draft.date, date);
+  assert.equal(editor().lesson.slotNumber, 2);
+  assert.equal(screen.tree.root.findByType('Editor').parent.props.date, date);
+  assert.deepEqual(editor().initialEditTarget, { type: 'subject' });
   await screen.update({ schedule: { ...authorized, sourceVersion: 11 } });
-  assert.equal(editor().draft.liveSchedule, authorized, 'the form retains the exact revision it opened on');
-  assert.equal(editor().schedule.sourceVersion, 11);
+  assert.equal(editor().liveSchedule, authorized, 'the form retains the exact revision it opened on');
+  assert.equal(screen.data.schedule.sourceVersion, 11);
   await screen.update({ schedule: live });
   assert.equal(editor(), undefined);
   assert.equal(screen.tree.root.findAllByType('Editor').length, 0);
 
   await screen.update({ schedule: authorized });
+  await act(async () => grid().onLessonEdit(date, { index: 2, subjectId: 'chemistry' }));
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(editor(), undefined, 'a replaced class cannot be edited from a stale card');
+  assert.equal(screen.alerts.length, 1);
   await act(async () => grid().onLessonEdit(date, { index: 2, subjectId: 'math' }));
   await act(async () => t.mock.timers.tick(100));
-  assert.equal(editor().draft.lesson.index, 2);
+  assert.equal(editor().lesson.index, 2);
+  assert.equal(typeof editor().onDelete, 'function');
+  await screen.update({ schedule: { ...authorized, sourceVersion: 11 } });
+  await act(async () => editor().onDelete());
+  assert.equal(screen.deletions.length, 0);
+  assert.equal(screen.alerts.length, 2);
   await act(async () => editor().onClose());
   await screen.resize({ placement: 'bottom', windowClass: 'compact', width: 390 });
   const day = () => screen.tree.root.findByType('Pager').props.renderDay(date, true, false, true).props;
   assert.equal(day().onRestoreDay, undefined);
   assert.equal(typeof day().openEditor, 'function');
   await act(async () => day().handleAddLesson());
-  assert.equal(editor().draft.lesson.index, null);
+  assert.equal(editor().lesson.index, null);
   await screen.update({ schedule: live });
   assert.equal(day().handleAddLesson, undefined);
   assert.equal(day().openEditor, undefined);
   assert.equal(editor(), undefined);
+});
+
+test('live access changes update creation, editing and open drafts independently', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const live = { id: 'group', liveCode: 'LIVE', version: 1, sourceVersion: 10, schedule: [], repeat: 1, editAccess: 'editor' };
+  const screen = await mountSchedule(t, { schedule: live }, undefined, largeWindow);
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const editor = () => screen.tree.root.findAllByType('Editor')[0]?.props;
+  live.dayLessons = { [grid().grid.days[0].date.getDay()]: ['math'] };
+  const allow = (...editPermissions) => screen.update({ schedule: { ...live, editPermissions } });
+  await allow('addClass');
+  assert.equal(grid().onLessonEdit, undefined);
+  assert.equal(typeof grid().onAddLesson, 'function');
+  assert.equal(await screen.shortcut('new'), true);
+  assert.equal(editor().lesson.index, null);
+  await allow('changeTime');
+  assert.equal(editor(), undefined);
+  assert.equal(grid().onAddLesson, undefined);
+  assert.equal(await screen.shortcut('new'), false);
+  await screen.routeParams({ createRequest: 2 });
+  assert.equal(editor(), undefined);
+  await act(async () => grid().onLessonEdit(grid().grid.days[0].date, { index: 0, subjectId: 'math' }));
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(editor().lesson.index, 0);
+  assert.equal(editor().onDelete, undefined);
+  await allow('history');
+  assert.equal(editor(), undefined);
+  assert.equal(grid().onLessonEdit, undefined);
+  assert.equal(grid().onAddLesson, undefined);
+});
+
+test('a private task follows its live series when a new class takes its old position', async t => {
+  const math = { subjectId: 'math', recurrence: { id: 'series' }, startTime: '09:00', endTime: '09:45' };
+  const art = { subjectId: 'art', startTime: '08:00', endTime: '08:45' };
+  const live = {
+    id: 'group', liveCode: 'LIVE', version: 1, sourceVersion: 1, repeat: 1,
+    schedule: [null, null, { week1: [math] }], subjects: [{ id: 'math', name: 'Math' }, { id: 'art', name: 'Art' }],
+  };
+  const screen = await mountSchedule(t, { schedule: live }, undefined, largeWindow);
+  const grid = () => screen.tree.root.findByType('WeekGrid').props;
+  const date = grid().grid.days[2].date;
+  const task = { id: 'homework', text: 'Practice', lessonRef: {
+    scheduleId: live.id, lessonIndex: 0, date: scheduleTime.formatLocalDateKey(date),
+    subjectId: 'math', seriesId: 'series', dayIndex: 2, weekKey: 'week1',
+  } };
+  const update = (sourceVersion, lessons) => screen.update({ schedule: {
+    ...live, sourceVersion, tasks: [task], schedule: [null, null, { week1: lessons }],
+  } });
+  await update(2, [math]);
+  assert.equal(grid().getLessonTaskCount({ index: 0 }, date), 1);
+  await update(3, [art, math]);
+  assert.equal(grid().getLessonTaskCount({ index: 0 }, date), 0);
+  assert.equal(grid().getLessonTaskCount({ index: 1 }, date), 1);
+  await act(async () => grid().onLessonPress(date, { index: 1, subjectId: 'math', data: math }));
+  assert.deepEqual(screen.tree.root.findAllByType('Viewer').find(row => row.props.visible).props.relatedTasks, [task]);
+  await update(4, [art]);
+  assert.equal(grid().getLessonTaskCount({ index: 0 }, date), 0);
+  assert.equal(task.lessonRef.lessonIndex, 0, 'reading the schedule never mutates a private task');
 });
 
 test('the open live week announces class changes, refreshes its inspector and closes deleted details', async t => {
@@ -1030,6 +1498,23 @@ test('the weeks that already have a class at the new time are named when a whole
   assert.equal(changeBar(screen).note, 'schedule.scope.shared_weeks');
 });
 
+test('a full time refuses a copy and a full week in a series leaves the single-week change intact', async t => {
+  for (const timeFull of [true, false]) {
+    const screen = await mountSchedule(t, {}, undefined, {
+      ...largeWindow, sharedWeeks: [2], copyPlan: { timeFull, seriesFull: true },
+    });
+    const grid = screen.tree.root.findByType('WeekGrid').props;
+    const source = { lesson: { index: null, subjectId: 'math' }, copy: { lesson: { subjectId: 'math' } } };
+    await act(async () => grid.onLessonAdd(source, grid.grid.days[1].date, { slotNumber: 2 }));
+    if (!timeFull) {
+      await act(async () => changeBar(screen).onScopeChange('series'));
+      assert.equal(changeBar(screen).scope, 'week');
+    }
+    assert.equal(screen.pastes.length, timeFull ? 0 : 1);
+    assert.equal(screen.alerts.at(-1).message, 'schedule.scope.time_full');
+  }
+});
+
 test('a new class keeps to the shown week when another one is taken, until all weeks are asked for', async t => {
   const screen = await mountSchedule(t, {}, undefined, { ...largeWindow, sharedWeeks: [2] });
   const grid = screen.tree.root.findByType('WeekGrid').props;
@@ -1177,14 +1662,49 @@ test('the sidebar calendar follows the shown day and opens each requested day on
   assert.equal(screen.scheduleDate.visibleDate.toDateString(), header().props.currentDate.toDateString());
 
   const target = new Date(2027, 0, 13);
-  screen.scheduleDate.request = { id: 1, date: target };
-  await screen.update({});
+  await act(async () => screen.scheduleDate.requestDate(target, screen.data.schedule.id));
   assert.equal(header().props.currentDate.toDateString(), target.toDateString());
   assert.equal(screen.scheduleDate.visibleDate.toDateString(), target.toDateString());
 
   await act(async () => header().props.onNext());
   await screen.update({});
   assert.equal(header().props.currentDate.toDateString(), new Date(2027, 0, 20).toDateString(), 'an old request is not replayed');
+});
+
+test('a summary requested before the schedule mounts opens once, even after a remount', async t => {
+  const screen = await mountSchedule(t, { isLoading: true }, undefined, { strictMode: true });
+  const target = new Date(2027, 0, 13);
+  await act(async () => screen.scheduleDate.requestDate(target, 'current'));
+  await screen.update({ isLoading: false });
+  assert.deepEqual(screen.moves, [[target, { animated: true }]]);
+  await screen.update({ isLoading: true });
+  await screen.update({ isLoading: false });
+  assert.equal(screen.moves.length, 1);
+});
+
+test('a newer summary survives an old acknowledgement and waits for its own schedule', async t => {
+  const schedules = [{ id: 'current' }, { id: 'other' }, { id: 'third' }];
+  const screen = await mountSchedule(t, { isLoading: true, schedules });
+  const target = new Date(2027, 0, 13);
+  await act(async () => screen.scheduleDate.requestDate(new Date(2027, 0, 12), 'current'));
+  const old = screen.scheduleDate.request;
+  await act(async () => {
+    screen.scheduleDate.requestDate(target, 'other', 'current');
+    screen.scheduleDate.finishRequest(old);
+  });
+  await screen.update({ isLoading: false });
+  assert.deepEqual(screen.moves, [], 'the old schedule is still visible');
+  await screen.update({ schedule: schedules[1] });
+  assert.deepEqual(screen.moves, [[target, { animated: true }]]);
+  await act(async () => screen.scheduleDate.requestDate(new Date(2027, 0, 14), 'current', 'other'));
+  await screen.update({ schedule: schedules[2] });
+  await screen.update({ schedule: schedules[0] });
+  assert.equal(screen.moves.length, 1, 'a different selection cancels the previous request');
+  await act(async () => screen.scheduleDate.requestDate(target, 'other', 'current'));
+  await screen.update({ schedules: [schedules[0]] });
+  assert.equal(screen.scheduleDate.request, null, 'a deleted destination cancels the pending switch');
+  await screen.update({ schedules, schedule: schedules[1] });
+  assert.equal(screen.moves.length, 1);
 });
 
 test('the day view on large windows gets a summary panel that opens the classes it lists', async t => {
@@ -1236,7 +1756,7 @@ test('lesson navigation safely ignores removed schedules and missing lesson slot
   assert.equal(screen.selections.length, 0);
 });
 
-async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false, supportsAppIcons = false } = {}) {
+async function mountNavigator(t, platform = 'android', { placement = 'bottom', assistant = true, focusBlur = false, supportsAppIcons = false, orbitEnabled = true } = {}) {
   const choose = t.mock.fn(async () => null);
   const filename = path.resolve(__dirname, '../src/navigation/TabNavigator.jsx');
   const data = { global: { theme: ['dark', 'cyan'], navigationStyle: 'classic' }, lang: 'uk', isLoading: false };
@@ -1290,7 +1810,9 @@ async function mountNavigator(t, platform = 'android', { placement = 'bottom', a
         return value;
       },
     },
+    '../config/storeEdition.cjs': { orbitEnabled },
     '../config/scheduleRecognition': { taskAssistantEnabled: assistant },
+    '../../functions/src/livePermissions.cjs': require('../functions/src/livePermissions.cjs'),
     '../context/AppDialogContext': { useAppDialog: () => ({ choose }) },
     '../config/themes': { __esModule: true, default: { getColors: () => environment.colors } },
     '../context/ScheduleProvider': {
@@ -1543,6 +2065,24 @@ test('native iOS keeps the detached create button with AI and routes each action
   await update({ accentPreview: 'red' });
   assert.deepEqual(await press('SettingsTab'), []);
   assert.equal(choose.mock.callCount(), 3);
+});
+
+test('the schedule create button opens a private task on the subscription when class creation is unavailable', async t => {
+  const { tabs, data, update } = await mountNavigator(t, 'android');
+  const state = { routes: [{ name: 'ScheduleTab' }], index: 0 };
+  const navigate = t.mock.fn();
+  const bar = () => tabs.root.findByType('Tabs').props.tabBar({ state, navigation: { navigate, getState: () => state } }).props;
+  data.schedule = { id: 'group', liveCode: 'LIVE', version: 1, editAccess: 'editor', editPermissions: ['changeTime'] };
+  await update({});
+  assert.equal(bar().createLabel, 'tasks.add_task');
+  await bar().onCreate();
+  const [tab, { createTaskIntent }] = navigate.mock.calls[0].arguments;
+  assert.equal(tab, 'TasksTab');
+  assert.equal(createTaskIntent.scheduleId, 'group');
+  assert.equal(typeof createTaskIntent.requestId, 'number');
+  data.schedule = { ...data.schedule, editPermissions: ['addClass'] };
+  await update({});
+  assert.equal(bar().createLabel, 'schedule.lesson_editor.new_lesson');
 });
 
 test('custom bars offer the same creation flow, including the active screen’s accessible label', async t => {
@@ -2011,6 +2551,22 @@ for (const platform of ['ios', 'web']) {
     assert.equal(tabs.root.findAllByProps({ testID: 'system-navigation-background' }).length, 0);
   });
 }
+
+test('iOS Free keeps the AI tab and account deletion but removes every Orbit route', async t => {
+  for (const orbitEnabled of [false, true]) {
+    const { tabs } = await mountNavigator(t, 'ios', { orbitEnabled });
+    assert.ok(tabs.root.findAll(node => node.props.name === 'AssistantTab').length);
+    const Settings = tabs.root.findAll(node => node.props.name === 'SettingsTab')[0].props.component;
+    let settings;
+    await act(async () => { settings = create(React.createElement(Settings, { route: {}, navigation: {} })); });
+    const routes = settings.root.findAllByType('StackScreen').map(screen => screen.props.name);
+    for (const name of ['AccountSettings', 'DeleteAccount', 'Theme']) assert.ok(routes.includes(name), name);
+    for (const name of ['Premium', 'WeeklyPlanner', 'TaskAssistant', 'Administration']) {
+      assert.equal(routes.includes(name), orbitEnabled, name);
+    }
+    await act(async () => settings.unmount());
+  }
+});
 
 test('every tab and settings page has its own error screen', async t => {
   for (const platform of ['ios', 'android']) {
