@@ -1,0 +1,11 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.planit.iconmotion'
+version = '1.0.0'
+
+android {
+  namespace "com.planit.iconmotion"
+}

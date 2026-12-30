@@ -1,0 +1,8 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "appDelegateSubscribers": ["ClassActivityAppDelegateSubscriber"],
+    "modules": ["PlanItWidgetModule"],
+    "podspecPath": "apple/PlanItWidget.podspec"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["PlanItIconMotionModule"],
+    "podspecPath": "apple/PlanItIconMotion.podspec"
+  },
+  "android": {
+    "modules": ["com.planit.iconmotion.PlanItIconMotionModule"]
+  }
+}

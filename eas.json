@@ -1,0 +1,115 @@
+{
+  "cli": {
+    "version": ">= 7.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "ios-simulator": {
+      "environment": "preview",
+      "channel": "preview",
+      "ios": {
+        "simulator": true,
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
+      }
+    },
+    "testflight": {
+      "environment": "production",
+      "channel": "ios-testflight",
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {
+        "buildConfiguration": "Release",
+        "buildArtifactPaths": ["ios/main.jsbundle.map"],
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
+        "APPLE_TEAM_ID": "RSVLQSAJ7B",
+        "EXPO_PUBLIC_SCHEDULE_RECOGNITION": "true",
+        "EXPO_PUBLIC_TASK_ASSISTANT": "true",
+        "PLANIT_TESTFLIGHT_STORE_TEST": "true",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
+      }
+    },
+    "preview": {
+      "environment": "preview",
+      "channel": "preview",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "env": {
+          "USE_FRAMEWORKS": "static"
+        }
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "true"
+      }
+    },
+    "ios-development": {
+      "extends": "preview",
+      "channel": "development",
+      "developmentClient": true
+    },
+    "production": {
+      "environment": "production",
+      "channel": "production",
+      "android": {
+        "buildType": "app-bundle",
+        "buildArtifactPaths": [
+          "android/app/build/outputs/mapping/release/mapping.txt",
+          "android/app/build/generated/sourcemaps/react/release/index.android.bundle.map"
+        ],
+        "env": {
+          "GOOGLE_SERVICES_FILE": "./google-services.json",
+          "EXPO_PUBLIC_SCHEDULE_RECOGNITION": "true",
+          "EXPO_PUBLIC_TASK_ASSISTANT": "true"
+        }
+      },
+      "ios": {
+        "autoIncrement": true,
+        "buildConfiguration": "Release",
+        "buildArtifactPaths": ["ios/main.jsbundle.map"],
+        "env": {
+          "USE_FRAMEWORKS": "static",
+          "APPLE_TEAM_ID": "RSVLQSAJ7B",
+          "EXPO_PUBLIC_SCHEDULE_RECOGNITION": "true",
+          "EXPO_PUBLIC_TASK_ASSISTANT": "true",
+          "PLANIT_TESTFLIGHT_STORE_TEST": "false",
+          "EXPO_PUBLIC_ADMOB_IOS_APP_ID": "ca-app-pub-7165910523854581~1858051038",
+          "EXPO_PUBLIC_ADMOB_IOS_BANNER_ID": "ca-app-pub-7165910523854581/7567516590"
+        }
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EAS_BUILD_NPM_INSTALL_COMMAND": "npm install --legacy-peer-deps",
+        "EXPO_PUBLIC_FORCE_TEST_ADS": "false"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6844766017"
+      }
+    },
+    "testflight": {
+      "ios": {
+        "ascAppId": "6844766017"
+      }
+    }
+  }
+}

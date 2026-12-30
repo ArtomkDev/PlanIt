@@ -1,0 +1,20 @@
+<resources>
+    <color name="planit_widget_surface">#121214</color>
+    <color name="planit_widget_row">#1C1C1E</color>
+    <color name="planit_widget_row_current">#2C2C2E</color>
+    <color name="planit_widget_row_break">#121214</color>
+    <color name="planit_widget_text">#FFFFFF</color>
+    <color name="planit_widget_text_secondary">#AEAEB2</color>
+    <color name="planit_widget_button">#14FFFFFF</color>
+    <color name="planit_widget_ripple">#24FFFFFF</color>
+    <color name="planit_widget_now">#32D74B</color>
+    <color name="planit_widget_now_background">#2032D74B</color>
+    <color name="planit_widget_ocean_start">#073B4C</color>
+    <color name="planit_widget_ocean_end">#06132D</color>
+    <color name="planit_widget_ocean_row">#123747</color>
+    <color name="planit_widget_ocean_row_current">#22576B</color>
+    <color name="planit_widget_plum_start">#522444</color>
+    <color name="planit_widget_plum_end">#241930</color>
+    <color name="planit_widget_plum_row">#42203D</color>
+    <color name="planit_widget_plum_row_current">#703864</color>
+</resources>

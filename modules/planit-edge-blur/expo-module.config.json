@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["PlanItEdgeBlurModule"],
+    "podspecPath": "apple/PlanItEdgeBlur.podspec"
+  }
+}

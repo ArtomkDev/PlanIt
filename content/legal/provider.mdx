@@ -1,0 +1,55 @@
+export const legalMetadata = {
+  "slug": "provider",
+  "title": "Service provider details",
+  "navigationTitle": "Service provider details",
+  "summary": "PlanIt service provider",
+  "effectiveDateLabel": "Last updated",
+  "effectiveDate": "2026-12-25",
+  "effectiveDateDisplay": "25 December 2026",
+  "version": "1.0"
+};
+
+<div className="summary">
+  <strong>{legalMetadata.summary}</strong>
+  <p>Artem Yaroslavovych Koval</p>
+  <p>Sole proprietor registered in Ukraine, providing PlanIt services under the name Artomk.</p>
+</div>
+
+<section id="registration">
+  <h2>1. Registration and addresses</h2>
+  <dl>
+    <dt>Date of registration</dt>
+    <dd>22 December 2026</dd>
+    <dt>Registration entry number in the Unified State Register (EDR)</dt>
+    <dd>{provider.entry}</dd>
+    <dt>Ukrainian taxpayer registration number (RNOKPP)</dt>
+    <dd>{provider.taxId}</dd>
+    <dt>Economic activity codes (KVED)</dt>
+    <dd>58.29 (primary), 63.11, 62.01</dd>
+    <dt>Business address in the EDR</dt>
+    <dd>2 Hirska Street, Brodetske, Khmilnytskyi District, Vinnytsia Region, 22115, Ukraine</dd>
+    <dt>Actual residential address</dt>
+    <dd>{provider.residence}</dd>
+  </dl>
+</section>
+
+<section id="contact">
+  <h2>2. Contact details</h2>
+  <dl>
+    <dt>Support, complaints and legal notices</dt>
+    <dd><a href="mailto:planit.app.support@gmail.com">planit.app.support@gmail.com</a></dd>
+    <dt>Business email listed in the EDR</dt>
+    <dd><a href="mailto:{provider.email}">{provider.email}</a></dd>
+    <dt>Business phone</dt>
+    <dd><a href="tel:{provider.phoneDigits}">{provider.phone}</a></dd>
+    <dt>Website</dt>
+    <dd><a href="https://planitflow.com">https://planitflow.com</a></dd>
+  </dl>
+  <p>In your complaint, describe the problem and how you would like it resolved. For payment issues, include the seller’s name, purchase date and transaction ID. Do not send passwords or full card details.</p>
+</section>
+
+<section id="orbit">
+  <h2>3. Payment for Orbit subscriptions</h2>
+  <p>Paddle sells Orbit subscriptions in the web app. Where available, you can subscribe through the App Store on iOS or Google Play on Android. Depending on your country and platform, the price may include taxes or they may be added at checkout. Before you pay, check the total, currency and automatic renewal terms. You receive access to Orbit electronically. There is no delivery fee.</p>
+  <p><a href="./terms">Terms &amp; Conditions</a></p>
+</section>
